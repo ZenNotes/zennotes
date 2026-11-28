@@ -36,6 +36,7 @@ import {
   planTaskForToday
 } from '../lib/task-context-menu'
 import { TaskDeadlineFlag, TaskPlanBadge } from './TaskRecurrenceBadges'
+import { nudgedDueDate } from '@shared/task-planning'
 import { chooseTaskRemind, chooseTaskRepeat } from '../lib/task-recurrence-pickers'
 import { isOverlayOrDialogOpen } from '../lib/overlay-open'
 import { TasksKeysButton, TasksViewOptions, tasksToolbarOwnsKey } from './TasksToolbar'
@@ -516,7 +517,9 @@ export function TasksCalendar({
         if (active) {
           if (e.key === '>' || e.key === '<') {
             consume()
-            onRescheduleTask(active, toIsoDateLocal(addDays(selectedDate, e.key === '>' ? 1 : -1)))
+            // From the task's due date, not the selected day, which for a
+            // planned task is its planned day.
+            onRescheduleTask(active, nudgedDueDate(active, selectedIso, e.key === '>' ? 1 : -1))
             return
           }
           if (e.key === 'T') {

@@ -12,6 +12,7 @@ import {
 } from './tasks'
 import {
   deadlineApartFromDay,
+  nudgedDueDate,
   parsePlannedDay,
   plannedDay,
   setPlannedDayField,
@@ -319,5 +320,30 @@ describe('the set-field edit the Tasks surfaces make', () => {
     expect(plannedDay(task)).toBe('2026-12-02')
     expect(task.due).toBe('2026-12-04')
     expect(updateFrontmatterFields(planned, { scheduled: null })).toBe(note)
+  })
+})
+
+describe('nudgedDueDate: the calendar’s < and >', () => {
+  const ctx = { path: 'Plan.md', title: 'Plan', folder: 'inbox' as const }
+  const task = (line: string) => parseTasksFromBody(line, ctx)[0]
+
+  it('counts from the due date, not from the planned day the task sits on', () => {
+    const t = task('- [ ] Report due:2026-12-04 @scheduled:2026-12-01')
+    expect(nudgedDueDate(t, '2026-12-01', 1)).toBe('2026-12-05')
+    expect(nudgedDueDate(t, '2026-12-01', -1)).toBe('2026-12-03')
+  })
+
+  it('a plan that has passed does not make < set the task overdue', () => {
+    const t = task('- [ ] Report due:2026-12-04 @scheduled:2026-11-25')
+    expect(nudgedDueDate(t, '2026-11-28', -1)).toBe('2026-12-03')
+  })
+
+  it('a task with no due date counts from the selected day', () => {
+    expect(nudgedDueDate(task('- [ ] Gym @scheduled:2026-12-02'), '2026-12-02', 1)).toBe('2026-12-03')
+    expect(nudgedDueDate(task('- [ ] Gym'), '2026-12-02', -1)).toBe('2026-12-01')
+  })
+
+  it('a task with only a due date moves as before', () => {
+    expect(nudgedDueDate(task('- [ ] Pay rent due:2026-12-31'), '2026-12-31', 1)).toBe('2027-01-01')
   })
 })

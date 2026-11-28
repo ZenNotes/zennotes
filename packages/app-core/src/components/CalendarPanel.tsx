@@ -58,6 +58,7 @@ import {
   planTaskForToday
 } from '../lib/task-context-menu'
 import { TaskDeadlineFlag, TaskPlanBadge } from './TaskRecurrenceBadges'
+import { nudgedDueDate } from '@shared/task-planning'
 import { taskTail } from '../lib/task-tail'
 
 const FULL_DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -685,12 +686,10 @@ export function CalendarPanel({
         if (cur) {
           if (e.key === '>' || e.key === '<') {
             consume()
-            const d = new Date(
-              selectedDate.getFullYear(),
-              selectedDate.getMonth(),
-              selectedDate.getDate() + (e.key === '>' ? 1 : -1)
-            )
-            void applyTaskMutation(cur, { kind: 'set-due', due: isoDateStr(d) })
+            // From the task's due date, not the selected day, which for a
+            // planned task is its planned day.
+            const due = nudgedDueDate(cur, isoDateStr(selectedDate), e.key === '>' ? 1 : -1)
+            void applyTaskMutation(cur, { kind: 'set-due', due })
             return
           }
           if (e.key === 'T') {

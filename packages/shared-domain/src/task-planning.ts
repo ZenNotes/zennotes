@@ -34,6 +34,7 @@
  */
 import type { VaultTask } from '@zennotes/bridge-contract/tasks'
 import { trailingBlockIdRange } from './block-anchors'
+import { addDaysIso } from './task-recurrence'
 
 /** The key of the planned day: `@scheduled:` on a checkbox task, frontmatter
  *  `scheduled:` on a task note. */
@@ -68,6 +69,21 @@ export function plannedDay(task: Planned): string | undefined {
 export function taskDeadline(task: Planned & Pick<VaultTask, 'due' | 'dueInferred'>): string | undefined {
   if (!task.due) return undefined
   return task.dueInferred && plannedDay(task) ? undefined : task.due
+}
+
+/**
+ * The due date a calendar's `<` / `>` gives `task`: `days` from its deadline,
+ * or from `selectedIso` (the day selected on the calendar) when it has none.
+ * A planned task sits on its planned day, so counting from the selected day
+ * moved the deadline relative to the plan: due Dec 4, planned Dec 1, `>` wrote
+ * Dec 2 instead of Dec 5.
+ */
+export function nudgedDueDate(
+  task: Planned & Pick<VaultTask, 'due' | 'dueInferred'>,
+  selectedIso: string,
+  days: number
+): string {
+  return addDaysIso(taskDeadline(task) ?? selectedIso, days)
 }
 
 /**
