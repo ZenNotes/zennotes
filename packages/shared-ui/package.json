@@ -1,7 +1,7 @@
 {
   "name": "@zennotes/shared-ui",
   "private": true,
-  "version": "2.94.0",
+  "version": "2.95.0",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
