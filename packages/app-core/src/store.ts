@@ -8348,22 +8348,31 @@ export const useStore = create<Store>((set, get) => {
   moveTaskToDate: trackTaskWrite(async (task, dateIso) => {
     const parsed = parseIsoDateLocal(dateIso)
     if (!parsed) return
-    // Moving a task to a day puts it on that day, so a planned day it had
-    // for another one goes: left on the line it would keep the task where it
-    // was planned, not where it was just moved (#1119).
+    // A planned task with a due date of its own keeps that date: it is the
+    // deadline, and moving the task says which day the work happens, so the
+    // move re-plans it for that day (#1119). Rewriting `due:` here lost the
+    // deadline: "Move to its day's note" on `due:2026-12-04
+    // @scheduled:2026-12-02` landed in the Dec 2 note with no date at all.
+    const keepsDeadline = !!plannedDay(task) && !!task.due && !task.dueInferred
+    const replan: TaskMutation = { kind: 'set-field', key: PLANNED_DAY_FIELD, value: dateIso }
+    // Otherwise moving a task to a day puts it on that day by its date, so a
+    // planned day it had for another one goes: left on the line it would keep
+    // the task where it was planned, not where it was just moved.
     const unplan: TaskMutation[] = plannedDay(task)
       ? [{ kind: 'set-field', key: PLANNED_DAY_FIELD, value: null }]
       : []
+    const toDay = (due: string | null): TaskMutation[] =>
+      keepsDeadline ? [replan] : [{ kind: 'set-due', due }, ...unplan]
     // A file-task isn't a line that can move into a daily note; rescheduling it
     // just rewrites its frontmatter `due`.
     if (task.kind === 'file') {
-      await get().applyTaskMutation(task, [{ kind: 'set-due', due: dateIso }, ...unplan])
+      await get().applyTaskMutation(task, toDay(dateIso))
       return
     }
     const settings = normalizeVaultSettings(get().vaultSettings)
     // No daily notes to move into — just set the due date instead.
     if (!settings.dailyNotes.enabled) {
-      await get().applyTaskMutation(task, [{ kind: 'set-due', due: dateIso }, ...unplan])
+      await get().applyTaskMutation(task, toDay(dateIso))
       return
     }
     const target = await get().ensureDailyNoteForDate(parsed)
@@ -8371,10 +8380,7 @@ export const useStore = create<Store>((set, get) => {
     const inferDue = settings.dailyNotes.tasksDueOnNoteDate
     // Already in that day's note — nothing to relocate; just align its due.
     if (target.path === task.sourcePath) {
-      await get().applyTaskMutation(task, [
-        { kind: 'set-due', due: inferDue ? null : dateIso },
-        ...unplan
-      ])
+      await get().applyTaskMutation(task, toDay(inferDue ? null : dateIso))
       return
     }
 
@@ -8394,12 +8400,9 @@ export const useStore = create<Store>((set, get) => {
     // Moving INTO the target day's note: with implicit due on, a bare line
     // already reads as that day, so strip any `due:` token; otherwise write the
     // explicit date.
-    const movedLine = setTaskFieldAtIndex(
-      setTaskDueAtIndex(line, 0, inferDue ? null : dateIso),
-      0,
-      PLANNED_DAY_FIELD,
-      null
-    )
+    const movedLine = keepsDeadline
+      ? setTaskFieldAtIndex(line, 0, PLANNED_DAY_FIELD, dateIso)
+      : setTaskFieldAtIndex(setTaskDueAtIndex(line, 0, inferDue ? null : dateIso), 0, PLANNED_DAY_FIELD, null)
 
     // Insert into the destination note's Tasks section when one exists;
     // otherwise append to the end of the note.

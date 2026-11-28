@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { TASKS_TAB_PATH, type VaultTask } from '@shared/tasks'
+import { parseTasksFromBody, TASKS_TAB_PATH, type VaultTask } from '@shared/tasks'
 import { TAGS_TAB_PATH } from '@shared/tags'
 import { WORKFLOWS_TAB_PATH } from '@shared/workflows-view'
 import { databaseTabPath, type DatabaseDoc } from '@shared/databases'
@@ -2815,6 +2815,44 @@ describe('applyTaskMutation write queue (#503)', () => {
 
     expect(disk).toBe('- [x] alpha\n- [x] beta')
     expect(writeNote).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('moveTaskToDate keeps a planned task\'s deadline (#1119)', () => {
+  const parsed = (body: string): VaultTask =>
+    parseTasksFromBody(body, { path: 'inbox/Note.md', title: 'Note', folder: 'inbox' })[0]
+
+  async function moveWithoutDailyNotes(body: string, day: string): Promise<string> {
+    let disk = body
+    installZen({
+      readNote: vi.fn(async () => makeNote(disk)),
+      writeNote: vi.fn(async (_path: string, next: string) => {
+        disk = next
+      })
+    })
+    const { useStore } = await loadStore()
+    const settings = useStore.getState().vaultSettings
+    useStore.setState({ vaultSettings: { ...settings, dailyNotes: { ...settings.dailyNotes, enabled: false } } })
+    await useStore.getState().moveTaskToDate(parsed(disk), day)
+    return disk
+  }
+
+  it('re-plans a task with a due date of its own and leaves the due date alone', async () => {
+    expect(await moveWithoutDailyNotes('- [ ] Report due:2026-12-04 @scheduled:2026-12-02', '2026-12-03')).toBe(
+      '- [ ] Report due:2026-12-04 @scheduled:2026-12-03'
+    )
+  })
+
+  it('still moves the due date of a task with no plan, as before', async () => {
+    expect(await moveWithoutDailyNotes('- [ ] Report due:2026-12-04', '2026-12-03')).toBe(
+      '- [ ] Report due:2026-12-03'
+    )
+  })
+
+  it('gives a task planned but not due the day as its date and drops the plan, as before', async () => {
+    expect(await moveWithoutDailyNotes('- [ ] Gym @scheduled:2026-12-02', '2026-12-03')).toBe(
+      '- [ ] Gym due:2026-12-03'
+    )
   })
 })
 
