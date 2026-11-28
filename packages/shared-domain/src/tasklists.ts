@@ -15,6 +15,19 @@ export const TASK_LINE_RE = /^(\s*(?:>\s*)*(?:[-+*]|\d+[.)])\s+\[)( |x|X|>|-|\/)
 
 export type TaskPriority = 'high' | 'med' | 'low'
 
+/**
+ * `token` added at the end of a task line's text. A `^id` block marker has to
+ * end its line to stay one (#601), so a line that carries one gets the token
+ * just before it: after it, `[[Note^id]]` stops resolving and the marker shows
+ * up in the task's text. Every writer that grows a line goes through here.
+ */
+function appendTaskToken(text: string, token: string): string {
+  const trimmed = text.replace(/\s+$/u, '')
+  const marker = trailingBlockIdRange(trimmed)
+  if (!marker) return `${trimmed} ${token}`
+  return `${trimmed.slice(0, marker.from).replace(/\s+$/u, '')} ${token} ${trimmed.slice(marker.from)}`
+}
+
 /** A line without the `\r` a Windows file ends it with. TASK_LINE_RE's `$`
  *  fails on that `\r`, while `parseTasksFromBody` turns `\r\n` into `\n`
  *  first, so a walk that matched raw lines counted a CRLF note's tasks
@@ -204,15 +217,10 @@ export function setTaskPriorityAtIndex(
     if (!tailWithBracket.startsWith(']')) return null
     const tail = tailWithBracket.slice(1)
     const cleaned = tail.replace(PRIORITY_TOKEN_RE, '$1').replace(/\s{2,}/g, ' ')
-    let nextTail: string
-    if (priority) {
-      // Append at the end so the inline content reads naturally before
-      // the metadata token. Trim trailing whitespace so we don't
-      // accumulate spaces across repeated mutations.
-      nextTail = `${cleaned.replace(/\s+$/u, '')} !${priority}`
-    } else {
-      nextTail = cleaned.replace(/\s+$/u, '')
-    }
+    // At the end, so the content reads before the metadata token.
+    const nextTail = priority
+      ? appendTaskToken(cleaned, `!${priority}`)
+      : cleaned.replace(/\s+$/u, '')
     return `${prefix}${checkChar}]${nextTail}`
   })
 }
@@ -231,12 +239,7 @@ export function setTaskDueAtIndex(
     if (!tailWithBracket.startsWith(']')) return null
     const tail = tailWithBracket.slice(1)
     const cleaned = tail.replace(DUE_TOKEN_RE, '$1').replace(/\s{2,}/g, ' ')
-    let nextTail: string
-    if (due) {
-      nextTail = `${cleaned.replace(/\s+$/u, '')} due:${due}`
-    } else {
-      nextTail = cleaned.replace(/\s+$/u, '')
-    }
+    const nextTail = due ? appendTaskToken(cleaned, `due:${due}`) : cleaned.replace(/\s+$/u, '')
     return `${prefix}${checkChar}]${nextTail}`
   })
 }
@@ -265,14 +268,7 @@ export function setTaskFieldAtIndex(
     const tail = tailWithBracket.slice(1)
     const cleaned = tail.replace(tokenRe, '$1').replace(/\s{2,}/g, ' ').replace(/\s+$/u, '')
     if (!value) return `${prefix}${checkChar}]${cleaned}`
-    // A `^id` block marker has to end its line to stay one, so a field the
-    // line gains goes in before it: after it, `[[Note^id]]` stops resolving
-    // and the marker shows up in the task's text.
-    const marker = trailingBlockIdRange(cleaned)
-    const nextTail = marker
-      ? `${cleaned.slice(0, marker.from).replace(/\s+$/u, '')} @${key}:${value} ${cleaned.slice(marker.from)}`
-      : `${cleaned} @${key}:${value}`
-    return `${prefix}${checkChar}]${nextTail}`
+    return `${prefix}${checkChar}]${appendTaskToken(cleaned, `@${key}:${value}`)}`
   })
 }
 
@@ -312,7 +308,7 @@ export function setFirstTag(text: string, tag: string | null): string {
     return text.replace(TAG_TOKEN_RE, '$1').replace(/\s{2,}/g, ' ').replace(/\s+$/u, '')
   }
   const wanted = tag.toLowerCase()
-  if (tokens.length === 0) return `${text.replace(/\s+$/u, '')} #${tag}`
+  if (tokens.length === 0) return appendTaskToken(text, `#${tag}`)
   if (tokens[0].name === wanted) return text
   // Right to left, so earlier offsets stay valid while later copies go.
   let next = text
@@ -380,7 +376,8 @@ export function setTaskForwardedAtIndex(
     const tailWithBracket = match[3]
     if (!tailWithBracket.startsWith(']')) return null
     const tail = tailWithBracket.slice(1).replace(/\s+$/u, '')
-    const nextTail = !linkToken || tail.includes(linkToken) ? tail : `${tail} ${linkToken}`
+    const nextTail =
+      !linkToken || tail.includes(linkToken) ? tail : appendTaskToken(tail, linkToken)
     return `${prefix}>]${nextTail}`
   })
 }
