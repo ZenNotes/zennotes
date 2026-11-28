@@ -40,6 +40,23 @@ export const CLOUD_ANNOUNCEMENT = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: '2.95.0',
+    highlights: [
+      {
+        title: 'Select several tasks and change them at once',
+        body: 'In the Tasks list, Cmd/Ctrl-click or Shift-click tasks, use Shift+Up and Down, or Cmd/Ctrl+A for every task the list shows. In Vim mode, V starts a selection that j and k stretch, and x, i, c, @, p and > act on all of it. The selection bar marks them done, gives them a due date, forwards them to a note, and Actions… holds the rest.'
+      },
+      {
+        title: 'Atlas stays quiet when nothing moves',
+        body: 'Once the graph settles, Atlas stops redrawing the same picture, and its sky only drifts while the window has focus, so an open Atlas no longer keeps a CPU core busy.'
+      },
+      {
+        title: 'zn 0.20.0',
+        body: 'The bundled zn places a task on its planned day in its Tasks list, board and calendars, the same rule as the app, and Plan for… in its task menu sets one.'
+      }
+    ]
+  },
+  {
     version: '2.94.0',
     highlights: [
       {
