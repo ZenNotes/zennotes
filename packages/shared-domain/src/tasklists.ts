@@ -187,7 +187,7 @@ export function setTaskWaitingAtIndex(
     const has = WAITING_TOKEN_RE.test(tail)
     let nextTail = tail
     if (waiting && !has) {
-      nextTail = `${tail.replace(/\s+$/u, '')} @waiting`
+      nextTail = appendTaskToken(tail, '@waiting')
     } else if (!waiting && has) {
       nextTail = tail
         .replace(WAITING_TOKEN_RE, '$1')
@@ -415,7 +415,7 @@ export function forwardTaskSubtreeAtIndex(
   const match = parentLine.match(TASK_LINE_RE)
   if (!match || !match[3].startsWith(']')) return unchanged
   const tail = match[3].slice(1).replace(/\s+$/u, '')
-  const nextTail = !linkToken || tail.includes(linkToken) ? tail : `${tail} ${linkToken}`
+  const nextTail = !linkToken || tail.includes(linkToken) ? tail : appendTaskToken(tail, linkToken)
   const nextParent = `${match[1]}>]${nextTail}`
   if (nextParent === parentLine) return unchanged
 

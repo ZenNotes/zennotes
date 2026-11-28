@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { findBlockAnchor } from './block-anchors'
 import {
+  forwardTaskSubtreeAtIndex,
   setFirstTag,
   setTaskDueAtIndex,
   setTaskFieldAtIndex,
   setTaskForwardedAtIndex,
   setTaskPriorityAtIndex,
-  setTaskTagAtIndex
+  setTaskTagAtIndex,
+  setTaskWaitingAtIndex
 } from './tasklists'
 import { parseTasksFromBody, type ParseTasksContext } from './tasks'
 
@@ -54,6 +56,18 @@ describe('task line writers keep a block id at the end of its line', () => {
     expect(setTaskForwardedAtIndex('- [ ] Call Sam ^call', 0, '[[2026-12-02]]')).toBe(
       '- [>] Call Sam [[2026-12-02]] ^call'
     )
+  })
+
+  it('@waiting goes before the id, and comes off again', () => {
+    const saved = setTaskWaitingAtIndex('- [ ] Call Sam ^call', 0, true)
+    expect(saved).toBe('- [ ] Call Sam @waiting ^call')
+    expect(findBlockAnchor(saved, 'call')).not.toBeNull()
+    expect(setTaskWaitingAtIndex(saved, 0, false)).toBe('- [ ] Call Sam ^call')
+  })
+
+  it('forwarding a task with its subtasks puts the link before the id too', () => {
+    const { body } = forwardTaskSubtreeAtIndex('- [ ] Call Sam ^call\n  - [ ] Find the number', 0, '[[2026-12-02]]')
+    expect(body.split('\n')[0]).toBe('- [>] Call Sam [[2026-12-02]] ^call')
   })
 
   it('a line without an id is unchanged from before', () => {
