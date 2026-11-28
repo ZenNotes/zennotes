@@ -808,10 +808,20 @@ export function VimNav(): JSX.Element | null {
         state.focusedPanel,
         isAtlasViewActive(state)
       )
+      // The Tasks calendar owns the two bracket keys as well, for the previous
+      // and next month. Its listener registers after this one, so each bracket
+      // was taken as the start of `[b` or `]b` and the month never changed.
+      // Only the brackets yield: `gt` and the counts below keep working there.
+      const tasksCalendarOwnsBracket =
+        (e.key === '[' || e.key === ']') &&
+        isTasksViewActive(state) &&
+        state.tasksViewMode === 'calendar' &&
+        (state.focusedPanel == null || state.focusedPanel === 'tasks')
       if (
         !leaderPending.current &&
         !isEditorFocused(state.editorViewRef) &&
-        !atlasOwnsBrackets
+        !atlasOwnsBrackets &&
+        !tasksCalendarOwnsBracket
       ) {
         const consumeBufferKey = (): void => {
           e.preventDefault()
