@@ -1,7 +1,7 @@
 import type { VaultTask } from '@shared/tasks'
 import { toIsoDateLocal } from '@shared/tasks'
 import type { ContextMenuItem } from '../components/ContextMenu'
-import { useStore } from '../store'
+import { useStore, type TaskWritten } from '../store'
 import { PLANNED_DAY_FIELD, plannedDay, taskDay } from '@shared/task-planning'
 import { DATE_PROMPT_CLEAR, promptDate } from './date-prompt-requests'
 import { forwardTaskWithPicker } from './forward-task'
@@ -73,9 +73,9 @@ export function canPlanTask(task: VaultTask): boolean {
  * day is `@scheduled:` on a checkbox task and frontmatter `scheduled:` on a
  * task note, and `set-field` writes either. The deadline is not touched.
  */
-export async function planTask(task: VaultTask, day: string | null): Promise<void> {
-  if (!canPlanTask(task) || (plannedDay(task) ?? null) === day) return
-  await useStore
+export async function planTask(task: VaultTask, day: string | null): Promise<TaskWritten> {
+  if (!canPlanTask(task) || (plannedDay(task) ?? null) === day) return false
+  return useStore
     .getState()
     .applyTaskMutation(task, { kind: 'set-field', key: PLANNED_DAY_FIELD, value: day })
 }

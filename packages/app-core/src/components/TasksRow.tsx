@@ -20,6 +20,9 @@ interface Props {
   onToggle: () => void
   onOpen: () => void
   onFocusRow: () => void
+  /** The pointer moved onto the row (with `hoverMovesCursor`); onFocusRow
+   *  when not given. */
+  onHoverRow?: () => void
   /** Drag-to-reorder within the same group. Omit to disable dragging. */
   onReorder?: (draggedId: string, targetId: string, position: 'before' | 'after') => void
   /** Right-click actions for this row. Omit to leave the browser menu alone. */
@@ -49,6 +52,7 @@ export function TasksRow({
   onToggle,
   onOpen,
   onFocusRow,
+  onHoverRow,
   onReorder,
   onContextMenu,
   toggleKeyLabel = 'x',
@@ -117,7 +121,7 @@ export function TasksRow({
             }
           : undefined
       }
-      onMouseEnter={hoverMovesCursor ? onFocusRow : undefined}
+      onMouseEnter={hoverMovesCursor ? (onHoverRow ?? onFocusRow) : undefined}
       onMouseDown={
         onSelectClick
           ? (e) => {

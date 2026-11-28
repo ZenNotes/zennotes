@@ -2,7 +2,8 @@ import type { TaskPriority as TaskLinePriority } from '@shared/tasklists'
 import { toIsoDateLocal, type VaultTask } from '@shared/tasks'
 import { plannedDay } from '@shared/task-planning'
 import type { ContextMenuItem } from '../components/ContextMenu'
-import { useStore } from '../store'
+import type { TaskWritten } from '../store'
+import { taskWriteBlock, useStore } from '../store'
 import { DATE_PROMPT_CLEAR, promptDate } from './date-prompt-requests'
 import { buildForwardTasksPrompt } from './forward-task'
 import { promptApp } from './prompt-requests'
@@ -229,9 +230,15 @@ function plural(n: number, word = 'task'): string {
   return `${n} ${word}${n === 1 ? '' : 's'}`
 }
 
-/** The toast a finished bulk action leaves, or null when it changed nothing. */
-export function bulkTaskSummary(plan: BulkTaskPlan, targetTitle?: string): string | null {
-  const n = plan.steps.length
+/** The toast a finished bulk action leaves, or null when it changed nothing.
+ *  `changed` is how many of the plan's tasks it did change, all of them by
+ *  default. */
+export function bulkTaskSummary(
+  plan: BulkTaskPlan,
+  targetTitle?: string,
+  changed: number = plan.steps.length
+): string | null {
+  const n = changed
   if (n === 0) return null
   const tasks = plural(n)
   const { action } = plan
@@ -257,8 +264,19 @@ export function bulkTaskSummary(plan: BulkTaskPlan, targetTitle?: string): strin
   }
 }
 
-/** The store call for one step. */
-async function runStep(step: BulkTaskStep, action: BulkTaskAction): Promise<void> {
+/** The store call for one step: true when it changed the note. A step that
+ *  throws (a read the store did not guard) changed nothing, and must not
+ *  stop the steps of the other notes or reject the batch. */
+async function runStep(step: BulkTaskStep, action: BulkTaskAction): Promise<boolean> {
+  try {
+    return (await callStep(step, action)) === true
+  } catch (err) {
+    console.error('bulk task step failed', err)
+    return false
+  }
+}
+
+function callStep(step: BulkTaskStep, action: BulkTaskAction): Promise<TaskWritten> {
   const store = useStore.getState()
   const { task } = step
   switch (action.kind) {
@@ -285,30 +303,50 @@ async function runStep(step: BulkTaskStep, action: BulkTaskAction): Promise<void
   }
 }
 
-/**
- * Carry out a bulk action and say what it did. Returns the number of tasks it
- * changed. Notes run side by side, a note's own writes in plan order; Forward
- * runs every write in turn (see the module comment).
- */
+/** What a bulk action did: how many tasks it changed, and how many of the
+ *  ones it set out to change it could not (a write that failed or was
+ *  refused). A dismissed picker or an action with nothing to do is 0 and 0. */
+export interface BulkOutcome {
+  changed: number
+  failed: number
+}
+
+export const NO_BULK_CHANGE: BulkOutcome = { changed: 0, failed: 0 }
+
 export interface BulkRunOptions {
   /** Called with the plan just before its writes start: the list uses it to
    *  hold tasks being checked off in place, as a single `x` does. */
   beforeRun?: (plan: BulkTaskPlan) => void
 }
 
+/**
+ * Carry out a bulk action and say what it did. Notes run side by side, a
+ * note's own writes in plan order; Forward runs every write in turn (see the
+ * module comment). A write the store refuses outright (a folder operation is
+ * running) is asked about once, before the first step, so the batch says so
+ * once and changes nothing. The toast counts the writes that happened, never
+ * the plan.
+ */
 export async function runBulkTaskAction(
   tasks: readonly VaultTask[],
   action: BulkTaskAction,
   options: BulkRunOptions = {}
-): Promise<number> {
+): Promise<BulkOutcome> {
+  const toast = useToastStore.getState().addToast
   const plan = planBulkTaskAction(tasks, action, useStore.getState().vaultTasks)
   if (plan.steps.length === 0) {
-    useToastStore.getState().addToast(nothingToChange(action), 'info')
-    return 0
+    toast(nothingToChange(action), 'info')
+    return NO_BULK_CHANGE
+  }
+  const block = taskWriteBlock()
+  if (block) {
+    toast(block.message, block.kind)
+    return NO_BULK_CHANGE
   }
   options.beforeRun?.(plan)
+  let changed = 0
   if (action.kind === 'forward') {
-    for (const step of plan.steps) await runStep(step, action)
+    for (const step of plan.steps) if (await runStep(step, action)) changed++
   } else {
     const byPath = new Map<string, BulkTaskStep[]>()
     for (const step of plan.steps) {
@@ -316,19 +354,28 @@ export async function runBulkTaskAction(
       if (list) list.push(step)
       else byPath.set(step.task.sourcePath, [step])
     }
-    await Promise.all(
+    const counts = await Promise.all(
       [...byPath.values()].map(async (steps) => {
-        for (const step of steps) await runStep(step, action)
+        let n = 0
+        for (const step of steps) if (await runStep(step, action)) n++
+        return n
       })
     )
+    changed = counts.reduce((a, b) => a + b, 0)
   }
+  const failed = plan.steps.length - changed
   const target =
     action.kind === 'forward'
       ? useStore.getState().notes.find((n) => n.path === action.targetPath)?.title
       : undefined
-  const message = bulkTaskSummary(plan, target)
-  if (message) useToastStore.getState().addToast(message, 'success')
-  return plan.steps.length
+  const message = bulkTaskSummary(plan, target, changed)
+  if (failed === 0) {
+    if (message) toast(message, 'success')
+  } else {
+    const missed = `${plural(failed)} could not be changed`
+    toast(message ? `${message}; ${missed}` : `The ${missed}`, 'error')
+  }
+  return { changed, failed }
 }
 
 function nothingToChange(action: BulkTaskAction): string {
@@ -345,15 +392,15 @@ function selectionLabel(tasks: readonly VaultTask[]): string {
 export async function chooseBulkDueDate(
   tasks: readonly VaultTask[],
   today: Date = new Date()
-): Promise<number> {
-  if (tasks.length === 0) return 0
+): Promise<BulkOutcome> {
+  if (tasks.length === 0) return NO_BULK_CHANGE
   const iso = await promptDate({
     title: 'Due date',
     description: selectionLabel(tasks),
     initialDate: tasks[0].due ?? toIsoDateLocal(today),
     okLabel: 'Set due date'
   })
-  if (!iso) return 0
+  if (!iso) return NO_BULK_CHANGE
   return runBulkTaskAction(tasks, { kind: 'due', due: iso })
 }
 
@@ -361,11 +408,11 @@ export async function chooseBulkDueDate(
 export async function chooseBulkPlannedDay(
   tasks: readonly VaultTask[],
   today: Date = new Date()
-): Promise<number> {
+): Promise<BulkOutcome> {
   const plannable = tasks.filter(canPlanTask)
   if (plannable.length === 0) {
     useToastStore.getState().addToast('None of the selected tasks can be planned', 'info')
-    return 0
+    return NO_BULK_CHANGE
   }
   const iso = await promptDate({
     title: 'Plan for',
@@ -374,26 +421,26 @@ export async function chooseBulkPlannedDay(
     okLabel: 'Plan',
     clearLabel: plannable.some((t) => plannedDay(t)) ? 'Clear' : undefined
   })
-  if (!iso) return 0
+  if (!iso) return NO_BULK_CHANGE
   return runBulkTaskAction(plannable, { kind: 'plan', day: iso === DATE_PROMPT_CLEAR ? null : iso })
 }
 
 /** Forward to note… for a selection: one picker, every task to the same note. */
-export async function forwardTasksWithPicker(tasks: readonly VaultTask[]): Promise<number> {
+export async function forwardTasksWithPicker(tasks: readonly VaultTask[]): Promise<BulkOutcome> {
   const movable = tasks.filter((t) => open(t) && t.kind !== 'file')
   if (movable.length === 0) {
     useToastStore.getState().addToast('None of the selected tasks can be forwarded', 'info')
-    return 0
+    return NO_BULK_CHANGE
   }
   const prompt = buildForwardTasksPrompt(movable, useStore.getState().notes)
   if (!prompt) {
     useToastStore.getState().addToast('There are no other notes to forward these tasks to', 'info')
-    return 0
+    return NO_BULK_CHANGE
   }
   const chosen = await promptApp(prompt.options)
-  if (!chosen) return 0
+  if (!chosen) return NO_BULK_CHANGE
   const targetPath = prompt.resolveTargetPath(chosen)
-  if (!targetPath) return 0
+  if (!targetPath) return NO_BULK_CHANGE
   return runBulkTaskAction(movable, { kind: 'forward', targetPath })
 }
 
@@ -405,9 +452,12 @@ export interface BulkTaskMenuOptions extends BulkRunOptions {
   today?: Date
   /** Show the Vim keys beside the actions that have one (see TaskMenuOptions). */
   showKeyHints?: boolean
-  /** Called once an action finished, with the number of tasks it changed (0
-   *  when a picker was dismissed), so the view can drop the selection. */
-  onDone?: (changed: number) => void
+  /** Called once an action finished, with what it did (nothing when a picker
+   *  was dismissed), so the view can drop the selection. */
+  onDone?: (outcome: BulkOutcome) => void
+  /** Runs an action in place of the menu awaiting it itself, so the view can
+   *  keep one batch at a time and decide about the selection. */
+  runner?: (work: () => Promise<BulkOutcome>) => void
   onClearSelection: () => void
 }
 
@@ -422,10 +472,11 @@ export function buildBulkTaskMenuItems(
   tasks: readonly VaultTask[],
   options: BulkTaskMenuOptions
 ): ContextMenuItem[] {
-  const { today = new Date(), showKeyHints = true, onDone, onClearSelection, beforeRun } = options
+  const { today = new Date(), showKeyHints = true, onDone, onClearSelection, beforeRun, runner } = options
   const key = (k: string): string | undefined => (showKeyHints ? k : undefined)
-  const run = (work: () => Promise<number>) => async (): Promise<void> => {
-    onDone?.(await work())
+  const run = (work: () => Promise<BulkOutcome>) => async (): Promise<void> => {
+    if (runner) runner(work)
+    else onDone?.(await work())
   }
   const act = (action: BulkTaskAction) => run(() => runBulkTaskAction(tasks, action, { beforeRun }))
   const state = (kind: 'done' | 'start' | 'cancel' | 'waiting'): BulkTaskPlan =>
@@ -509,4 +560,46 @@ export function buildBulkTaskMenuItems(
     { kind: 'separator' },
     { label: 'Clear selection', onSelect: onClearSelection }
   ]
+}
+
+/** The checkbox of a task line, whatever its state. */
+const CHECKBOX_RE = /^(\s*(?:[-*+]|\d+[.)])\s+)\[[^\]]\]/
+
+/**
+ * A key for each task that names the same task after its note is renumbered,
+ * for the list's selection and its check-off hold (#1123).
+ *
+ * A task's id is its note and its index among the note's tasks, so any write
+ * that adds or moves a line above it (a recurring task's next occurrence, a
+ * Shift+J/K reorder, an edit from elsewhere) gives its id to another task. The
+ * key is the note and the line's text with the checkbox read as open, so
+ * checking a task off or starting it keeps its key, while a line whose words
+ * or fields changed is no longer the task that was selected. That is the
+ * point for a recurring task: neither its done record nor its next occurrence
+ * is the line that was picked, so a second `x` cannot reach either. Identical
+ * lines in one note are told apart by their order. A task note (frontmatter
+ * only) keeps its id, which no write moves.
+ */
+export function taskSelectionKeys(tasks: readonly VaultTask[]): Map<string, string> {
+  const keys = new Map<string, string>()
+  const byPath = new Map<string, VaultTask[]>()
+  for (const task of tasks) {
+    if (task.kind === 'file') {
+      keys.set(task.id, task.id)
+      continue
+    }
+    const list = byPath.get(task.sourcePath)
+    if (list) list.push(task)
+    else byPath.set(task.sourcePath, [task])
+  }
+  for (const [path, list] of byPath) {
+    const seen = new Map<string, number>()
+    for (const task of [...list].sort((a, b) => a.taskIndex - b.taskIndex)) {
+      const line = task.rawText.replace(CHECKBOX_RE, '$1[ ]').trimEnd()
+      const nth = seen.get(line) ?? 0
+      seen.set(line, nth + 1)
+      keys.set(task.id, `${path}\u0000${line}\u0000${nth}`)
+    }
+  }
+  return keys
 }

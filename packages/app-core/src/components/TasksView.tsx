@@ -34,6 +34,8 @@ import {
   forwardTasksWithPicker,
   planBulkTaskAction,
   runBulkTaskAction,
+  taskSelectionKeys,
+  type BulkOutcome,
   type BulkTaskAction,
   type BulkTaskPlan
 } from '../lib/task-bulk'
@@ -188,9 +190,24 @@ export function TasksView(): JSX.Element {
   // Keep a just-toggled task in its pre-toggle group for TASK_LINGER_MS so it
   // doesn't vanish into (collapsed) Done before you can undo. `groupChecked` is
   // the checked state to group by while it lingers; toggle again to revert.
+  // Keyed by `taskKeys` rather than id, so a write that renumbers the note
+  // (a recurring task's next occurrence) keeps the hold on the same task.
   const lingerRef = useRef<Map<string, { groupChecked: boolean }>>(new Map())
   const lingerTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
   const [lingerVersion, setLingerVersion] = useState(0)
+
+  // What names a task across renumbering writes, for the selection and the
+  // linger hold (see `taskSelectionKeys`). The refs give callbacks the
+  // current maps without making them depend on every vault change.
+  const taskKeys = useMemo(() => taskSelectionKeys(rawTasks), [rawTasks])
+  const taskIdsByKey = useMemo(
+    () => new Map([...taskKeys].map(([id, key]) => [key, id])),
+    [taskKeys]
+  )
+  const taskKeysRef = useRef(taskKeys)
+  taskKeysRef.current = taskKeys
+  const taskIdsByKeyRef = useRef(taskIdsByKey)
+  taskIdsByKeyRef.current = taskIdsByKey
 
   const filterRef = useRef<HTMLInputElement>(null)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -206,12 +223,58 @@ export function TasksView(): JSX.Element {
   const [exOpen, setExOpen] = useState(false)
   const [exValue, setExValue] = useState('')
   const [menu, setMenu] = useState<{ x: number; y: number; items: ContextMenuItem[] } | null>(null)
-  // The list's selection (#1123), by task id: Cmd/Ctrl-click, Shift-click,
-  // Shift+arrows, Mod+A, and Vim's `V`. `visual` is a `V` range in progress,
-  // whose far end follows the cursor; the anchor is the range's fixed end.
-  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set())
+  // The list's selection (#1123): Cmd/Ctrl-click, Shift-click, Shift+arrows,
+  // Mod+A, and Vim's `V`. `visual` is a `V` range in progress, whose far end
+  // follows the cursor; the anchor is the range's fixed end. Both are held by
+  // task key, not id: an id is the task's index in its note, and a write that
+  // renumbers the note would hand a selected id to another task, which the
+  // next bulk action would then change in its place. `selectedIds` is the
+  // selection as the list's ids stand now; a task whose line changed is no
+  // longer in it.
+  const [selectedKeys, setSelectedKeys] = useState<ReadonlySet<string>>(() => new Set())
+  const selectedIds = useMemo((): ReadonlySet<string> => {
+    const ids = new Set<string>()
+    for (const key of selectedKeys) {
+      const id = taskIdsByKey.get(key)
+      if (id) ids.add(id)
+    }
+    return ids
+  }, [selectedKeys, taskIdsByKey])
+  const setSelectedIds = useCallback(
+    (next: ReadonlySet<string> | ((prev: ReadonlySet<string>) => ReadonlySet<string>)): void => {
+      setSelectedKeys((prevKeys) => {
+        const byKey = taskIdsByKeyRef.current
+        const prevIds = new Set<string>()
+        for (const key of prevKeys) {
+          const id = byKey.get(key)
+          if (id) prevIds.add(id)
+        }
+        const nextIds = typeof next === 'function' ? next(prevIds) : next
+        // A key whose task is gone is dropped too, so an Undo that brings
+        // the line back does not quietly select it again.
+        if (nextIds === prevIds && prevIds.size === prevKeys.size) return prevKeys
+        const keys = new Set<string>()
+        for (const id of nextIds) {
+          const key = taskKeysRef.current.get(id)
+          if (key) keys.add(key)
+        }
+        return keys
+      })
+    },
+    []
+  )
   const [visual, setVisual] = useState(false)
   const anchorRef = useRef<string | null>(null)
+  const anchorId = useCallback(
+    (): string | null => (anchorRef.current ? taskIdsByKeyRef.current.get(anchorRef.current) ?? null : null),
+    []
+  )
+  const setAnchor = useCallback((id: string | null): void => {
+    anchorRef.current = id ? taskKeysRef.current.get(id) ?? null : null
+  }, [])
+  // One bulk action at a time: a second `x` while a batch is still writing
+  // would plan against tasks the first is about to change.
+  const bulkBusyRef = useRef(false)
 
   // "Today" is computed once per render from the clock — stable enough for a
   // single view session. If the user leaves the view past midnight and comes
@@ -227,7 +290,7 @@ export function TasksView(): JSX.Element {
     // Group lingering tasks by their PRE-toggle checked state so a just-checked
     // task stays in its current group instead of jumping straight to Done.
     const source = shownTasks.map((t) => {
-      const l = linger.get(t.id)
+      const l = linger.get(taskKeys.get(t.id) ?? t.id)
       return l ? { ...t, checked: l.groupChecked } : t
     })
     const r = computeTasksRender(source, filter, today, collapsed, listOrder, noteTags)
@@ -239,7 +302,7 @@ export function TasksView(): JSX.Element {
     )
     return { ...r, rows }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shownTasks, filter, today, collapsed, lingerVersion, listOrder, noteTags])
+  }, [shownTasks, filter, today, collapsed, lingerVersion, listOrder, noteTags, taskKeys])
 
   // Index-into-rows map for just the 'task' rows (what the cursor navigates).
   const taskRowIndices = useMemo(() => {
@@ -264,6 +327,20 @@ export function TasksView(): JSX.Element {
     () => taskRowIndices.map((i) => render.rows[i].task!.id),
     [taskRowIndices, render.rows]
   )
+  // Where a Shift-click's range starts when nothing is anchored yet: the
+  // cursor as the keyboard or a click last left it. A hover moves the cursor
+  // as well (see the rows' onHoverRow) and is not counted.
+  const rangeOriginRef = useRef<string | null>(null)
+  const pointerMovedCursorRef = useRef(false)
+  const currentTaskId = currentTask?.id
+  useEffect(() => {
+    if (pointerMovedCursorRef.current) {
+      pointerMovedCursorRef.current = false
+      return
+    }
+    rangeOriginRef.current = currentTaskId ? taskKeysRef.current.get(currentTaskId) ?? null : null
+  }, [currentTaskId])
+
   // Only what is on screen counts: a task the filter hid since it was
   // selected is not acted on behind your back.
   const selectedTasks = useMemo(
@@ -291,23 +368,24 @@ export function TasksView(): JSX.Element {
     (toId: string): Set<string> => {
       const to = visibleTaskIds.indexOf(toId)
       if (to < 0) return new Set()
-      const anchor = anchorRef.current ? visibleTaskIds.indexOf(anchorRef.current) : -1
+      const fixed = anchorId()
+      const anchor = fixed ? visibleTaskIds.indexOf(fixed) : -1
       const from = anchor < 0 ? to : anchor
-      if (anchor < 0) anchorRef.current = toId
+      if (anchor < 0) setAnchor(toId)
       const [lo, hi] = from <= to ? [from, to] : [to, from]
       return new Set(visibleTaskIds.slice(lo, hi + 1))
     },
-    [visibleTaskIds]
+    [visibleTaskIds, anchorId, setAnchor]
   )
 
   // A `V` range follows the cursor, however it moves (j/k, gg/G, a click).
   useEffect(() => {
     if (!visual || !currentTask) return
     setSelectedIds(rangeTo(currentTask.id))
-  }, [visual, currentTask, rangeTo])
+  }, [visual, currentTask, rangeTo, setSelectedIds])
 
-  // The selection belongs to the list as it stands: drop ids the list no
-  // longer shows (filtered out, folded away, or renumbered by a write), and
+  // The selection belongs to the list as it stands: drop tasks the list no
+  // longer shows (filtered out, folded away, or gone from their note), and
   // all of it when the view leaves the list.
   useEffect(() => {
     if (viewMode !== 'list') {
@@ -320,7 +398,7 @@ export function TasksView(): JSX.Element {
       const kept = [...prev].filter((id) => shown.has(id))
       return kept.length === prev.size ? prev : new Set(kept)
     })
-  }, [viewMode, visibleTaskIds, clearSelection])
+  }, [viewMode, visibleTaskIds, clearSelection, setSelectedIds])
 
   // The hint chip on the cursor row must name a key that actually works here.
   // `Space` reaches this view only when it is not the Vim leader, and it is the
@@ -506,7 +584,7 @@ export function TasksView(): JSX.Element {
   // `x` that checks THAT one off. Its undo is the toast's Undo.
   const holdInPlace = useCallback((task: VaultTask): boolean => {
     if (!task.checked && task.kind !== 'file' && repeatRuleOfLine(task.rawText)) return false
-    const key = task.id
+    const key = taskKeysRef.current.get(task.id) ?? task.id
     if (!lingerRef.current.has(key)) lingerRef.current.set(key, { groupChecked: task.checked })
     const prev = lingerTimers.current.get(key)
     if (prev) clearTimeout(prev)
@@ -540,16 +618,25 @@ export function TasksView(): JSX.Element {
     [holdInPlace]
   )
 
-  // A bulk action, then the selection goes: once it has done something, the
-  // ids it held may name other tasks (a check-off that wrote a next
-  // occurrence renumbers the note). A dismissed picker keeps it.
+  // A bulk action, then the selection goes once every task in it changed. A
+  // dismissed picker keeps it, and so does a batch where some writes failed,
+  // so the same keys can try again on what is left.
   const runBulk = useCallback(
-    (work: () => Promise<number>): void => {
-      void work().then((changed) => {
-        if (changed > 0) clearSelection()
-      })
+    (work: () => Promise<BulkOutcome>): void => {
+      if (bulkBusyRef.current) {
+        toast('Wait for the last change to finish')
+        return
+      }
+      bulkBusyRef.current = true
+      void work()
+        .then((outcome) => {
+          if (outcome.changed > 0 && outcome.failed === 0) clearSelection()
+        })
+        .finally(() => {
+          bulkBusyRef.current = false
+        })
     },
-    [clearSelection]
+    [clearSelection, toast]
   )
   const bulk = useCallback(
     (action: BulkTaskAction): void =>
@@ -562,12 +649,10 @@ export function TasksView(): JSX.Element {
         today,
         showKeyHints: vimMode,
         beforeRun: holdCheckedOff,
-        onDone: (changed) => {
-          if (changed > 0) clearSelection()
-        },
+        runner: runBulk,
         onClearSelection: clearSelection
       }),
-    [today, vimMode, holdCheckedOff, clearSelection]
+    [today, vimMode, holdCheckedOff, runBulk, clearSelection]
   )
 
   // The menu for the keyboard (Shift+F10, the Context Menu key, or `m` in
@@ -592,21 +677,29 @@ export function TasksView(): JSX.Element {
   const selectAllVisible = useCallback((): void => {
     if (visibleTaskIds.length === 0) return
     setVisual(false)
-    anchorRef.current = visibleTaskIds[0]
+    setAnchor(visibleTaskIds[0])
     setSelectedIds(new Set(visibleTaskIds))
-  }, [visibleTaskIds])
+  }, [visibleTaskIds, setAnchor, setSelectedIds])
 
   // Cmd/Ctrl-click adds or removes one task; Shift-click selects the run
-  // from the last one clicked (or the cursor) to this one.
+  // from the last one clicked (or the cursor) to this one. "The cursor" is
+  // where the keyboard or a click left it: hovering moves the cursor too, so
+  // by the time of a Shift-click it sits on the clicked row, and a range from
+  // there would be that row alone.
   const selectByClick = useCallback(
     (task: VaultTask, mode: 'toggle' | 'range'): void => {
       setVisual(false)
       const ti = visibleTaskIds.indexOf(task.id)
       if (mode === 'range') {
-        if (!anchorRef.current) anchorRef.current = currentTask?.id ?? task.id
+        if (!anchorId()) {
+          const origin = rangeOriginRef.current
+            ? taskIdsByKeyRef.current.get(rangeOriginRef.current)
+            : undefined
+          setAnchor(origin ?? task.id)
+        }
         setSelectedIds(rangeTo(task.id))
       } else {
-        anchorRef.current = task.id
+        setAnchor(task.id)
         setSelectedIds((prev) => {
           const next = new Set(prev)
           if (next.has(task.id)) next.delete(task.id)
@@ -616,7 +709,7 @@ export function TasksView(): JSX.Element {
       }
       if (ti >= 0) setCursorIndex(ti)
     },
-    [visibleTaskIds, currentTask, rangeTo, setCursorIndex]
+    [visibleTaskIds, rangeTo, setCursorIndex, anchorId, setAnchor, setSelectedIds]
   )
 
   // Clear any pending linger timers on unmount.
@@ -1096,7 +1189,7 @@ export function TasksView(): JSX.Element {
           return
         }
         if (!currentTask) return
-        anchorRef.current = currentTask.id
+        setAnchor(currentTask.id)
         setSelectedIds(new Set([currentTask.id]))
         setVisual(true)
         return
@@ -1106,9 +1199,8 @@ export function TasksView(): JSX.Element {
       // first time), in either mode: they are not letters.
       if (e.shiftKey && (key === 'ArrowDown' || key === 'ArrowUp') && currentTask) {
         consume()
-        if (!anchorRef.current || !selectedIds.has(anchorRef.current)) {
-          anchorRef.current = currentTask.id
-        }
+        const fixed = anchorId()
+        if (!fixed || !selectedIds.has(fixed)) setAnchor(currentTask.id)
         const next = Math.max(
           0,
           Math.min(taskRowIndices.length - 1, safeCursor + (key === 'ArrowDown' ? 1 : -1))
@@ -1601,6 +1693,12 @@ export function TasksView(): JSX.Element {
                 onFocusRow={() => {
                   const ti = taskRowIndices.indexOf(idx)
                   if (ti >= 0) setCursorIndex(ti)
+                }}
+                onHoverRow={() => {
+                  const ti = taskRowIndices.indexOf(idx)
+                  if (ti < 0 || ti === safeCursor) return
+                  pointerMovedCursorRef.current = true
+                  setCursorIndex(ti)
                 }}
                 onReorder={listOrder === 'note' ? reorderTaskByDrag : undefined}
                 onContextMenu={openTaskMenu}

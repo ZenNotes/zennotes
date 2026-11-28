@@ -5,7 +5,14 @@ import type { NoteMeta } from '@shared/ipc'
 import { parseTasksFromBody, type VaultTask } from '@shared/tasks'
 import { useStore } from '../store'
 import { buildForwardTasksPrompt } from './forward-task'
-import { planBulkTaskAction, runBulkTaskAction, type BulkTaskAction } from './task-bulk'
+import { planBulkTaskAction, runBulkTaskAction, taskSelectionKeys, type BulkTaskAction } from './task-bulk'
+import { useToastStore } from './toast'
+
+const writes = vi.hoisted(() => ({ blocked: false }))
+vi.mock('./workspace-transition', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./workspace-transition')>()),
+  workspaceWritesBlocked: () => writes.blocked
+}))
 
 function meta(path: string): NoteMeta {
   const title = path.split('/').pop()!.replace(/\.md$/, '')
@@ -147,7 +154,7 @@ describe('runBulkTaskAction writes (#1123)', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date(2026, 10, 28, 12))
     try {
-      expect(await runBulkTaskAction(tasks, { kind: 'done' })).toBe(3)
+      expect(await runBulkTaskAction(tasks, { kind: 'done' })).toEqual({ changed: 3, failed: 0 })
     } finally {
       vi.useRealTimers()
     }
@@ -162,7 +169,7 @@ describe('runBulkTaskAction writes (#1123)', () => {
       'inbox/A.md': '- [ ] a0\n- [ ] a1',
       'inbox/B.md': '- [ ] b0 !low'
     })
-    expect(await runBulkTaskAction(tasks, { kind: 'priority', priority: 'high' })).toBe(3)
+    expect(await runBulkTaskAction(tasks, { kind: 'priority', priority: 'high' })).toEqual({ changed: 3, failed: 0 })
     expect(disk['inbox/A.md']).toBe('- [ ] a0 !high\n- [ ] a1 !high')
     expect(disk['inbox/B.md']).toBe('- [ ] b0 !high')
   })
@@ -174,10 +181,92 @@ describe('runBulkTaskAction writes (#1123)', () => {
       'inbox/Target.md': '# Target'
     })
     const chosen = tasks.filter((t) => t.sourcePath !== 'inbox/Target.md')
-    expect(await runBulkTaskAction(chosen, { kind: 'forward', targetPath: 'inbox/Target.md' })).toBe(3)
+    expect(await runBulkTaskAction(chosen, { kind: 'forward', targetPath: 'inbox/Target.md' })).toEqual({ changed: 3, failed: 0 })
     expect(disk['inbox/A.md']).toBe('- [>] a0 [[Target]]\n- [>] a1 [[Target]]')
     expect(disk['inbox/B.md']).toBe('- [>] b0 [[Target]]')
     // The copies keep the order the tasks had, the selection's notes in turn.
     expect(disk['inbox/Target.md']).toBe('# Target\n- [ ] a0 [[A]]\n- [ ] a1 [[A]]\n- [ ] b0 [[B]]\n')
+  })
+
+  const lastToast = () => useToastStore.getState().toasts.at(-1)
+
+  it('says once that writes are blocked, and changes nothing', async () => {
+    const tasks = seed({ 'inbox/A.md': '- [ ] a0\n- [ ] a1', 'inbox/B.md': '- [ ] b0' })
+    useToastStore.setState({ toasts: [] })
+    writes.blocked = true
+    try {
+      expect(await runBulkTaskAction(tasks, { kind: 'done' })).toEqual({ changed: 0, failed: 0 })
+    } finally {
+      writes.blocked = false
+    }
+    expect(writeNote).not.toHaveBeenCalled()
+    const toasts = useToastStore.getState().toasts
+    expect(toasts).toHaveLength(1)
+    expect(toasts[0].message).toMatch(/Wait for the file operation/)
+  })
+
+  it('counts a note it could not read as not changed, and finishes the other notes', async () => {
+    const tasks = seed({ 'inbox/A.md': '- [ ] a0\n- [ ] a1', 'inbox/B.md': '- [ ] b0' })
+    readNote.mockImplementation(async (path: string) => {
+      if (path === 'inbox/B.md') throw new Error('offline')
+      return { ...meta(path), body: disk[path] }
+    })
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      expect(await runBulkTaskAction(tasks, { kind: 'done' })).toEqual({ changed: 2, failed: 1 })
+    } finally {
+      spy.mockRestore()
+      readNote.mockImplementation(async (path: string) => ({ ...meta(path), body: disk[path] }))
+    }
+    expect(disk['inbox/A.md']).toBe('- [x] a0\n- [x] a1')
+    expect(disk['inbox/B.md']).toBe('- [ ] b0')
+    expect(lastToast()).toMatchObject({ type: 'error', message: 'Marked 2 tasks done; 1 task could not be changed' })
+  })
+
+  it('counts a failed write as not changed', async () => {
+    const tasks = seed({ 'inbox/A.md': '- [ ] a0', 'inbox/B.md': '- [ ] b0' })
+    writeNote.mockImplementationOnce(async () => {
+      throw new Error('disk full')
+    })
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const outcome = await runBulkTaskAction(tasks, { kind: 'priority', priority: 'high' })
+      expect(outcome).toEqual({ changed: 1, failed: 1 })
+    } finally {
+      spy.mockRestore()
+    }
+    expect(lastToast()?.type).toBe('error')
+  })
+})
+
+describe('taskSelectionKeys (#1123)', () => {
+  const keyed = (body: string) => {
+    const tasks = parse(body)
+    const keys = taskSelectionKeys(tasks)
+    return new Map(tasks.map((t) => [t.content, keys.get(t.id)!]))
+  }
+
+  it('names the same tasks after a recurring check-off renumbers the note', () => {
+    const before = parse('- [ ] a\n- [ ] R @repeat:daily due:2026-11-28\n- [ ] b\n- [ ] c')
+    const after = parse('- [ ] a\n- [ ] R @repeat:daily due:2026-11-29\n- [x] R due:2026-11-28\n- [ ] b\n- [ ] c')
+    const keysBefore = taskSelectionKeys(before)
+    const keysAfter = taskSelectionKeys(after)
+    const idOfKey = new Map([...keysAfter].map(([id, key]) => [key, id]))
+    const follow = (content: string) =>
+      after.find((t) => t.id === idOfKey.get(keysBefore.get(before.find((b) => b.content === content)!.id)!))
+    expect(follow('b')?.taskIndex).toBe(3)
+    expect(follow('c')?.taskIndex).toBe(4)
+    // Neither the done record nor the next occurrence is the line selected.
+    expect(follow('R')).toBeUndefined()
+  })
+
+  it('keeps a key across a check-off, and tells identical lines apart', () => {
+    const open = keyed('- [ ] Mail\n- [ ] Call')
+    const done = keyed('- [x] Mail\n- [/] Call')
+    expect(done.get('Mail')).toBe(open.get('Mail'))
+    expect(done.get('Call')).toBe(open.get('Call'))
+    const tasks = parse('- [ ] Mail\n- [ ] Mail')
+    const keys = taskSelectionKeys(tasks)
+    expect(keys.get(tasks[0].id)).not.toBe(keys.get(tasks[1].id))
   })
 })
