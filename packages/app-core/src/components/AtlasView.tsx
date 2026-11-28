@@ -149,7 +149,11 @@ export function AtlasView(): JSX.Element {
     display: [] as Array<{ dx: number; dy: number; dz: number; alpha: number }>,
     betweenness: null as Float64Array | null,
     lastFrame: 0,
-    interacted: 0
+    interacted: 0,
+    // What the canvas last showed, and how far the easing still had to go:
+    // a frame that would paint the same picture again is skipped. (#1124)
+    painted: { sig: '', colors: null as object | null, graph: null as object | null, display: null as object | null },
+    motion: Infinity
   })
   const stateRef = useRef({ mode3d, lens, edgeMode, filterQ, vimMode, graph })
   stateRef.current = { mode3d, lens, edgeMode, filterQ, vimMode, graph }
@@ -309,7 +313,43 @@ export function AtlasView(): JSX.Element {
       w.lastFrame = now
       const k = 1 - Math.exp(-dt / 150)
       const cam = w.cam
-      if (st.mode3d && now - w.interacted > 4000) cam.yawT += dt * 0.000045
+      // The sky's idle drift only runs while the window has focus, so a
+      // hidden, minimized or covered window settles and stops painting. The
+      // Page Visibility API cannot tell: the desktop windows turn
+      // backgroundThrottling off (#350), and Chromium then reports every
+      // window as visible, minimized or not. (#1124)
+      if (st.mode3d && now - w.interacted > 4000 && document.hasFocus()) cam.yawT += dt * 0.000045
+      // Leftover easing, in world units (angles scaled to match).
+      const camMotion = Math.max(
+        Math.abs(cam.yawT - cam.yaw) * 1000,
+        Math.abs(cam.pitchT - cam.pitch) * 1000,
+        Math.abs(cam.distT - cam.dist),
+        Math.abs(cam.cxT - cam.cx),
+        Math.abs(cam.cyT - cam.cy),
+        Math.abs(cam.czT - cam.cz)
+      )
+      // Everything else the picture is drawn from. The graph and its display
+      // array are compared by identity (a vault change builds a new graph);
+      // link edges added to the same graph later change the edge count.
+      const sig = [
+        vw, vh, dpr, st.mode3d, st.lens, st.edgeMode, st.filterQ, g.edges.length,
+        w.hoverPath, w.focusPath, w.hint ? `${w.hint.labels.size}:${w.hint.typed}` : '', !!w.betweenness
+      ].join('|')
+      const last = w.painted
+      // Nothing moving and nothing changed: the canvas already shows this
+      // frame. Painting it again anyway kept the GPU busy for as long as the
+      // Atlas stayed open, hidden or not. (#1124)
+      if (
+        sig === last.sig &&
+        colorsRef.current === last.colors &&
+        g === last.graph &&
+        w.display === last.display &&
+        camMotion < 0.01 &&
+        w.motion < 0.01
+      ) {
+        return
+      }
+      w.painted = { sig, colors: colorsRef.current, graph: g, display: w.display }
       cam.yaw += (cam.yawT - cam.yaw) * k
       cam.pitch += (cam.pitchT - cam.pitch) * k
       cam.dist += (cam.distT - cam.dist) * k
@@ -372,17 +412,21 @@ export function AtlasView(): JSX.Element {
       ctx.fillStyle = col.bg
       ctx.fillRect(0, 0, vw, vh)
       const projected: Array<ReturnType<typeof project>> = []
+      let motion = 0
       g.nodes.forEach((n, i) => {
         const d = w.display[i]
         if (!d) return
         const [tx, ty, tz] = target(n)
+        motion = Math.max(motion, Math.abs(tx - d.dx), Math.abs(ty - d.dy), Math.abs(tz - d.dz))
         d.dx += (tx - d.dx) * k
         d.dy += (ty - d.dy) * k
         d.dz += (tz - d.dz) * k
         const em = emphasis(i)
+        motion = Math.max(motion, Math.abs(em.a - d.alpha) * 100)
         d.alpha += (em.a - d.alpha) * k
         projected[i] = project(d.dx, d.dy, d.dz)
       })
+      w.motion = motion
       // halos give clusters their nebula ground
       const order = g.nodes
         .map((_, i) => i)
