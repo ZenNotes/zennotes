@@ -28,6 +28,18 @@ import { ContextMenu, type ContextMenuItem } from './ContextMenu'
 import { buildTaskMenuItems, chooseTaskDueDate, planTask, planTaskForToday } from '../lib/task-context-menu'
 import { chooseTaskRemind, chooseTaskRepeat } from '../lib/task-recurrence-pickers'
 import { repeatRuleOfLine } from '@shared/task-recurrence'
+import {
+  buildBulkTaskMenuItems,
+  chooseBulkDueDate,
+  forwardTasksWithPicker,
+  planBulkTaskAction,
+  runBulkTaskAction,
+  type BulkTaskAction,
+  type BulkTaskPlan
+} from '../lib/task-bulk'
+import { isKeyboardContextMenuKey, keyboardMenuPosition } from '../lib/keyboard-context-menu'
+import { chordHeldByApp } from '../lib/list-view-keys'
+import { Button } from './ui'
 import { isImeComposing } from '../lib/ime'
 import { useKeyboardCursor } from '../lib/keyboard-cursor'
 import { isOverlayOrDialogOpen } from '../lib/overlay-open'
@@ -47,7 +59,8 @@ const TASKS_VIEW_ACTIONS: readonly KeymapId[] = [
   'nav.jumpBottom',
   'nav.jumpTop',
   'nav.openResult',
-  'nav.toggleTask'
+  'nav.toggleTask',
+  'nav.contextMenu'
 ]
 
 type GroupKey = 'today' | 'upcoming' | 'undated' | 'waiting' | 'forwarded' | 'done' | 'cancelled'
@@ -193,6 +206,12 @@ export function TasksView(): JSX.Element {
   const [exOpen, setExOpen] = useState(false)
   const [exValue, setExValue] = useState('')
   const [menu, setMenu] = useState<{ x: number; y: number; items: ContextMenuItem[] } | null>(null)
+  // The list's selection (#1123), by task id: Cmd/Ctrl-click, Shift-click,
+  // Shift+arrows, Mod+A, and Vim's `V`. `visual` is a `V` range in progress,
+  // whose far end follows the cursor; the anchor is the range's fixed end.
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set())
+  const [visual, setVisual] = useState(false)
+  const anchorRef = useRef<string | null>(null)
 
   // "Today" is computed once per render from the clock — stable enough for a
   // single view session. If the user leaves the view past midnight and comes
@@ -238,6 +257,71 @@ export function TasksView(): JSX.Element {
       ? render.rows[currentRowIdx].task
       : undefined
 
+  // The task ids the list shows, top to bottom: what a range spans and what
+  // Mod+A takes. A collapsed group's tasks are not in it, so a range never
+  // reaches into rows you cannot see.
+  const visibleTaskIds = useMemo(
+    () => taskRowIndices.map((i) => render.rows[i].task!.id),
+    [taskRowIndices, render.rows]
+  )
+  // Only what is on screen counts: a task the filter hid since it was
+  // selected is not acted on behind your back.
+  const selectedTasks = useMemo(
+    () =>
+      selectedIds.size === 0
+        ? []
+        : taskRowIndices.map((i) => render.rows[i].task!).filter((t) => selectedIds.has(t.id)),
+    [selectedIds, taskRowIndices, render.rows]
+  )
+  const hasSelection = selectedTasks.length > 0
+  // What `x` does to this selection: done, unless every task is done already.
+  const selectionMarksDone = useMemo(
+    () => planBulkTaskAction(selectedTasks, { kind: 'done' }).on || selectedTasks.length === 0,
+    [selectedTasks]
+  )
+
+  const clearSelection = useCallback((): void => {
+    anchorRef.current = null
+    setVisual(false)
+    setSelectedIds((prev) => (prev.size === 0 ? prev : new Set()))
+  }, [])
+
+  /** The ids from the anchor to `toId`, in list order. */
+  const rangeTo = useCallback(
+    (toId: string): Set<string> => {
+      const to = visibleTaskIds.indexOf(toId)
+      if (to < 0) return new Set()
+      const anchor = anchorRef.current ? visibleTaskIds.indexOf(anchorRef.current) : -1
+      const from = anchor < 0 ? to : anchor
+      if (anchor < 0) anchorRef.current = toId
+      const [lo, hi] = from <= to ? [from, to] : [to, from]
+      return new Set(visibleTaskIds.slice(lo, hi + 1))
+    },
+    [visibleTaskIds]
+  )
+
+  // A `V` range follows the cursor, however it moves (j/k, gg/G, a click).
+  useEffect(() => {
+    if (!visual || !currentTask) return
+    setSelectedIds(rangeTo(currentTask.id))
+  }, [visual, currentTask, rangeTo])
+
+  // The selection belongs to the list as it stands: drop ids the list no
+  // longer shows (filtered out, folded away, or renumbered by a write), and
+  // all of it when the view leaves the list.
+  useEffect(() => {
+    if (viewMode !== 'list') {
+      clearSelection()
+      return
+    }
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev
+      const shown = new Set(visibleTaskIds)
+      const kept = [...prev].filter((id) => shown.has(id))
+      return kept.length === prev.size ? prev : new Set(kept)
+    })
+  }, [viewMode, visibleTaskIds, clearSelection])
+
   // The hint chip on the cursor row must name a key that actually works here.
   // `Space` reaches this view only when it is not the Vim leader, and it is the
   // leader by default, so Space opens leader hints and the row's promise of
@@ -255,13 +339,21 @@ export function TasksView(): JSX.Element {
     (e: React.MouseEvent, task: VaultTask): void => {
       e.preventDefault()
       e.stopPropagation()
+      // A right-click inside the selection acts on all of it, as in the
+      // sidebar; one outside it is about that task alone.
+      if (selectedTasks.length > 1 && selectedIds.has(task.id)) {
+        setMenu({ x: e.clientX, y: e.clientY, items: bulkMenuItems(selectedTasks) })
+        return
+      }
+      if (selectedIds.size > 0) clearSelection()
       setMenu({
         x: e.clientX,
         y: e.clientY,
         items: buildTaskMenuItems(task, { today, showKeyHints: vimMode })
       })
     },
-    [today, vimMode]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [today, vimMode, selectedTasks, selectedIds, clearSelection]
   )
 
   // Saved filters (#731): named queries kept in the prefs and mirrored to
@@ -408,31 +500,123 @@ export function TasksView(): JSX.Element {
   // Toggle a list task, then keep it pinned in place for a grace period (see the
   // linger refs). The checked state is written immediately; only the re-group is
   // deferred, so toggling again within the window simply reverts it in place.
+  // Hold a task about to be checked or unchecked in its group for the grace
+  // period. False for a recurring task being checked off, which leaves its
+  // row to the next occurrence (#1036): lingering it would offer a second
+  // `x` that checks THAT one off. Its undo is the toast's Undo.
+  const holdInPlace = useCallback((task: VaultTask): boolean => {
+    if (!task.checked && task.kind !== 'file' && repeatRuleOfLine(task.rawText)) return false
+    const key = task.id
+    if (!lingerRef.current.has(key)) lingerRef.current.set(key, { groupChecked: task.checked })
+    const prev = lingerTimers.current.get(key)
+    if (prev) clearTimeout(prev)
+    lingerTimers.current.set(
+      key,
+      setTimeout(() => {
+        lingerRef.current.delete(key)
+        lingerTimers.current.delete(key)
+        setLingerVersion((v) => v + 1)
+      }, TASK_LINGER_MS)
+    )
+    setLingerVersion((v) => v + 1)
+    return true
+  }, [])
+
   const lingerToggle = useCallback(
     (task: VaultTask) => {
-      // A recurring task checked off leaves its row to the next occurrence
-      // (#1036): lingering it would offer a second `x` that checks THAT one
-      // off. Its undo is the toast's Undo.
-      if (!task.checked && task.kind !== 'file' && repeatRuleOfLine(task.rawText)) {
-        void toggleTaskFromList(task)
-        return
-      }
-      const key = task.id
-      if (!lingerRef.current.has(key)) lingerRef.current.set(key, { groupChecked: task.checked })
-      const prev = lingerTimers.current.get(key)
-      if (prev) clearTimeout(prev)
-      lingerTimers.current.set(
-        key,
-        setTimeout(() => {
-          lingerRef.current.delete(key)
-          lingerTimers.current.delete(key)
-          setLingerVersion((v) => v + 1)
-        }, TASK_LINGER_MS)
-      )
-      setLingerVersion((v) => v + 1)
+      holdInPlace(task)
       void toggleTaskFromList(task)
     },
-    [toggleTaskFromList]
+    [holdInPlace, toggleTaskFromList]
+  )
+
+  // A checked-off batch lingers like a single `x`, so the rows stay put long
+  // enough to see what happened.
+  const holdCheckedOff = useCallback(
+    (plan: BulkTaskPlan): void => {
+      if (plan.action.kind !== 'done') return
+      for (const step of plan.steps) holdInPlace(step.task)
+    },
+    [holdInPlace]
+  )
+
+  // A bulk action, then the selection goes: once it has done something, the
+  // ids it held may name other tasks (a check-off that wrote a next
+  // occurrence renumbers the note). A dismissed picker keeps it.
+  const runBulk = useCallback(
+    (work: () => Promise<number>): void => {
+      void work().then((changed) => {
+        if (changed > 0) clearSelection()
+      })
+    },
+    [clearSelection]
+  )
+  const bulk = useCallback(
+    (action: BulkTaskAction): void =>
+      runBulk(() => runBulkTaskAction(selectedTasks, action, { beforeRun: holdCheckedOff })),
+    [runBulk, selectedTasks, holdCheckedOff]
+  )
+  const bulkMenuItems = useCallback(
+    (tasks: readonly VaultTask[]): ContextMenuItem[] =>
+      buildBulkTaskMenuItems(tasks, {
+        today,
+        showKeyHints: vimMode,
+        beforeRun: holdCheckedOff,
+        onDone: (changed) => {
+          if (changed > 0) clearSelection()
+        },
+        onClearSelection: clearSelection
+      }),
+    [today, vimMode, holdCheckedOff, clearSelection]
+  )
+
+  // The menu for the keyboard (Shift+F10, the Context Menu key, or `m` in
+  // Vim mode), beside the cursor row: the selection's when there is one.
+  const openKeyboardMenu = useCallback((): void => {
+    if (!currentTask && !hasSelection) return
+    const anchorTask = currentTask ?? selectedTasks[0]
+    const el = rootRef.current?.querySelector<HTMLElement>(
+      `[data-task-row="${cssEscape(anchorTask.id)}"]`
+    )
+    const rect = el?.getBoundingClientRect()
+    const { x, y } = rect ? keyboardMenuPosition(rect) : { x: 120, y: 120 }
+    setMenu({
+      x,
+      y,
+      items: hasSelection
+        ? bulkMenuItems(selectedTasks)
+        : buildTaskMenuItems(anchorTask, { today, showKeyHints: vimMode })
+    })
+  }, [currentTask, hasSelection, selectedTasks, bulkMenuItems, today, vimMode])
+
+  const selectAllVisible = useCallback((): void => {
+    if (visibleTaskIds.length === 0) return
+    setVisual(false)
+    anchorRef.current = visibleTaskIds[0]
+    setSelectedIds(new Set(visibleTaskIds))
+  }, [visibleTaskIds])
+
+  // Cmd/Ctrl-click adds or removes one task; Shift-click selects the run
+  // from the last one clicked (or the cursor) to this one.
+  const selectByClick = useCallback(
+    (task: VaultTask, mode: 'toggle' | 'range'): void => {
+      setVisual(false)
+      const ti = visibleTaskIds.indexOf(task.id)
+      if (mode === 'range') {
+        if (!anchorRef.current) anchorRef.current = currentTask?.id ?? task.id
+        setSelectedIds(rangeTo(task.id))
+      } else {
+        anchorRef.current = task.id
+        setSelectedIds((prev) => {
+          const next = new Set(prev)
+          if (next.has(task.id)) next.delete(task.id)
+          else next.add(task.id)
+          return next
+        })
+      }
+      if (ti >= 0) setCursorIndex(ti)
+    },
+    [visibleTaskIds, currentTask, rangeTo, setCursorIndex]
   )
 
   // Clear any pending linger timers on unmount.
@@ -771,6 +955,23 @@ export function TasksView(): JSX.Element {
       // board's, not New task's `a`, whichever handler runs first.
       if (rootRef.current?.querySelector('[data-kanban-key-pending]')) return
       const overrides = keymapOverrides
+      // Mod+A selects every task the list shows (#1123), in either mode, the
+      // way it selects every step on a workflow canvas. Ahead of the chord
+      // rule below, which would step aside for it, and never over an app-wide
+      // shortcut someone bound to it.
+      if (
+        viewMode === 'list' &&
+        (e.metaKey || e.ctrlKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.key.toLowerCase() === 'a' &&
+        !chordHeldByApp(e, overrides, vimMode)
+      ) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        selectAllVisible()
+        return
+      }
       // A chord gets through only as the key of one of this view's actions,
       // and never past a global shortcut (#972, lib/list-view-keys.ts).
       if (listViewYieldsKey(e, overrides, TASKS_VIEW_ACTIONS, vimMode)) return
@@ -792,9 +993,10 @@ export function TasksView(): JSX.Element {
         if (rootRef.current?.querySelector('[data-kanban-subtask-focused]')) return
         // Tasks is a tab like a note tab — Esc clears an active filter but must
         // never close the tab (other tabs don't close on Esc). Close with :q,
-        // the header ✕, or ⌘W. (#151)
+        // the header ✕, or ⌘W. (#151) A selection goes first, filter second.
         consume()
-        if (filter) setFilter('')
+        if (hasSelection || visual) clearSelection()
+        else if (filter) setFilter('')
         return
       }
 
@@ -876,6 +1078,47 @@ export function TasksView(): JSX.Element {
       // List-mode-only navigation. Calendar and Kanban have their own.
       if (viewMode !== 'list') return
 
+      // The menu key, in either mode: the cursor task's menu, or the
+      // selection's when there is one (#1123). `m` too, with Vim on.
+      if (isKeyboardContextMenuKey(e) || seq('nav.contextMenu')) {
+        consume()
+        openKeyboardMenu()
+        return
+      }
+
+      // `V` starts a Visual range at the cursor, as Vim's line-wise Visual
+      // mode does; j/k, gg and G stretch it, and `V` again or Esc ends it
+      // without acting. Vim-gated: with Vim off, Shift+arrows do the same.
+      if (vimMode && key === 'V') {
+        consume()
+        if (visual) {
+          clearSelection()
+          return
+        }
+        if (!currentTask) return
+        anchorRef.current = currentTask.id
+        setSelectedIds(new Set([currentTask.id]))
+        setVisual(true)
+        return
+      }
+
+      // Shift+arrows stretch the selection from its anchor (the cursor, the
+      // first time), in either mode: they are not letters.
+      if (e.shiftKey && (key === 'ArrowDown' || key === 'ArrowUp') && currentTask) {
+        consume()
+        if (!anchorRef.current || !selectedIds.has(anchorRef.current)) {
+          anchorRef.current = currentTask.id
+        }
+        const next = Math.max(
+          0,
+          Math.min(taskRowIndices.length - 1, safeCursor + (key === 'ArrowDown' ? 1 : -1))
+        )
+        setCursorIndex(next)
+        const toId = visibleTaskIds[next]
+        if (toId) setSelectedIds(rangeTo(toId))
+        return
+      }
+
       // The list's Order (#989), like `s` for the board's card order.
       if (vimMode && key === 's') {
         consume()
@@ -932,6 +1175,46 @@ export function TasksView(): JSX.Element {
         consume()
         void openTaskAt(currentTask)
         return
+      }
+      // With tasks selected, the task keys act on all of them (#1123): one
+      // prompt for a date or a destination, and one toast for the batch.
+      // Repeat and Remind set a rule per task, so they stay single.
+      if (hasSelection) {
+        if ((vimMode && key === ' ') || seq('nav.toggleTask')) {
+          consume()
+          bulk({ kind: 'done' })
+          return
+        }
+        if (vimMode && key === '>') {
+          consume()
+          runBulk(() => forwardTasksWithPicker(selectedTasks))
+          return
+        }
+        if (vimMode && key === 'c') {
+          consume()
+          bulk({ kind: 'cancel' })
+          return
+        }
+        if (vimMode && key === 'i') {
+          consume()
+          bulk({ kind: 'start' })
+          return
+        }
+        if (vimMode && key === '@') {
+          consume()
+          runBulk(() => chooseBulkDueDate(selectedTasks, today))
+          return
+        }
+        if (vimMode && key === 'p') {
+          consume()
+          bulk({ kind: 'plan', day: todayIso })
+          return
+        }
+        if (vimMode && (key === 'r' || key === 'R')) {
+          consume()
+          toast(`${key === 'r' ? 'Repeat' : 'Remind'} works on one task at a time. Esc clears the selection.`)
+          return
+        }
       }
       if (((vimMode && key === ' ') || seq('nav.toggleTask')) && currentTask) {
         consume()
@@ -1004,7 +1287,20 @@ export function TasksView(): JSX.Element {
     setTasksListOrder,
     setHideEmptyTasks,
     toast,
-    today
+    today,
+    todayIso,
+    hasSelection,
+    visual,
+    selectedIds,
+    selectedTasks,
+    visibleTaskIds,
+    safeCursor,
+    clearSelection,
+    rangeTo,
+    bulk,
+    runBulk,
+    openKeyboardMenu,
+    selectAllVisible
   ])
 
   return (
@@ -1197,6 +1493,70 @@ export function TasksView(): JSX.Element {
         </div>
       )}
 
+      {/* The selection bar (#1123): only while tasks are selected, so the
+          toolbar stays as it was the rest of the time. Its buttons are the
+          commonest batch actions; Actions… is the whole selection menu. */}
+      {viewMode === 'list' && (hasSelection || visual) && (
+        <div
+          data-tasks-selection-bar
+          className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-paper-300/45 bg-paper-100 px-4 py-1.5 text-xs"
+        >
+          <span className="whitespace-nowrap font-medium text-ink-700" data-tasks-selection-count>
+            {selectedTasks.length} selected
+          </span>
+          {visual && <span className="whitespace-nowrap text-2xs uppercase tracking-wide text-ink-500">Visual</span>}
+          <Button
+            variant="ghost"
+            size="sm"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => bulk({ kind: 'done' })}
+            title={`${selectionMarksDone ? 'Mark done' : 'Mark not done'}${vimMode ? ' (x)' : ''}`}
+          >
+            {selectionMarksDone ? 'Done' : 'Not done'}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => runBulk(() => chooseBulkDueDate(selectedTasks, today))}
+            title={vimMode ? 'Due date (@)' : 'Due date'}
+          >
+            Due…
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => runBulk(() => forwardTasksWithPicker(selectedTasks))}
+            title={vimMode ? 'Forward to note (>)' : 'Forward to note'}
+          >
+            Forward…
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            data-tasks-selection-actions
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect()
+              setMenu({ x: rect.left, y: rect.bottom + 4, items: bulkMenuItems(selectedTasks) })
+            }}
+            title={vimMode ? 'Every action for the selection (m)' : 'Every action for the selection (Shift+F10)'}
+          >
+            Actions…
+          </Button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={clearSelection}
+            title="Clear selection (Esc)"
+            className="ml-auto whitespace-nowrap text-ink-500 hover:text-ink-900"
+          >
+            Clear
+          </button>
+        </div>
+      )}
+
       {viewMode === 'list' && (
         <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
           {render.rows.length === 0 && !loading && (
@@ -1244,8 +1604,13 @@ export function TasksView(): JSX.Element {
                 }}
                 onReorder={listOrder === 'note' ? reorderTaskByDrag : undefined}
                 onContextMenu={openTaskMenu}
-                toggleKeyLabel={toggleKeyLabel}
+                // With tasks selected, `x` checks off all of them, so the
+                // cursor row stops promising it checks this one.
+                toggleKeyLabel={hasSelection ? null : toggleKeyLabel}
                 vimMode={vimMode}
+                isSelected={selectedIds.has(task.id)}
+                onSelectClick={(mode) => selectByClick(task, mode)}
+                hoverMovesCursor={!visual}
               />
             )
           })}

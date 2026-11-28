@@ -1,0 +1,512 @@
+import type { TaskPriority as TaskLinePriority } from '@shared/tasklists'
+import { toIsoDateLocal, type VaultTask } from '@shared/tasks'
+import { plannedDay } from '@shared/task-planning'
+import type { ContextMenuItem } from '../components/ContextMenu'
+import { useStore } from '../store'
+import { DATE_PROMPT_CLEAR, promptDate } from './date-prompt-requests'
+import { buildForwardTasksPrompt } from './forward-task'
+import { promptApp } from './prompt-requests'
+import { canPlanTask, planTask } from './task-context-menu'
+import { useToastStore } from './toast'
+
+/**
+ * Bulk actions for the tasks selected in the Tasks list (#1123).
+ *
+ * Every action goes through the store actions one task already uses (the
+ * keyboard's `x`, `c`, `i`, the menu's due dates and priorities, Forward),
+ * so a bulk change writes exactly what the same change made one at a time
+ * would. What this module adds is the part that only exists with several
+ * tasks: which of them an action applies to, and the order the writes go in.
+ *
+ * The order is the one thing that can corrupt a note. A task is addressed by
+ * its index among its note's tasks, and checking off a recurring task writes
+ * its next occurrence above it, so every task after it in that note moves
+ * down one. The writes for one note therefore go one at a time, last task
+ * first: whatever an edit inserts lands at or after the task it edits, below
+ * every task still waiting its turn. Different notes cannot disturb each
+ * other and run side by side, except Forward, whose copies all land in one
+ * note and so go strictly one after another.
+ *
+ * Forward is also the one action that runs first task first. It rewrites
+ * its tasks' lines in place (the `[>]` and the link, the subtree's boxes)
+ * and inserts nothing in the source, so no order is unsafe there; but each
+ * copy is added after the last one in the destination, so first to last is
+ * what keeps the copies in the order the tasks had.
+ */
+
+export type BulkTaskAction =
+  | { kind: 'done' }
+  | { kind: 'start' }
+  | { kind: 'cancel' }
+  | { kind: 'waiting' }
+  | { kind: 'due'; due: string | null }
+  | { kind: 'plan'; day: string | null }
+  | { kind: 'priority'; priority: TaskLinePriority | null }
+  | { kind: 'forward'; targetPath: string }
+
+/** One write of a bulk action: the task, and what it becomes. */
+export interface BulkTaskStep {
+  task: VaultTask
+  /** For the state actions (done, start, cancel, waiting): the state the
+   *  task ends in. The other actions carry their value on the action. */
+  on: boolean
+}
+
+export interface BulkTaskPlan {
+  action: BulkTaskAction
+  /** Grouped by note, and within a note last task first; Forward's first
+   *  task first (see above). */
+  steps: BulkTaskStep[]
+  /** For the state actions: whether the batch turns the state on (some task
+   *  lacks it) or off (every task that can have it already does). */
+  on: boolean
+}
+
+/** A forwarded task is a record of where the work went; nothing in a bulk
+ *  action changes one. */
+const live = (task: VaultTask): boolean => !task.forwarded
+
+/** Open work: not done, cancelled or forwarded. */
+const open = (task: VaultTask): boolean => !task.checked && !task.cancelled && !task.forwarded
+
+interface StateRule {
+  /** The tasks the action can change at all. */
+  eligible: (task: VaultTask) => boolean
+  /** Whether the task has the state now. */
+  has: (task: VaultTask) => boolean
+  /** The tasks that can take the state when the batch turns it ON. Turning it
+   *  off touches only the tasks that have it. */
+  canTake: (task: VaultTask) => boolean
+}
+
+/**
+ * The state actions toggle like their single-task keys, decided for the batch
+ * as a whole: if any selected task lacks the state, the batch sets it on the
+ * ones that lack it; only when every one already has it does the batch take it
+ * off. A selection with one task undone and nine done is "finish the last
+ * one", never "reopen nine".
+ *
+ * Done leaves cancelled tasks out: `x` over a range that crosses an abandoned
+ * task must not record it as finished. Start and @waiting are for open work.
+ * Cancel takes open tasks; un-cancelling takes the cancelled ones.
+ */
+const STATE_RULES: Record<'done' | 'start' | 'cancel' | 'waiting', StateRule> = {
+  done: {
+    eligible: (t) => live(t) && !t.cancelled,
+    has: (t) => t.checked,
+    canTake: open
+  },
+  start: {
+    eligible: (t) => open(t),
+    has: (t) => t.inProgress,
+    canTake: open
+  },
+  cancel: {
+    eligible: (t) => live(t) && !t.checked,
+    has: (t) => t.cancelled,
+    canTake: open
+  },
+  waiting: {
+    eligible: (t) => open(t),
+    has: (t) => t.waiting,
+    canTake: open
+  }
+}
+
+/** Notes in first-seen order; within each, the highest task index first, or
+ *  with `ascending` (Forward) the lowest. */
+function orderForWrites(steps: BulkTaskStep[], ascending = false): BulkTaskStep[] {
+  const byPath = new Map<string, BulkTaskStep[]>()
+  for (const step of steps) {
+    const list = byPath.get(step.task.sourcePath)
+    if (list) list.push(step)
+    else byPath.set(step.task.sourcePath, [step])
+  }
+  const out: BulkTaskStep[] = []
+  for (const list of byPath.values()) {
+    out.push(
+      ...list.sort((a, b) =>
+        ascending ? a.task.taskIndex - b.task.taskIndex : b.task.taskIndex - a.task.taskIndex
+      )
+    )
+  }
+  return out
+}
+
+/** Distinct tasks, by id, in the order given. */
+function distinct(tasks: readonly VaultTask[]): VaultTask[] {
+  const seen = new Set<string>()
+  return tasks.filter((t) => (seen.has(t.id) ? false : (seen.add(t.id), true)))
+}
+
+/**
+ * Forwarding a task carries its subtree with it (#611), so a selected subtask
+ * of a selected task is already on its way: forwarding it too would put a
+ * second copy in the destination. `allTasks` resolves the parent chain, which
+ * may pass through tasks that are not selected.
+ */
+function withoutCarriedSubtasks(
+  tasks: VaultTask[],
+  allTasks: readonly VaultTask[]
+): VaultTask[] {
+  const selected = new Set(tasks.map((t) => t.id))
+  const byId = new Map(allTasks.map((t) => [t.id, t]))
+  return tasks.filter((task) => {
+    let parentId = task.parentId
+    const visited = new Set<string>()
+    while (parentId && !visited.has(parentId)) {
+      if (selected.has(parentId)) return false
+      visited.add(parentId)
+      parentId = byId.get(parentId)?.parentId
+    }
+    return true
+  })
+}
+
+/**
+ * What a bulk action would write, without writing it: the tasks it applies
+ * to, in write order. Tasks it would leave as they are (a priority they
+ * already have, a forwarded record) are not in it, so `steps.length` is the
+ * number of tasks that change.
+ */
+export function planBulkTaskAction(
+  tasks: readonly VaultTask[],
+  action: BulkTaskAction,
+  allTasks: readonly VaultTask[] = tasks
+): BulkTaskPlan {
+  const unique = distinct(tasks)
+  switch (action.kind) {
+    case 'done':
+    case 'start':
+    case 'cancel':
+    case 'waiting': {
+      const rule = STATE_RULES[action.kind]
+      const eligible = unique.filter(rule.eligible)
+      const on = eligible.some((t) => !rule.has(t) && rule.canTake(t))
+      const steps = eligible
+        .filter((t) => (on ? !rule.has(t) && rule.canTake(t) : rule.has(t)))
+        .map((task) => ({ task, on }))
+      return { action, on, steps: orderForWrites(steps) }
+    }
+    case 'due': {
+      const steps = unique
+        .filter(live)
+        // An inferred date is the daily note's, not one written on the line:
+        // writing that same day still puts it there, and clearing finds
+        // nothing on the line to clear (the single-task menu's rules).
+        .filter((t) =>
+          action.due === null ? Boolean(t.due) && !t.dueInferred : t.due !== action.due || t.dueInferred === true
+        )
+        .map((task) => ({ task, on: true }))
+      return { action, on: true, steps: orderForWrites(steps) }
+    }
+    case 'plan': {
+      const steps = unique
+        .filter((t) => canPlanTask(t) && (plannedDay(t) ?? null) !== action.day)
+        .map((task) => ({ task, on: true }))
+      return { action, on: true, steps: orderForWrites(steps) }
+    }
+    case 'priority': {
+      const steps = unique
+        .filter(live)
+        .filter((t) => (t.priority ?? null) !== action.priority)
+        .map((task) => ({ task, on: true }))
+      return { action, on: true, steps: orderForWrites(steps) }
+    }
+    case 'forward': {
+      // Forwarding carries open work on; a whole-note task has no line to
+      // flip, and a task already in the destination has nowhere to go.
+      const movable = unique.filter(
+        (t) => open(t) && t.kind !== 'file' && t.sourcePath !== action.targetPath
+      )
+      const steps = withoutCarriedSubtasks(movable, allTasks).map((task) => ({ task, on: true }))
+      return { action, on: true, steps: orderForWrites(steps, true) }
+    }
+  }
+}
+
+function plural(n: number, word = 'task'): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`
+}
+
+/** The toast a finished bulk action leaves, or null when it changed nothing. */
+export function bulkTaskSummary(plan: BulkTaskPlan, targetTitle?: string): string | null {
+  const n = plan.steps.length
+  if (n === 0) return null
+  const tasks = plural(n)
+  const { action } = plan
+  switch (action.kind) {
+    case 'done':
+      return plan.on ? `Marked ${tasks} done` : `Marked ${tasks} not done`
+    case 'start':
+      return plan.on ? `Started ${tasks}` : `Set ${tasks} back to open`
+    case 'cancel':
+      return plan.on ? `Cancelled ${tasks}` : `Un-cancelled ${tasks}`
+    case 'waiting':
+      return plan.on ? `Marked ${tasks} @waiting` : `Cleared @waiting on ${tasks}`
+    case 'due':
+      return action.due ? `${tasks} due ${action.due}` : `Cleared the due date on ${tasks}`
+    case 'plan':
+      return action.day ? `Planned ${tasks} for ${action.day}` : `Took the plan off ${tasks}`
+    case 'priority':
+      return action.priority
+        ? `${tasks}: priority ${action.priority === 'med' ? 'medium' : action.priority}`
+        : `Cleared the priority on ${tasks}`
+    case 'forward':
+      return `Forwarded ${tasks} to ${targetTitle ?? action.targetPath}`
+  }
+}
+
+/** The store call for one step. */
+async function runStep(step: BulkTaskStep, action: BulkTaskAction): Promise<void> {
+  const store = useStore.getState()
+  const { task } = step
+  switch (action.kind) {
+    // The state actions are the single-task toggles, called only on tasks
+    // whose state differs from the batch's, so each toggle sets it. Done in
+    // particular must be the toggle: it is what writes a recurring task's
+    // next occurrence (#1036).
+    case 'done':
+      return store.toggleTaskFromList(task)
+    case 'start':
+      return store.startTaskFromList(task)
+    case 'cancel':
+      return store.cancelTaskFromList(task)
+    case 'waiting':
+      return store.applyTaskMutation(task, { kind: 'set-waiting', waiting: step.on })
+    case 'due':
+      return store.applyTaskMutation(task, { kind: 'set-due', due: action.due })
+    case 'plan':
+      return planTask(task, action.day)
+    case 'priority':
+      return store.applyTaskMutation(task, { kind: 'set-priority', priority: action.priority })
+    case 'forward':
+      return store.forwardTask(task, action.targetPath)
+  }
+}
+
+/**
+ * Carry out a bulk action and say what it did. Returns the number of tasks it
+ * changed. Notes run side by side, a note's own writes in plan order; Forward
+ * runs every write in turn (see the module comment).
+ */
+export interface BulkRunOptions {
+  /** Called with the plan just before its writes start: the list uses it to
+   *  hold tasks being checked off in place, as a single `x` does. */
+  beforeRun?: (plan: BulkTaskPlan) => void
+}
+
+export async function runBulkTaskAction(
+  tasks: readonly VaultTask[],
+  action: BulkTaskAction,
+  options: BulkRunOptions = {}
+): Promise<number> {
+  const plan = planBulkTaskAction(tasks, action, useStore.getState().vaultTasks)
+  if (plan.steps.length === 0) {
+    useToastStore.getState().addToast(nothingToChange(action), 'info')
+    return 0
+  }
+  options.beforeRun?.(plan)
+  if (action.kind === 'forward') {
+    for (const step of plan.steps) await runStep(step, action)
+  } else {
+    const byPath = new Map<string, BulkTaskStep[]>()
+    for (const step of plan.steps) {
+      const list = byPath.get(step.task.sourcePath)
+      if (list) list.push(step)
+      else byPath.set(step.task.sourcePath, [step])
+    }
+    await Promise.all(
+      [...byPath.values()].map(async (steps) => {
+        for (const step of steps) await runStep(step, action)
+      })
+    )
+  }
+  const target =
+    action.kind === 'forward'
+      ? useStore.getState().notes.find((n) => n.path === action.targetPath)?.title
+      : undefined
+  const message = bulkTaskSummary(plan, target)
+  if (message) useToastStore.getState().addToast(message, 'success')
+  return plan.steps.length
+}
+
+function nothingToChange(action: BulkTaskAction): string {
+  if (action.kind === 'forward') return 'None of the selected tasks can be forwarded there'
+  if (action.kind === 'plan') return 'None of the selected tasks can be planned'
+  return 'Nothing to change in the selected tasks'
+}
+
+function selectionLabel(tasks: readonly VaultTask[]): string {
+  return plural(tasks.length, 'selected task')
+}
+
+/** Due date… for a selection: one calendar, opened on the cursor task's date. */
+export async function chooseBulkDueDate(
+  tasks: readonly VaultTask[],
+  today: Date = new Date()
+): Promise<number> {
+  if (tasks.length === 0) return 0
+  const iso = await promptDate({
+    title: 'Due date',
+    description: selectionLabel(tasks),
+    initialDate: tasks[0].due ?? toIsoDateLocal(today),
+    okLabel: 'Set due date'
+  })
+  if (!iso) return 0
+  return runBulkTaskAction(tasks, { kind: 'due', due: iso })
+}
+
+/** Plan for… for a selection: one calendar, with Clear to take the plans off. */
+export async function chooseBulkPlannedDay(
+  tasks: readonly VaultTask[],
+  today: Date = new Date()
+): Promise<number> {
+  const plannable = tasks.filter(canPlanTask)
+  if (plannable.length === 0) {
+    useToastStore.getState().addToast('None of the selected tasks can be planned', 'info')
+    return 0
+  }
+  const iso = await promptDate({
+    title: 'Plan for',
+    description: selectionLabel(plannable),
+    initialDate: plannedDay(plannable[0]) ?? toIsoDateLocal(today),
+    okLabel: 'Plan',
+    clearLabel: plannable.some((t) => plannedDay(t)) ? 'Clear' : undefined
+  })
+  if (!iso) return 0
+  return runBulkTaskAction(plannable, { kind: 'plan', day: iso === DATE_PROMPT_CLEAR ? null : iso })
+}
+
+/** Forward to note… for a selection: one picker, every task to the same note. */
+export async function forwardTasksWithPicker(tasks: readonly VaultTask[]): Promise<number> {
+  const movable = tasks.filter((t) => open(t) && t.kind !== 'file')
+  if (movable.length === 0) {
+    useToastStore.getState().addToast('None of the selected tasks can be forwarded', 'info')
+    return 0
+  }
+  const prompt = buildForwardTasksPrompt(movable, useStore.getState().notes)
+  if (!prompt) {
+    useToastStore.getState().addToast('There are no other notes to forward these tasks to', 'info')
+    return 0
+  }
+  const chosen = await promptApp(prompt.options)
+  if (!chosen) return 0
+  const targetPath = prompt.resolveTargetPath(chosen)
+  if (!targetPath) return 0
+  return runBulkTaskAction(movable, { kind: 'forward', targetPath })
+}
+
+function addDaysIso(today: Date, n: number): string {
+  return toIsoDateLocal(new Date(today.getFullYear(), today.getMonth(), today.getDate() + n))
+}
+
+export interface BulkTaskMenuOptions extends BulkRunOptions {
+  today?: Date
+  /** Show the Vim keys beside the actions that have one (see TaskMenuOptions). */
+  showKeyHints?: boolean
+  /** Called once an action finished, with the number of tasks it changed (0
+   *  when a picker was dismissed), so the view can drop the selection. */
+  onDone?: (changed: number) => void
+  onClearSelection: () => void
+}
+
+/**
+ * The menu for a selection: the single-task menu's actions that make sense for
+ * many tasks at once, each labelled for what the batch will do. Left out on
+ * purpose: Open note and Edit (one task's), Repeat and Remind (a rule is
+ * chosen per task), and Delete (several notes' lines gone at once deserves
+ * more than a menu click).
+ */
+export function buildBulkTaskMenuItems(
+  tasks: readonly VaultTask[],
+  options: BulkTaskMenuOptions
+): ContextMenuItem[] {
+  const { today = new Date(), showKeyHints = true, onDone, onClearSelection, beforeRun } = options
+  const key = (k: string): string | undefined => (showKeyHints ? k : undefined)
+  const run = (work: () => Promise<number>) => async (): Promise<void> => {
+    onDone?.(await work())
+  }
+  const act = (action: BulkTaskAction) => run(() => runBulkTaskAction(tasks, action, { beforeRun }))
+  const state = (kind: 'done' | 'start' | 'cancel' | 'waiting'): BulkTaskPlan =>
+    planBulkTaskAction(tasks, { kind })
+  const done = state('done')
+  const start = state('start')
+  const cancel = state('cancel')
+  const waiting = state('waiting')
+  const count = (plan: BulkTaskPlan): string | undefined =>
+    plan.steps.length > 0 ? String(plan.steps.length) : undefined
+  const dueIn = (n: number): string => addDaysIso(today, n)
+  const anyDue = tasks.some((t) => t.due && !t.dueInferred)
+  const anyPlan = tasks.some((t) => plannedDay(t))
+  const anyPriority = tasks.some((t) => t.priority)
+
+  return [
+    {
+      label: done.on ? 'Mark done' : 'Mark not done',
+      hint: key('x'),
+      mark: count(done),
+      disabled: done.steps.length === 0,
+      onSelect: act({ kind: 'done' })
+    },
+    {
+      label: start.on ? 'Mark in progress' : 'Set back to open',
+      hint: key('i'),
+      mark: count(start),
+      disabled: start.steps.length === 0,
+      onSelect: act({ kind: 'start' })
+    },
+    {
+      label: cancel.on ? 'Cancel tasks' : 'Un-cancel tasks',
+      hint: key('c'),
+      mark: count(cancel),
+      disabled: cancel.steps.length === 0,
+      onSelect: act({ kind: 'cancel' })
+    },
+    {
+      label: waiting.on ? 'Mark @waiting' : 'Clear @waiting',
+      mark: count(waiting),
+      disabled: waiting.steps.length === 0,
+      onSelect: act({ kind: 'waiting' })
+    },
+    {
+      label: 'Forward to note…',
+      hint: key('>'),
+      disabled: !tasks.some((t) => open(t) && t.kind !== 'file'),
+      onSelect: run(() => forwardTasksWithPicker(tasks))
+    },
+    { kind: 'separator' },
+    { label: 'Due today', mark: dueIn(0), onSelect: act({ kind: 'due', due: dueIn(0) }) },
+    { label: 'Due tomorrow', mark: dueIn(1), onSelect: act({ kind: 'due', due: dueIn(1) }) },
+    { label: 'Due next week', mark: dueIn(7), onSelect: act({ kind: 'due', due: dueIn(7) }) },
+    { label: 'Choose a date…', hint: key('@'), onSelect: run(() => chooseBulkDueDate(tasks, today)) },
+    ...(anyDue
+      ? [{ label: 'Clear due date', onSelect: act({ kind: 'due', due: null }) } satisfies ContextMenuItem]
+      : []),
+    {
+      label: 'Plan for today',
+      hint: key('p'),
+      disabled: !tasks.some(canPlanTask),
+      onSelect: act({ kind: 'plan', day: toIsoDateLocal(today) })
+    },
+    {
+      label: 'Plan for…',
+      disabled: !tasks.some(canPlanTask),
+      onSelect: run(() => chooseBulkPlannedDay(tasks, today))
+    },
+    ...(anyPlan
+      ? [{ label: 'Clear plan', onSelect: act({ kind: 'plan', day: null }) } satisfies ContextMenuItem]
+      : []),
+    { kind: 'separator' },
+    { label: 'Priority: high', onSelect: act({ kind: 'priority', priority: 'high' }) },
+    { label: 'Priority: medium', onSelect: act({ kind: 'priority', priority: 'med' }) },
+    { label: 'Priority: low', onSelect: act({ kind: 'priority', priority: 'low' }) },
+    {
+      label: 'Clear priority',
+      disabled: !anyPriority,
+      onSelect: act({ kind: 'priority', priority: null })
+    },
+    { kind: 'separator' },
+    { label: 'Clear selection', onSelect: onClearSelection }
+  ]
+}

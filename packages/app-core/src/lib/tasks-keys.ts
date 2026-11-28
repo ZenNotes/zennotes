@@ -46,6 +46,8 @@ export interface TasksKeySheetOptions {
   /** The calendar adds a task to the selected day (daily notes on): its `a`.
    *  Without it `a` is New task, which its button's tooltip names. */
   dayAdd?: boolean
+  /** Name Cmd as ⌘ (macOS) rather than Ctrl, for the list's select-all. */
+  mac?: boolean
 }
 
 /** The board's Subtasks group, shown once `subtasks` is on. Tab and Esc are
@@ -176,9 +178,39 @@ function kanbanGroups({ vimMode, dndEnabled, lanes, laneMoves }: TasksKeySheetOp
   }
 }
 
-function listSheet({ vimMode, listOrder }: TasksKeySheetOptions): TasksKeySheet {
+/** The list's selection (#1123). Shift+arrows, select-all, the menu key and
+ *  Esc are not letters, so they are live in both modes; `V` and `m` are Vim's.
+ *  With tasks selected the Task keys act on all of them. */
+function selectGroup({ vimMode, mac }: TasksKeySheetOptions): TasksKeyGroup {
+  const all = { keys: mac ? '⌘A' : 'Ctrl+A', label: 'select all' }
+  if (!vimMode) {
+    return {
+      title: 'Select',
+      rows: [
+        { keys: 'Shift+↑ / ↓', label: 'select' },
+        all,
+        { keys: 'Shift+F10', label: 'menu' },
+        { keys: 'Esc', label: 'clear' }
+      ]
+    }
+  }
+  return {
+    title: 'Select',
+    rows: [
+      { keys: 'V', label: 'visual range' },
+      all,
+      { keys: 'm', label: 'menu' },
+      { keys: 'Esc', label: 'clear' }
+    ]
+  }
+}
+
+function listSheet(options: TasksKeySheetOptions): TasksKeySheet {
+  const { vimMode, listOrder } = options
   const reorder = listOrder === 'note'
-  const mouse = reorder ? 'Drag to reorder · right-click for actions' : 'Right-click for actions'
+  const mouse = reorder
+    ? 'Drag to reorder · Shift- or Cmd/Ctrl-click to select · right-click for actions'
+    : 'Shift- or Cmd/Ctrl-click to select · right-click for actions'
   if (!vimMode) {
     return {
       groups: [
@@ -189,7 +221,8 @@ function listSheet({ vimMode, listOrder }: TasksKeySheetOptions): TasksKeySheet 
             ...(reorder ? [{ keys: 'Shift+J / K', label: 'reorder' }] : [])
           ]
         },
-        { title: 'Tasks', rows: [{ keys: 'Enter', label: 'open' }] }
+        { title: 'Tasks', rows: [{ keys: 'Enter', label: 'open' }] },
+        selectGroup(options)
       ],
       mouse
     }
@@ -217,6 +250,7 @@ function listSheet({ vimMode, listOrder }: TasksKeySheetOptions): TasksKeySheet 
           { keys: '>', label: 'forward' }
         ]
       },
+      selectGroup(options),
       { title: 'List', rows: viewRows('order') }
     ],
     mouse

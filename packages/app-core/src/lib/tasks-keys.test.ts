@@ -5,8 +5,9 @@ const keysOf = (sheet: TasksKeySheet): string[] =>
   sheet.groups.flatMap((group) => group.rows.map((row) => row.keys))
 
 // The keys Vim mode off leaves live on every Tasks surface: the arrows,
-// Enter, Space, Tab and the menu key, plus the Shift+J/K reorder chord.
-const VIM_OFF_KEYS = /^(← \/ →|↑ \/ ↓|Enter|Space|Tab|Shift\+F10|Shift\+J \/ K)$/
+// Enter, Space, Tab and the menu key, plus the Shift+J/K reorder chord, and
+// the list's selection keys (#1123): Shift+arrows, select-all and Esc.
+const VIM_OFF_KEYS = /^(← \/ →|↑ \/ ↓|Enter|Space|Tab|Esc|Shift\+F10|Shift\+J \/ K|Shift\+↑ \/ ↓|Ctrl\+A|⌘A)$/
 
 describe('the Tasks keys cheat sheet', () => {
   for (const view of ['kanban', 'list', 'calendar'] as const) {
@@ -35,6 +36,15 @@ describe('the Tasks keys cheat sheet', () => {
       const row = sheet.groups.flatMap((group) => group.rows).find((r) => r.keys === 'p')
       expect(row, view).toEqual({ keys: 'p', label: 'plan today' })
     }
+  })
+
+  // #1123: the list's selection keys, `V` and `m` with Vim on only.
+  it('names the list selection keys for the mode that is on', () => {
+    const on = keysOf(tasksKeySheet('list', { vimMode: true, dndEnabled: true, listOrder: 'note', mac: true }))
+    expect(on).toEqual(expect.arrayContaining(['V', '⌘A', 'm', 'Esc']))
+    const off = keysOf(tasksKeySheet('list', { vimMode: false, dndEnabled: true, listOrder: 'note' }))
+    expect(off).toEqual(expect.arrayContaining(['Shift+↑ / ↓', 'Ctrl+A', 'Shift+F10', 'Esc']))
+    expect(off).not.toContain('V')
   })
 
   it('names the calendar’s `a` only where there is a day to add to (daily notes on)', () => {

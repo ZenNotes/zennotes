@@ -30,6 +30,15 @@ interface Props {
   toggleKeyLabel?: string | null
   /** Whether Vim's single-letter keys are live, so a tooltip may name them. */
   vimMode?: boolean
+  /** Part of the list's selection (#1123). */
+  isSelected?: boolean
+  /** Cmd/Ctrl-click (`toggle`) or Shift-click (`range`) on the row. Omit and
+   *  a modified click opens the task like any other. */
+  onSelectClick?: (mode: 'toggle' | 'range') => void
+  /** Whether hovering moves the cursor here. Off while a Visual range is
+   *  open: there the cursor end is the range's end, and the pointer passing
+   *  over a row must not redraw the selection. */
+  hoverMovesCursor?: boolean
 }
 
 export function TasksRow({
@@ -43,7 +52,10 @@ export function TasksRow({
   onReorder,
   onContextMenu,
   toggleKeyLabel = 'x',
-  vimMode = false
+  vimMode = false,
+  isSelected = false,
+  onSelectClick,
+  hoverMovesCursor = true
 }: Props): JSX.Element {
   const [dropPos, setDropPos] = useState<'before' | 'after' | null>(null)
   const draggable = !!onReorder
@@ -53,6 +65,8 @@ export function TasksRow({
   return (
     <div
       data-task-row={task.id}
+      data-task-selected={isSelected ? '' : undefined}
+      aria-selected={isSelected}
       onContextMenu={
         onContextMenu
           ? (e) => {
@@ -103,8 +117,20 @@ export function TasksRow({
             }
           : undefined
       }
-      onMouseEnter={onFocusRow}
-      onClick={() => {
+      onMouseEnter={hoverMovesCursor ? onFocusRow : undefined}
+      onMouseDown={
+        onSelectClick
+          ? (e) => {
+              // Shift-click would otherwise select the text between the rows.
+              if (e.shiftKey) e.preventDefault()
+            }
+          : undefined
+      }
+      onClick={(e) => {
+        if (onSelectClick && (e.metaKey || e.ctrlKey || e.shiftKey)) {
+          onSelectClick(e.shiftKey ? 'range' : 'toggle')
+          return
+        }
         onFocusRow()
         onOpen()
       }}
@@ -115,7 +141,13 @@ export function TasksRow({
         // `vim-cursor` uses the theme accent at 15% — same convention as
         // the sidebar/notelist so the highlight reads consistently across
         // light and dark themes.
-        isCursor ? 'vim-cursor' : 'hover:bg-current/5'
+        // A selected row keeps the selection's tint with the cursor's ring
+        // drawn over it, the way the sidebar draws its multi-selection.
+        isSelected
+          ? `${isCursor ? 'vim-cursor-on-selected ' : ''}bg-accent/[0.09]`
+          : isCursor
+            ? 'vim-cursor'
+            : 'hover:bg-current/5'
       ].join(' ')}
     >
       {dropPos === 'before' && (

@@ -28,8 +28,27 @@ export function buildForwardTaskPrompt(
   task: VaultTask,
   notes: ForwardCandidate[]
 ): ForwardTaskPrompt | null {
+  return buildForwardPrompt([task], notes, `Forward "${task.content || 'task'}" to…`)
+}
+
+/** The same picker for several selected tasks (#1123): one destination for
+ *  all of them, which leaves out every note a selected task lives in. */
+export function buildForwardTasksPrompt(
+  tasks: readonly VaultTask[],
+  notes: ForwardCandidate[]
+): ForwardTaskPrompt | null {
+  if (tasks.length === 1) return buildForwardTaskPrompt(tasks[0], notes)
+  return buildForwardPrompt(tasks, notes, `Forward ${tasks.length} tasks to…`)
+}
+
+function buildForwardPrompt(
+  tasks: readonly VaultTask[],
+  notes: ForwardCandidate[],
+  title: string
+): ForwardTaskPrompt | null {
+  const sources = new Set(tasks.map((t) => t.sourcePath))
   const candidates = notes.filter(
-    (n) => n.folder !== 'trash' && n.path !== task.sourcePath && n.path.endsWith('.md')
+    (n) => n.folder !== 'trash' && !sources.has(n.path) && n.path.endsWith('.md')
   )
   if (candidates.length === 0) return null
 
@@ -44,8 +63,11 @@ export function buildForwardTaskPrompt(
 
   return {
     options: {
-      title: `Forward "${task.content || 'task'}" to…`,
-      description: 'The original stays as a forwarded record; a copy is added to the note you pick.',
+      title,
+      description:
+        tasks.length === 1
+          ? 'The original stays as a forwarded record; a copy is added to the note you pick.'
+          : 'Each original stays as a forwarded record; a copy of each is added to the note you pick.',
       placeholder: 'Note title or path',
       okLabel: 'Forward',
       suggestions,

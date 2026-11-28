@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { useStore, type KanbanLaneBy } from '../store'
 import { emptyTasksShowLabel } from '../lib/empty-tasks'
 import { isKeyboardContextMenuKey } from '../lib/keyboard-context-menu'
+import { isMacPlatform } from '../lib/keymaps'
 import { tasksKeySheet, type TasksKeysView } from '../lib/tasks-keys'
 import type { LaneOption } from '../lib/kanban-lanes'
 import { ContextMenu, type ContextMenuItem } from './ContextMenu'
@@ -234,7 +235,16 @@ export function TasksKeysButton({
     }
   }, [anchor, close])
 
-  const sheet = tasksKeySheet(view, { vimMode, dndEnabled, listOrder, subtasks, lanes, laneMoves, dayAdd })
+  const sheet = tasksKeySheet(view, {
+    vimMode,
+    dndEnabled,
+    listOrder,
+    subtasks,
+    lanes,
+    laneMoves,
+    dayAdd,
+    mac: isMacPlatform()
+  })
 
   return (
     <>
