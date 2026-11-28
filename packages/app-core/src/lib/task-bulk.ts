@@ -1,4 +1,4 @@
-import type { TaskPriority as TaskLinePriority } from '@shared/tasklists'
+import { TASK_LINE_RE, type TaskPriority as TaskLinePriority } from '@shared/tasklists'
 import { toIsoDateLocal, type VaultTask } from '@shared/tasks'
 import { plannedDay } from '@shared/task-planning'
 import type { ContextMenuItem } from '../components/ContextMenu'
@@ -562,9 +562,6 @@ export function buildBulkTaskMenuItems(
   ]
 }
 
-/** The checkbox of a task line, whatever its state. */
-const CHECKBOX_RE = /^(\s*(?:[-*+]|\d+[.)])\s+)\[[^\]]\]/
-
 /**
  * A key for each task that names the same task after its note is renumbered,
  * for the list's selection and its check-off hold (#1123).
@@ -572,30 +569,51 @@ const CHECKBOX_RE = /^(\s*(?:[-*+]|\d+[.)])\s+)\[[^\]]\]/
  * A task's id is its note and its index among the note's tasks, so any write
  * that adds or moves a line above it (a recurring task's next occurrence, a
  * Shift+J/K reorder, an edit from elsewhere) gives its id to another task. The
- * key is the note and the line's text with the checkbox read as open, so
+ * key is the note and the line's text with the checkbox read as open (the
+ * parser's own task-line grammar, so a task in a quote or callout counts), so
  * checking a task off or starting it keeps its key, while a line whose words
  * or fields changed is no longer the task that was selected. That is the
  * point for a recurring task: neither its done record nor its next occurrence
- * is the line that was picked, so a second `x` cannot reach either. Identical
- * lines in one note are told apart by their order. A task note (frontmatter
- * only) keeps its id, which no write moves.
+ * is the line that was picked, so a second `x` cannot reach either.
+ *
+ * A subtask's key also carries its parents' lines. Subtasks repeat their
+ * words more than anything ("Review" under every project), and a recurring
+ * check-off copies its subtree, so identical lines told apart by order alone
+ * would shift whenever one is added above. Lines identical down to their
+ * parents are told apart by order. A task note (frontmatter only) keeps its
+ * id, which no write moves.
  */
 export function taskSelectionKeys(tasks: readonly VaultTask[]): Map<string, string> {
   const keys = new Map<string, string>()
+  const lineOf = new Map<string, string>()
+  const byId = new Map<string, VaultTask>()
   const byPath = new Map<string, VaultTask[]>()
   for (const task of tasks) {
     if (task.kind === 'file') {
       keys.set(task.id, task.id)
       continue
     }
+    byId.set(task.id, task)
+    lineOf.set(task.id, task.rawText.replace(TASK_LINE_RE, '$1 $3').trim())
     const list = byPath.get(task.sourcePath)
     if (list) list.push(task)
     else byPath.set(task.sourcePath, [task])
   }
+  const chain = (task: VaultTask): string => {
+    const lines = [lineOf.get(task.id)!]
+    const visited = new Set([task.id])
+    let parent = task.parentId ? byId.get(task.parentId) : undefined
+    while (parent && !visited.has(parent.id)) {
+      visited.add(parent.id)
+      lines.unshift(lineOf.get(parent.id)!)
+      parent = parent.parentId ? byId.get(parent.parentId) : undefined
+    }
+    return lines.join('\u0001')
+  }
   for (const [path, list] of byPath) {
     const seen = new Map<string, number>()
     for (const task of [...list].sort((a, b) => a.taskIndex - b.taskIndex)) {
-      const line = task.rawText.replace(CHECKBOX_RE, '$1[ ]').trimEnd()
+      const line = chain(task)
       const nth = seen.get(line) ?? 0
       seen.set(line, nth + 1)
       keys.set(task.id, `${path}\u0000${line}\u0000${nth}`)

@@ -223,6 +223,24 @@ describe('runBulkTaskAction writes (#1123)', () => {
     expect(lastToast()).toMatchObject({ type: 'error', message: 'Marked 2 tasks done; 1 task could not be changed' })
   })
 
+  it('forwards nothing when the destination cannot be written', async () => {
+    const tasks = seed({ 'inbox/A.md': '- [ ] a0', 'inbox/Target.md': '# Target' })
+    writeNote.mockImplementationOnce(async () => {
+      throw new Error('disk full')
+    })
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const chosen = tasks.filter((t) => t.sourcePath === 'inbox/A.md')
+      const outcome = await runBulkTaskAction(chosen, { kind: 'forward', targetPath: 'inbox/Target.md' })
+      expect(outcome).toEqual({ changed: 0, failed: 1 })
+    } finally {
+      spy.mockRestore()
+    }
+    // The original is still open work, not a forwarded record with no copy.
+    expect(disk['inbox/A.md']).toBe('- [ ] a0')
+    expect(disk['inbox/Target.md']).toBe('# Target')
+  })
+
   it('counts a failed write as not changed', async () => {
     const tasks = seed({ 'inbox/A.md': '- [ ] a0', 'inbox/B.md': '- [ ] b0' })
     writeNote.mockImplementationOnce(async () => {
@@ -258,6 +276,28 @@ describe('taskSelectionKeys (#1123)', () => {
     expect(follow('c')?.taskIndex).toBe(4)
     // Neither the done record nor the next occurrence is the line selected.
     expect(follow('R')).toBeUndefined()
+  })
+
+  it('reads a task in a callout the same checked or not', () => {
+    const open = keyed('> [!todo]\n> - [ ] Pay rent')
+    const done = keyed('> [!todo]\n> - [x] Pay rent')
+    expect(open.get('Pay rent')).toBeDefined()
+    expect(done.get('Pay rent')).toBe(open.get('Pay rent'))
+  })
+
+  it('keeps a subtask when a recurring check-off copies an identical one above it', () => {
+    const before = parse(
+      '- [ ] Standup prep @repeat:daily due:2026-11-28\n  - [ ] Review\n- [ ] Ship release\n  - [ ] Review'
+    )
+    const after = parse(
+      '- [ ] Standup prep @repeat:daily due:2026-11-29\n  - [ ] Review\n- [x] Standup prep due:2026-11-28\n  - [-] Review\n- [ ] Ship release\n  - [ ] Review'
+    )
+    const keysBefore = taskSelectionKeys(before)
+    const keysAfter = taskSelectionKeys(after)
+    const picked = keysBefore.get(before[3].id)!
+    const now = after.find((t) => keysAfter.get(t.id) === picked)
+    expect(now?.taskIndex).toBe(5)
+    expect(now?.parentId).toBe(after[4].id)
   })
 
   it('keeps a key across a check-off, and tells identical lines apart', () => {

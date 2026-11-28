@@ -305,7 +305,7 @@ export function AtlasView(): JSX.Element {
       const vh = canvas.clientHeight
       if (vw < 40 || vh < 40) return
       const dpr = window.devicePixelRatio || 1
-      if (canvas.width !== Math.round(vw * dpr)) {
+      if (canvas.width !== Math.round(vw * dpr) || canvas.height !== Math.round(vh * dpr)) {
         canvas.width = Math.round(vw * dpr)
         canvas.height = Math.round(vh * dpr)
       }
@@ -330,9 +330,14 @@ export function AtlasView(): JSX.Element {
       )
       // Everything else the picture is drawn from. The graph and its display
       // array are compared by identity (a vault change builds a new graph);
-      // link edges added to the same graph later change the edge count.
+      // link edges added to the same graph later change the edge count. The
+      // camera's pose is in it too: a drag moves the camera and its target
+      // together, leaving no easing behind for camMotion to see. Rounded,
+      // because easing creeps toward its target forever by ever smaller steps.
       const sig = [
         vw, vh, dpr, st.mode3d, st.lens, st.edgeMode, st.filterQ, g.edges.length,
+        cam.yaw.toFixed(4), cam.pitch.toFixed(4), cam.dist.toFixed(2),
+        cam.cx.toFixed(2), cam.cy.toFixed(2), cam.cz.toFixed(2),
         w.hoverPath, w.focusPath, w.hint ? `${w.hint.labels.size}:${w.hint.typed}` : '', !!w.betweenness
       ].join('|')
       const last = w.painted

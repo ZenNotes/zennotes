@@ -1693,6 +1693,10 @@ export function TasksView(): JSX.Element {
                 onFocusRow={() => {
                   const ti = taskRowIndices.indexOf(idx)
                   if (ti >= 0) setCursorIndex(ti)
+                  // A click counts even when a hover already put the cursor
+                  // here, which leaves the cursor effect nothing to notice.
+                  pointerMovedCursorRef.current = false
+                  rangeOriginRef.current = taskKeysRef.current.get(task.id) ?? null
                 }}
                 onHoverRow={() => {
                   const ti = taskRowIndices.indexOf(idx)

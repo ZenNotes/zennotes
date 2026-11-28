@@ -8541,21 +8541,27 @@ export const useStore = create<Store>((set, get) => {
     const copyLine = `- [ ] ${task.content} ${backLink}`.replace(/\s+$/u, '')
     const nextTgt = insertTasksUnderTasksHeading(tgtBody, [copyLine, ...childLines])
 
-    if (srcBuffer) get().updateNoteBody(task.sourcePath, nextSrc)
-    else {
-      try {
-        await window.zen.writeNote(task.sourcePath, nextSrc)
-      } catch (err) {
-        console.error('forwardTask write source failed', err)
-        return false
-      }
-    }
+    // The copy goes first: if it cannot be written, nothing has changed and
+    // the task is still open where it was. Writing the `[>]` first left a
+    // task marked forwarded with no copy anywhere when the target failed.
     if (tgtBuffer) get().updateNoteBody(targetPath, nextTgt)
     else {
       try {
         await window.zen.writeNote(targetPath, nextTgt)
       } catch (err) {
         console.error('forwardTask write target failed', err)
+        return false
+      }
+    }
+    if (srcBuffer) get().updateNoteBody(task.sourcePath, nextSrc)
+    else {
+      try {
+        await window.zen.writeNote(task.sourcePath, nextSrc)
+      } catch (err) {
+        // The copy landed and the original is still open: show the copy, and
+        // count the task as not forwarded.
+        console.error('forwardTask write source failed', err)
+        void get().rescanTasksForPath(targetPath)
         return false
       }
     }
