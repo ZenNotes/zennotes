@@ -65,6 +65,6 @@
   },
   "devDependencies": {
     "turbo": "^2.11.13",
-    "vite": "^6.4.3"
+    "vite": "^6.4.6"
   }
 }
