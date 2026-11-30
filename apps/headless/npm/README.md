@@ -13,7 +13,7 @@ It is for ZenNotes Cloud only. A self-hosted ZenNotes server needs no sync clien
 It needs Node.js 22 or newer and nothing else.
 
 ```bash
-npm install -g zennotes-cloud
+npm install -g zn-cloud
 zn-cloud --version
 ```
 
@@ -43,7 +43,7 @@ and the device you approved can be removed at any time under Connected apps.
 | `zn-cloud vaults` | The Cloud vaults on the account |
 | `zn-cloud link <folder> [--vault <name>] [--create]` | Link a folder to a Cloud vault |
 | `zn-cloud unlink <folder>` | Stop syncing a folder |
-| `zn-cloud sync <folder> [--watch]` | Sync a linked folder with its Cloud vault |
+| `zn-cloud sync <folder> [--watch] [--send-deletions]` | Sync a linked folder with its Cloud vault |
 | `zn-cloud conflicts <folder> [path]` | Files waiting for a decision, or both versions of one |
 | `zn-cloud resolve <folder> <path> [--keep <local\|cloud\|both>] [--as <path>] [--merged <file>] [--local-sha <sha256>] [--cloud-revision <number>]` | Settle one waiting file, then sync |
 
@@ -100,7 +100,8 @@ machine keeps it.
   a folder the ZenNotes app on the same machine syncs.
 - **Upload from a read-only device.** Changes made on one stay on that machine and are
   listed by every sync. They are uploaded only if the device is later allowed to change
-  notes, deletions included.
+  notes, and files deleted on it are held back even then, until you run
+  `zn-cloud sync <folder> --send-deletions`.
 
 ## More
 

@@ -29,6 +29,7 @@ import {
   wordError,
   type ExitCode
 } from './errors'
+import type { FolderRecord } from './folders'
 import { canonicalRoot, refuseDesktopFolder, refuseOverlap, refuseSweepingRoot } from './guard'
 import {
   answerRequest,
@@ -377,6 +378,7 @@ async function status(context: Context): Promise<ExitCode> {
       vault: { id: linked.vault_id, name: linked.vault_name },
       last_sync: record.last_sync,
       last_error: record.last_error,
+      held_deletions: record.held_deletions ?? [],
       waiting,
       running: holder ? { command: holder.command, pid: holder.pid, since: holder.started_at } : null
     })
@@ -408,7 +410,13 @@ async function status(context: Context): Promise<ExitCode> {
         ? `  Last synced ${folder.last_sync.at}: ${folder.last_sync.pulled} pulled, ${folder.last_sync.pushed} pushed.`
         : '  Never synced.'
     )
-    if (folder.last_error) lines.push(`  The last run failed: ${folder.last_error.message}`)
+    if (folder.held_deletions.length > 0) {
+      lines.push(
+        `  ${plural(folder.held_deletions.length, 'file', 'files')} deleted here while this device was read only: ` +
+          'not sent to Cloud unless you ask (zn-cloud sync --send-deletions).'
+      )
+    }
+    if (folder.last_error) lines.push(`  The last run failed: ${folder.last_error.message.split('\n')[0]}`)
     if (folder.waiting.length > 0) {
       lines.push(
         `  ${plural(folder.waiting.length, 'file is', 'files are')} waiting for a decision. ` +
@@ -617,6 +625,7 @@ async function sync(context: Context): Promise<ExitCode> {
   const asGiven = path.resolve(context.cwd, parsed.positionals[0]!)
   await refuseDesktopFolder(root, asGiven, host.paths)
   const watching = parsed.options.has('watch')
+  const sendDeletions = parsed.options.has('send-deletions')
   // How long a command waits for a watch to take its request up. Past that
   // it takes the request back, so one older than this has nobody waiting.
   const handoverPatienceMs = context.deps.timings?.handoverTimeoutMs ?? 120_000
@@ -627,7 +636,7 @@ async function sync(context: Context): Promise<ExitCode> {
       const stopRun = (): void => host.sync.stop()
       context.stop.addEventListener('abort', stopRun, { once: true })
       try {
-        const report = await syncAndRecord(context, root)
+        const report = await syncAndRecord(context, root, { sendDeletions })
         out.answer(syncAnswer(root, linked, report), syncLines(root, linked, report))
         return report.waiting.length > 0 ? EXIT.attention : EXIT.ok
       } finally {
@@ -697,7 +706,7 @@ async function sync(context: Context): Promise<ExitCode> {
       syncOnce: async () => {
         // The app may have been given this folder since the watch began.
         await refuseDesktopFolder(root, asGiven, host.paths)
-        const report = await syncAndRecord(context, root)
+        const report = await syncAndRecord(context, root, { sendDeletions })
         const waitingKey = report.waiting.map((file) => `${file.kind}:${file.path}`).join('\n')
         const moved = report.summary.pulled > 0 || report.summary.pushed > 0
         const changed = first || moved || waitingKey !== lastWaiting
@@ -775,8 +784,12 @@ async function sync(context: Context): Promise<ExitCode> {
  * it, and does the work again, once, as the reader it now is. Nothing was
  * done the first time: the service refused before anything changed here.
  */
-async function asThisDeviceIs<Result>(host: HeadlessHost, work: () => Promise<Result>): Promise<Result> {
-  if (isReadOnly(await host.access.read())) await rememberAccess(host)
+async function asThisDeviceIs<Result>(
+  host: HeadlessHost,
+  work: () => Promise<Result>,
+  asked = false
+): Promise<Result> {
+  if (!asked) await askIfStillReadOnly(host)
   try {
     return await work()
   } catch (error) {
@@ -787,7 +800,54 @@ async function asThisDeviceIs<Result>(host: HeadlessHost, work: () => Promise<Re
   }
 }
 
-async function syncAndRecord(context: Context, root: string): Promise<SyncReport> {
+/** A device recorded as read only asks the service whether it still is. */
+async function askIfStillReadOnly(host: HeadlessHost): Promise<void> {
+  if (isReadOnly(await host.access.read())) await rememberAccess(host)
+}
+
+/**
+ * Files deleted on a device while it could only read are not deleted in
+ * Cloud by the first run that could do it.
+ *
+ * On a read-only device a deletion stays on the machine, and every run says
+ * so. Whoever deleted the file, often an agent tidying a folder it was told
+ * it could not change, was not deleting anyone's note. If the device is later
+ * allowed to write, an ordinary run would send those deletions to Cloud and
+ * from there to every other device. So that run stops before sending
+ * anything, lists them, and waits to be told: send them, or get the files
+ * back (unlinking and linking the folder again deletes nothing and brings
+ * them back). A file that has been put back is no longer held.
+ */
+async function refuseHeldDeletions(root: string, record: FolderRecord, send: boolean): Promise<void> {
+  if (send) return
+  const held = []
+  for (const file of record.held_deletions ?? []) {
+    const there = await fs.stat(path.join(root, ...file.split('/'))).then(
+      () => true,
+      () => false
+    )
+    if (!there) held.push(file)
+  }
+  if (held.length === 0) return
+  const shown = held.slice(0, 10).map((file) => `  ${file}`)
+  if (held.length > shown.length) shown.push(`  and ${held.length - shown.length} more`)
+  throw new CliError(
+    'DELETIONS_HELD',
+    `${plural(held.length, 'file was', 'files were')} deleted in ${root} while this device was read only. ` +
+      'Now that it may change notes, syncing would delete them in Cloud and on every other device, ' +
+      'so nothing was sent:\n' +
+      `${shown.join('\n')}\n` +
+      `To send the deletions, run: zn-cloud sync ${quote(root)} --send-deletions\n` +
+      `To get the files back, run zn-cloud unlink ${quote(root)}, then zn-cloud link it again: that deletes nothing.`,
+    EXIT.refused
+  )
+}
+
+async function syncAndRecord(
+  context: Context,
+  root: string,
+  options: { sendDeletions?: boolean } = {}
+): Promise<SyncReport> {
   const { host } = context
   const record = await host.folders.get(root)
   // Asked here once, for an answer before any request is made. It is asked
@@ -795,7 +855,11 @@ async function syncAndRecord(context: Context, root: string): Promise<SyncReport
   const linked = await host.sync.linkedVault(root)
   if (linked) await requireMark(root, linked.vault_id)
   try {
-    const summary = await asThisDeviceIs(host, () => host.sync.sync(root))
+    await askIfStillReadOnly(host)
+    if (!isReadOnly(await host.access.read())) {
+      await refuseHeldDeletions(root, record, options.sendDeletions === true)
+    }
+    const summary = await asThisDeviceIs(host, () => host.sync.sync(root), true)
     const settings = await host.sync.settingsConflict(root)
     await host.folders.save({
       ...record,
@@ -806,7 +870,12 @@ async function syncAndRecord(context: Context, root: string): Promise<SyncReport
         pushed: summary.pushed,
         refused_paths: summary.refused_paths ?? []
       },
-      last_error: null
+      last_error: null,
+      // What a run that only pulled found deleted here is held. A run that
+      // could send has sent whatever there was.
+      held_deletions: (summary.local_only ?? [])
+        .filter((change) => change.change === 'deleted')
+        .map((change) => change.path)
     })
     return {
       summary,

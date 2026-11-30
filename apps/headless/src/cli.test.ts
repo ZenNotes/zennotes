@@ -602,6 +602,134 @@ describe('a read-only device', () => {
     expect(status.json.access.abilities).toEqual(['sync:read'])
   })
 
+  /** A reader that deleted Hello.md, edited Trip.md and added Mine.md, then was allowed to write. */
+  async function deletedThenAllowed() {
+    const made = await readerAndWriter()
+    const { cloud, reader } = made
+    await rm(path.join(reader.folder('notes'), 'Hello.md'))
+    await reader.write('notes', 'Trip.md', '# Trip\n\nLeave at 7.\n')
+    await reader.write('notes', 'Mine.md', '# Mine\n')
+    const listed = await reader.run(['sync', 'notes', '--json'])
+    expect(listed.json.local_only).toContainEqual({ path: 'Hello.md', change: 'deleted' })
+    // Changed on Connected apps, with nothing done on this machine.
+    cloud.setReadOnly(reader.token!, false)
+    return made
+  }
+
+  it('does not delete in Cloud what was deleted here while it could only read', async () => {
+    const { cloud, reader } = await deletedThenAllowed()
+    const writes = (): number => cloud.requests.filter((request) => request === 'mutate').length
+    const before = writes()
+
+    const text = await reader.run(['sync', 'notes'])
+    const json = await reader.run(['sync', 'notes', '--json'])
+    const status = await reader.run(['status'])
+
+    expect(text.code).toBe(EXIT.refused)
+    expect(text.stderr).toContain('1 file was deleted')
+    expect(text.stderr).toContain('  Hello.md')
+    expect(text.stderr).toContain('--send-deletions')
+    expect(text.stderr).toContain('zn-cloud unlink')
+    expect(json.json.error.code).toBe('DELETIONS_HELD')
+    // Nothing was sent at all: not the deletion, and not the edits either.
+    expect(writes()).toBe(before)
+    expect(cloud.files('vault-1')).toMatchObject({ 'Hello.md': '# Hello\n', 'Trip.md': '# Trip\n\nLeave at 8.\n' })
+    expect(cloud.files('vault-1')['Mine.md']).toBeUndefined()
+    expect(status.stdout).toContain('1 file deleted here while this device was read only')
+  })
+
+  it('sends them when it is told to, and is an ordinary device from then on', async () => {
+    const { cloud, reader } = await deletedThenAllowed()
+
+    const sent = await reader.run(['sync', 'notes', '--send-deletions', '--json'])
+    const after = await reader.run(['sync', 'notes', '--json'])
+    const status = await reader.run(['status'])
+
+    expect(sent.code).toBe(EXIT.ok)
+    expect(sent.json).toMatchObject({ pushed: 3, read_only: false })
+    expect(cloud.files('vault-1')).toEqual({ 'Trip.md': '# Trip\n\nLeave at 7.\n', 'Mine.md': '# Mine\n' })
+    expect(after.code).toBe(EXIT.ok)
+    expect(status.stdout).not.toContain('deleted here while this device was read only')
+  })
+
+  it('holds nothing once the file has been put back', async () => {
+    const { cloud, reader } = await deletedThenAllowed()
+    await reader.write('notes', 'Hello.md', '# Hello\n')
+
+    const result = await reader.run(['sync', 'notes', '--json'])
+
+    expect(result.code).toBe(EXIT.ok)
+    expect(cloud.files('vault-1')).toEqual({
+      'Hello.md': '# Hello\n',
+      'Trip.md': '# Trip\n\nLeave at 7.\n',
+      'Mine.md': '# Mine\n'
+    })
+  })
+
+  it('gets the files back by linking the folder again, which deletes nothing', async () => {
+    const { cloud, reader } = await deletedThenAllowed()
+
+    await reader.run(['unlink', 'notes'])
+    await reader.run(['link', 'notes', '--vault', 'Work'])
+    const result = await reader.run(['sync', 'notes', '--json'])
+
+    expect(await reader.read('notes', 'Hello.md')).toBe('# Hello\n')
+    expect(cloud.files('vault-1')['Hello.md']).toBe('# Hello\n')
+    expect(result.json.error?.code).not.toBe('DELETIONS_HELD')
+    // The file edited on both sides since is the one thing left to decide.
+    expect(await reader.read('notes', 'Mine.md')).toBe('# Mine\n')
+  })
+
+  it('still holds them when the device is allowed to write under a running watch', async () => {
+    const { cloud, reader } = await readerAndWriter()
+    const stop = new AbortController()
+    const asks = (): number => cloud.requests.filter((request) => request === 'changes').length
+    const before = asks()
+    const watching = reader.run(['sync', 'notes', '--watch', '--json'], {
+      stop: stop.signal,
+      timings: {
+        loginGraceMs: 0,
+        lock: { settleMs: 0 },
+        watch: {
+          debounceMs: 20,
+          intervalMs: 100,
+          remoteCheckMs: 0,
+          lockCheckMs: 20,
+          retryDelaysMs: [30],
+          watchFolder: () => ({ close: () => undefined })
+        }
+      }
+    })
+    await until(() => asks() > before)
+    await rm(path.join(reader.folder('notes'), 'Hello.md'))
+    // A run sees the deletion while the device can still only read.
+    await until(async () => (await reader.run(['status'])).stdout.includes('deleted here while this device was read only'))
+
+    cloud.setReadOnly(reader.token!, false)
+    const result = await watching
+    stop.abort()
+
+    expect(result.code).toBe(EXIT.refused)
+    expect(JSON.parse(result.stdout.split('\n').at(-1)!)).toMatchObject({
+      event: 'stopped',
+      error: { code: 'DELETIONS_HELD' }
+    })
+    expect(cloud.files('vault-1')['Hello.md']).toBe('# Hello\n')
+  })
+
+  it('sends a deletion as always on a device that could write all along', async () => {
+    const cloud = new MemoryCloud()
+    const box = await linked(cloud)
+    await box.write('notes', 'Hello.md', '# Hello\n')
+    await box.run(['sync', 'notes'])
+    await rm(path.join(box.folder('notes'), 'Hello.md'))
+
+    const result = await box.run(['sync', 'notes', '--json'])
+
+    expect(result.code).toBe(EXIT.ok)
+    expect(cloud.files('vault-1')).toEqual({})
+  })
+
   it('starts uploading once it is allowed to write', async () => {
     const { cloud, reader } = await readerAndWriter()
     await reader.write('notes', 'Mine.md', '# Mine\n')

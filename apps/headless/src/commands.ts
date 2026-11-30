@@ -102,13 +102,17 @@ export const COMMANDS: readonly CommandSpec[] = [
   {
     name: 'sync',
     arguments: [{ name: 'folder', required: true }],
-    options: [{ name: 'watch', summary: 'Keep syncing until stopped' }],
+    options: [
+      { name: 'watch', summary: 'Keep syncing until stopped' },
+      { name: 'send-deletions', summary: 'Send deletions made here while this device was read only' }
+    ],
     summary: 'Sync a linked folder with its Cloud vault',
     notes: [
       'Without --watch it syncs once and exits: 0 when everything is in step, 3 when files are waiting for a decision.',
       'With --watch it syncs when a file changes here or in Cloud, until it is stopped with Ctrl-C or a TERM signal.',
       'It syncs a folder only while the folder carries the mark left in it by `zn-cloud link` (.zennotes/zn-cloud.json). An empty folder left by a disk that is not mounted has no mark and is refused: syncing it would delete the vault everywhere.',
       'On a read-only device it only pulls. What is changed here stays here and is listed by every run. It is uploaded only if the device is later allowed to change notes.',
+      'Files deleted here while the device was read only are not deleted in Cloud by that first upload: the sync stops and lists them. --send-deletions sends them. To get the files back instead, unlink and link the folder again, which deletes nothing.',
       'A synced folder is a readable copy of the vault on this machine, for as long as this machine keeps it.'
     ]
   },

@@ -26,6 +26,12 @@ export interface FolderRecord {
   last_sync: LastSync | null
   /** The last run's failure, cleared by the next run that works. */
   last_error: { at: string; code: string; message: string } | null
+  /**
+   * Files deleted in this folder while the device could only read. They are
+   * not sent to Cloud by the first run that could send them: see
+   * `refuseHeldDeletions`.
+   */
+  held_deletions?: string[]
 }
 
 export class FolderRecords {
@@ -81,7 +87,10 @@ export class FolderRecords {
         root: parsed.root,
         last_sync: isLastSync(parsed.last_sync) ? parsed.last_sync : null,
         last_error:
-          parsed.last_error && typeof parsed.last_error.message === 'string' ? parsed.last_error : null
+          parsed.last_error && typeof parsed.last_error.message === 'string' ? parsed.last_error : null,
+        held_deletions: Array.isArray(parsed.held_deletions)
+          ? parsed.held_deletions.filter((file): file is string => typeof file === 'string')
+          : []
       }
     } catch {
       return null

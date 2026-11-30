@@ -1,5 +1,5 @@
 {
-  "name": "zennotes-cloud",
+  "name": "zn-cloud",
   "private": true,
   "version": "0.0.0",
   "description": "zn-cloud: sync a ZenNotes Cloud vault to a folder from a command line, with no app.",

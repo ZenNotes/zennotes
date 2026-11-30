@@ -97,9 +97,10 @@ device is read only.
 - Never tell the user a change is saved to their notes when it is in `local_only`. Say
   that it exists on this machine only.
 - If they want it in their notes, they change the device to "Can change notes" under
-  Connected apps on zennotes.org. The next `sync` then uploads everything that was
-  waiting, files deleted here included, so say what is on the list before they do. Do
-  not try to get around a read-only device.
+  Connected apps on zennotes.org. The next `sync` then uploads the files that were
+  added or changed here. Files that were deleted here are held back: that sync stops
+  with `DELETIONS_HELD` and sends nothing until the user decides. Do not try to get
+  around a read-only device.
 - A file changed here and in Cloud still waits for a decision. `--keep local` and
   `--merged` keep that version on this machine, and Cloud keeps its own.
 
@@ -114,7 +115,7 @@ device is read only.
 | `zn-cloud vaults` | The Cloud vaults on the account |
 | `zn-cloud link <folder> [--vault <name>] [--create]` | Link a folder to a Cloud vault |
 | `zn-cloud unlink <folder>` | Stop syncing a folder |
-| `zn-cloud sync <folder> [--watch]` | Sync a linked folder with its Cloud vault |
+| `zn-cloud sync <folder> [--watch] [--send-deletions]` | Sync a linked folder with its Cloud vault |
 | `zn-cloud conflicts <folder> [path]` | Files waiting for a decision, or both versions of one |
 | `zn-cloud resolve <folder> <path> [--keep <local\|cloud\|both>] [--as <path>] [--merged <file>] [--local-sha <sha256>] [--cloud-revision <number>]` | Settle one waiting file, then sync |
 
@@ -146,6 +147,7 @@ on standard output. The `message` is written for the user: pass it on as it is.
 | `VAULT_ENCRYPTED` | An end-to-end encrypted vault. Not available here; stop. |
 | `VAULT_NOT_ALLOWED` | The user did not tick this vault when approving. Only they can change that, under Connected apps or by signing in again. |
 | `READ_ONLY_DEVICE` | The device may only read. Only the user can change that, under Connected apps. |
+| `DELETIONS_HELD` | Files were deleted on this machine while it was read only, and it may now write. Nothing was sent. Show the user the list and ask: `sync --send-deletions` deletes them everywhere; `unlink` then `link` brings the files back. Never choose for them. |
 | `FOLDER_NOT_MARKED`, `NO_FOLDER` | The folder is gone, empty or not the one that was linked, as when a disk is not mounted. Nothing was changed in Cloud. Tell the user; do not force it. |
 | `WATCH_SILENT` | A watch is holding the folder and did not take the request up. Nothing was changed. Tell the user. |
 | `WATCH_ENDED`, `HANDED_OVER` | The watch had taken the decision up, and how it ended is not known. Run `zn-cloud conflicts` on the folder to see what is still waiting before doing anything else, and do not send the same decision again blind. |
