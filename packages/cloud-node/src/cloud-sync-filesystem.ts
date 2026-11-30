@@ -694,8 +694,10 @@ export function createDesktopCloudSyncCoordinator(options: {
   /** Wraps the folder's repository, for a remote that takes less than Cloud. */
   repository?: (base: DesktopCloudSyncRepository) => CloudSyncRepository
   coordinator?: CloudSyncCoordinatorOptions
+  /** How a file's contents are fetched and where they are staged. */
+  downloads?: DesktopCloudDownloadOptions
 }): CloudSyncCoordinator {
-  const base = new DesktopCloudSyncRepository(options.root)
+  const base = new DesktopCloudSyncRepository(options.root, options.downloads)
   return new CloudSyncCoordinator(
     options.vaultId,
     options.remote,
