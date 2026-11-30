@@ -236,6 +236,7 @@ import { CloudAuthLoopbackServer } from "@zennotes/cloud-node/cloud-auth-loopbac
 import type { DesktopPublishAssetFiles } from "@zennotes/cloud-node/cloud-publish-assets";
 import { createCloudSyncClient } from "@zennotes/cloud-node/cloud-sync-client";
 import { DesktopCloudSyncService } from "@zennotes/cloud-node/cloud-sync-service";
+import { refuseCommandLineFolder } from "./cloud-other-host";
 import { RemoteMirrorSyncService } from "./remote-mirror/service";
 import { remoteMirrorAttachmentOfflineMessage } from "@zennotes/shared-domain/remote-mirror-copy";
 import type {
@@ -703,6 +704,20 @@ function requireLocalCloudVaultRoot(): string {
     );
   }
   return vault.root;
+}
+
+/**
+ * The vault's folder, for everything that makes this app a sync client of
+ * it: linking, syncing, and whatever writes into the folder or sends what is
+ * in it (settling a waiting file, restoring a backup, encrypting the vault).
+ * The command line client may already be the folder's sync client on this
+ * computer, and a folder has room for one. Reading, and unlinking, which is
+ * the way out, stay open.
+ */
+async function requireUncontestedCloudVaultRoot(): Promise<string> {
+  const root = requireLocalCloudVaultRoot();
+  await refuseCommandLineFolder(root);
+  return root;
 }
 
 /**
@@ -4443,13 +4458,13 @@ function registerIpc(): void {
     if (mirror) return getRemoteMirrorService().link(mirror);
     return getCloudSyncService().linkedVault(requireLocalCloudVaultRoot());
   });
-  handle(IPC.CLOUD_VAULT_LINK_SET, (_event, vaultId: string) =>
-    getCloudSyncService().link(requireLocalCloudVaultRoot(), vaultId),
+  handle(IPC.CLOUD_VAULT_LINK_SET, async (_event, vaultId: string) =>
+    getCloudSyncService().link(await requireUncontestedCloudVaultRoot(), vaultId),
   );
   handle(
     IPC.CLOUD_VAULT_LINK_CREATE,
-    (_event, name: string, options?: { encrypted?: boolean }) =>
-      getCloudSyncService().createAndLink(requireLocalCloudVaultRoot(), name, {
+    async (_event, name: string, options?: { encrypted?: boolean }) =>
+      getCloudSyncService().createAndLink(await requireUncontestedCloudVaultRoot(), name, {
         encrypted: options?.encrypted === true,
       }),
   );
@@ -4482,8 +4497,8 @@ function registerIpc(): void {
   handle(IPC.CLOUD_ENCRYPTION_LOCK, () =>
     getCloudSyncService().lockEncryption(),
   );
-  handle(IPC.CLOUD_VAULT_ENCRYPT, () =>
-    getCloudSyncService().encryptLinkedVault(requireLocalCloudVaultRoot()),
+  handle(IPC.CLOUD_VAULT_ENCRYPT, async () =>
+    getCloudSyncService().encryptLinkedVault(await requireUncontestedCloudVaultRoot()),
   );
   handle(IPC.CLOUD_VAULT_LINK_DELETE, () =>
     getCloudSyncService().unlink(requireLocalCloudVaultRoot()),
@@ -4504,7 +4519,7 @@ function registerIpc(): void {
         notifyMirrorWindows(mirror, { remote: false });
       }
     }
-    return await getCloudSyncService().sync(requireLocalCloudVaultRoot());
+    return await getCloudSyncService().sync(await requireUncontestedCloudVaultRoot());
   });
   handle(IPC.CLOUD_VAULT_HAS_CHANGES, () => {
     const mirror = mirrorCloudProfile();
@@ -4529,11 +4544,11 @@ function registerIpc(): void {
   );
   handle(
     IPC.CLOUD_VAULT_BOOTSTRAP_CONFLICT_RESOLVE,
-    (_event, resolution: CloudSyncBootstrapConflictResolution) => {
+    async (_event, resolution: CloudSyncBootstrapConflictResolution) => {
       const mirror = mirrorCloudProfile();
       if (mirror) return getRemoteMirrorService().resolveBootstrapConflict(mirror, resolution);
       return getCloudSyncService().resolveBootstrapConflict(
-        requireLocalCloudVaultRoot(),
+        await requireUncontestedCloudVaultRoot(),
         resolution,
       );
     },
@@ -4580,11 +4595,11 @@ function registerIpc(): void {
   );
   handle(
     IPC.CLOUD_VAULT_CONFLICT_RESOLVE,
-    (_event, resolution: CloudSyncPendingConflictResolution) => {
+    async (_event, resolution: CloudSyncPendingConflictResolution) => {
       const mirror = mirrorCloudProfile();
       if (mirror) return getRemoteMirrorService().resolveConflict(mirror, resolution);
       return getCloudSyncService().resolveConflict(
-        requireLocalCloudVaultRoot(),
+        await requireUncontestedCloudVaultRoot(),
         resolution,
       );
     },
@@ -4596,12 +4611,12 @@ function registerIpc(): void {
   });
   handle(
     IPC.CLOUD_VAULT_SETTINGS_CONFLICT_RESOLVE,
-    (_event, choice: CloudSyncSettingsChoice) => {
+    async (_event, choice: CloudSyncSettingsChoice) => {
       const settled = choice === "cloud" ? "cloud" : "local";
       const mirror = mirrorCloudProfile();
       if (mirror) return getRemoteMirrorService().resolveSettingsConflict(mirror, settled);
       return getCloudSyncService().resolveSettingsConflict(
-        requireLocalCloudVaultRoot(),
+        await requireUncontestedCloudVaultRoot(),
         settled,
       );
     },
@@ -4661,14 +4676,14 @@ function registerIpc(): void {
   handle(IPC.CLOUD_BACKUP_DELETE, (_event, backupId: string) =>
     getCloudSyncService().deleteBackup(requireLocalCloudVaultRoot(), backupId),
   );
-  handle(IPC.CLOUD_BACKUP_RESTORE, (_event, backupId: string) =>
-    getCloudSyncService().restoreBackup(requireLocalCloudVaultRoot(), backupId),
+  handle(IPC.CLOUD_BACKUP_RESTORE, async (_event, backupId: string) =>
+    getCloudSyncService().restoreBackup(await requireUncontestedCloudVaultRoot(), backupId),
   );
   handle(
     IPC.CLOUD_BACKUP_NOTE_RESTORE,
-    (_event, backupId: string, snapshotItemId: number) =>
+    async (_event, backupId: string, snapshotItemId: number) =>
       getCloudSyncService().restoreBackupNote(
-        requireLocalCloudVaultRoot(),
+        await requireUncontestedCloudVaultRoot(),
         backupId,
         snapshotItemId,
       ),
