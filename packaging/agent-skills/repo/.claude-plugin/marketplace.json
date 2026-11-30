@@ -1,0 +1,16 @@
+{
+  "name": "zennotes",
+  "description": "Agent Skills for ZenNotes: the vault, Markdown, tasks, databases, workflows and the zn command line.",
+  "owner": {
+    "name": "ZenNotes",
+    "url": "https://zennotes.org/"
+  },
+  "plugins": [
+    {
+      "name": "zennotes",
+      "source": "./plugins/zennotes",
+      "description": "Work in a ZenNotes vault: write notes, tasks, databases and workflows the way the app reads them, and drive the vault with the zn command line.",
+      "version": "0.1.0"
+    }
+  ]
+}

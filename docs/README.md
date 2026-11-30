@@ -35,6 +35,7 @@ If you are new to ZenNotes, read these first:
 
 - [Settings Reference](./reference/settings-reference.md)
 - [Tasks Reference](./reference/tasks-reference.md)
+- [Databases Reference](./reference/databases-reference.md)
 - [Vault and Folder Model](./reference/vault-and-folder-model.md)
 - [Runtime and Package Map](./reference/runtime-and-package-map.md)
 - [Security Reference](./reference/security-reference.md)

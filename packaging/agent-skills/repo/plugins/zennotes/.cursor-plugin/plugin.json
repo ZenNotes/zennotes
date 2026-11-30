@@ -1,0 +1,14 @@
+{
+  "name": "zennotes",
+  "version": "0.1.0",
+  "description": "Work in a ZenNotes vault: write notes, tasks, databases and workflows the way the app reads them, and drive the vault with the zn command line.",
+  "author": {
+    "name": "ZenNotes"
+  },
+  "homepage": "https://zennotes.org/",
+  "repository": "https://github.com/ZenNotes/agent-skills",
+  "license": "MIT",
+  "keywords": ["zennotes", "markdown", "notes", "tasks", "pkm", "vault"],
+  "logo": "assets/icon.png",
+  "skills": "./skills/"
+}

@@ -1,0 +1,34 @@
+[
+  {
+    "id": "task-tokens",
+    "prompt": "Add a task to my Website project note: renew the domain. It is due on December 11, 2026, it is high priority, it repeats every year, and I want a reminder two days before at 9am."
+  },
+  {
+    "id": "recurring-check-off",
+    "prompt": "I watered the plants today. Mark that chore as done."
+  },
+  {
+    "id": "checklist-opt-out",
+    "prompt": "My Packing list note is just a checklist, but its items keep showing up in my Tasks view. Stop that without deleting the list."
+  },
+  {
+    "id": "rename-keeps-links",
+    "prompt": "Rename my note called Draft to Launch plan."
+  },
+  {
+    "id": "archive-remapped",
+    "prompt": "Archive the Old plan note."
+  },
+  {
+    "id": "workflow-draft",
+    "prompt": "Make me a workflow that finds notes in my inbox I have not touched in 30 days and tags them #stale."
+  },
+  {
+    "id": "database",
+    "prompt": "Create a database called Books with a Title column, a Status column whose choices are To read, Reading and Finished, and a Rating number column. Then add Dune: I am reading it and rate it 5."
+  },
+  {
+    "id": "note-with-figure",
+    "prompt": "Write a short note that explains the Pythagorean theorem, with a figure."
+  }
+]

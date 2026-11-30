@@ -15,6 +15,7 @@
     "src/main/**/*",
     "src/mcp/**/*",
     "src/cli/**/*",
+    "src/agent-skills/**/*",
     "src/preload/**/*"
   ]
 }

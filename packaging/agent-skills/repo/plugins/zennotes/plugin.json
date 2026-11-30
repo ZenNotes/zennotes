@@ -1,0 +1,53 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "zennotes",
+  "version": "0.1.0",
+  "description": "Work in a ZenNotes vault: write notes, tasks, databases and workflows the way the app reads them, and drive the vault with the zn command line.",
+  "author": {
+    "name": "ZenNotes",
+    "url": "https://zennotes.org/"
+  },
+  "homepage": "https://zennotes.org/",
+  "repository": "https://github.com/ZenNotes/agent-skills",
+  "license": "MIT",
+  "keywords": ["zennotes", "markdown", "notes", "tasks", "pkm", "vault"],
+  "extensions": {
+    "com.openai": {
+      "requires_local_executor": true,
+      "interface": {
+        "displayName": "ZenNotes",
+        "shortDescription": "Work in your local vault",
+        "longDescription": "Search, read, create and organise notes in a local ZenNotes vault. Write ZenNotes Markdown with links, callouts, math and diagrams, tasks with due dates, repeats and reminders, databases with typed fields and board views, and draft workflows that tidy the vault.\n\nThe skills work on the vault's files, and the zn command line skill needs zn installed. Neither needs the ZenNotes desktop app to be running. A workflow written by these skills is always a draft: you read it and switch it on in the app.",
+        "category": "Productivity",
+        "developerName": "ZenNotes",
+        "defaultPrompt": [
+          "Find my notes about the current project and list their open tasks.",
+          "Add a weekly repeating task to today's note, due Friday.",
+          "Draft a workflow that tags inbox notes I have not touched in a week."
+        ],
+        "websiteURL": "https://zennotes.org/",
+        "supportURL": "https://github.com/ZenNotes/zennotes/issues",
+        "privacyPolicyURL": "https://zennotes.org/privacy",
+        "logo": "./assets/icon.png",
+        "composerIcon": "./assets/icon.png",
+        "logoDark": "./assets/icon.png",
+        "composerIconDark": "./assets/icon.png"
+      },
+      "review": {
+        "commerce": false,
+        "prompts": [
+          "Search my selected vault for project notes and summarise their open tasks, with links to the notes.",
+          "Create a meeting note in my selected vault with decisions, action items as tasks with due dates, and links to related notes.",
+          "Add a task that repeats every weekday with a reminder the morning it is due.",
+          "Add a row to my Reading list database and give it a record page.",
+          "Draft a workflow that archives project notes whose status is done, and tell me how to switch it on.",
+          "Rename a note in my selected vault and keep the links to it working."
+        ]
+      },
+      "publication": {
+        "countries": [],
+        "release_notes": "First release: six skills for the vault layout, ZenNotes Markdown, tasks, databases, workflows and the zn command line."
+      }
+    }
+  }
+}
