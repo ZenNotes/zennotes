@@ -1,9 +1,11 @@
+import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdir, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { rootFingerprint } from '@zennotes/cloud-node/cloud-sync-service'
 import { EXIT } from './errors'
+import { claimRequest, leaveRequest, takeAnswer, waitingRequests, type HandoverWork } from './handover'
 import { acquireFolderLock } from './lock'
 import { MARK_PATH } from './mark'
 import { Machine } from './testing/machine'
@@ -28,6 +30,33 @@ async function linked(cloud: MemoryCloud, name = 'box'): Promise<Machine> {
   const result = await box.run(['link', 'notes', '--vault', 'Work', ...(create ? ['--create'] : [])])
   expect(result.code, result.stderr).toBe(EXIT.ok)
   return box
+}
+
+/** The id of a process that has ended: a command that is no longer there. */
+function endedProcess(): number {
+  return spawnSync(process.execPath, ['-e', '']).pid
+}
+
+/** What `resolve <folder> Trip.md --keep cloud` hands to a watch. */
+function keepCloud(cwd: string): HandoverWork {
+  return {
+    kind: 'resolve',
+    wanted: 'Trip.md',
+    cwd,
+    choice: 'cloud',
+    as: null,
+    mergedText: null,
+    localSha: null,
+    cloudRevision: null
+  }
+}
+
+async function leftIn(directory: string): Promise<string[]> {
+  const found: string[] = []
+  for (const entry of await readdir(directory, { recursive: true, withFileTypes: true }).catch(() => [])) {
+    if (entry.isFile()) found.push(entry.name.replace(/^[0-9a-f-]{36}/, '<id>'))
+  }
+  return found.sort()
 }
 
 /** File modes are a POSIX idea. Windows keeps a profile private by its own means. */
@@ -381,6 +410,55 @@ describe('signing in with a code, on a machine with no browser', () => {
     expect(cloud.files(work.id)).toEqual({ 'Hello.md': '# Hello\n' })
   })
 
+  it('follows a list of vaults that was changed on the website after it signed in', async () => {
+    const cloud = new MemoryCloud()
+    const work = cloud.addVault('Work')
+    const personal = cloud.addVault('Personal')
+    const box = await machine(cloud)
+    box.codes.vaults = [work.id]
+    await box.run(['login'])
+    await box.run(['link', 'notes', '--vault', 'Work'])
+    await box.write('notes', 'Hello.md', '# Hello\n')
+    await box.run(['sync', 'notes'])
+
+    // A vault it was not given is said as that, and it is not told to make
+    // one, which it could not do either.
+    const hidden = await box.run(['link', 'personal', '--vault', 'Personal', '--json'])
+    expect(hidden.json.error.code).toBe('NO_SUCH_VAULT')
+    expect(hidden.json.error.message).toContain('among the vaults this device may sync')
+    expect(hidden.json.error.message).toContain('Connected apps')
+    expect(hidden.json.error.message).not.toContain('--create')
+
+    // Given on the website: linked with no second sign-in.
+    cloud.restrict(box.token!, [work.id, personal.id])
+    expect((await box.run(['link', 'personal', '--vault', 'Personal'])).code).toBe(EXIT.ok)
+
+    // Taken away on the website while a folder is linked to it.
+    cloud.restrict(box.token!, [personal.id])
+    await box.write('notes', 'Later.md', '# Later\n')
+    const refused = await box.run(['sync', 'notes', '--json'])
+    const status = await box.run(['status'])
+
+    expect(refused.code).toBe(EXIT.refused)
+    expect(refused.json.error.code).toBe('VAULT_NOT_ALLOWED')
+    expect(refused.json.error.message).toContain('Connected apps')
+    expect(refused.json.error.message).not.toContain('zn-cloud logout')
+    // `status`, which the refusal points at, says what is true now.
+    expect(status.stdout).toContain('This device may sync the vault “Personal”')
+    expect(await box.read('notes', 'Later.md')).toBe('# Later\n')
+    expect(cloud.files(work.id)).toEqual({ 'Hello.md': '# Hello\n' })
+  })
+
+  it('tells a device with every vault that a missing one can be made', async () => {
+    const box = await machine(new MemoryCloud())
+    await box.run(['login'])
+
+    const missing = await box.run(['link', 'notes', '--vault', 'Nowhere', '--json'])
+
+    expect(missing.json.error.code).toBe('NO_SUCH_VAULT')
+    expect(missing.json.error.message).toContain('--create makes it')
+  })
+
   it('says so when none of the vaults it was given is left', async () => {
     const cloud = new MemoryCloud()
     const work = cloud.addVault('Work')
@@ -409,6 +487,155 @@ describe('signing in with a code, on a machine with no browser', () => {
 
     expect(await box.read('state', 'account/access.json')).toBeNull()
     expect((await box.run(['status', '--json'])).json.access).toBeNull()
+  })
+})
+
+describe('a read-only device', () => {
+  /** A writer with two notes in Work, and a reader approved as read only that has pulled them. */
+  async function readerAndWriter() {
+    const cloud = new MemoryCloud()
+    const writer = await linked(cloud, 'box')
+    await writer.write('notes', 'Hello.md', '# Hello\n')
+    await writer.write('notes', 'Trip.md', '# Trip\n\nLeave at 8.\n')
+    await writer.run(['sync', 'notes'])
+    const reader = await machine(cloud, 'reader')
+    reader.codes.readOnly = true
+    await reader.run(['login'])
+    await reader.run(['link', 'notes', '--vault', 'Work'])
+    const first = await reader.run(['sync', 'notes', '--json'])
+    expect(first.json).toMatchObject({ pulled: 2, pushed: 0, read_only: true, local_only: [] })
+    return { cloud, writer, reader }
+  }
+
+  it('is told so when it signs in, and status keeps saying it', async () => {
+    const reader = await machine(new MemoryCloud(), 'reader')
+    reader.codes.readOnly = true
+
+    const login = await reader.run(['login'])
+    const status = await reader.run(['status', '--json'])
+
+    expect(login.stdout).toContain('This device may read every vault on the account')
+    expect(login.stdout).toContain('It is read only: nothing done here reaches Cloud while it is.')
+    expect(status.json.access.abilities).toEqual(['sync:read'])
+  })
+
+  it('pulls, and what is changed here stays here and is said to', async () => {
+    const { cloud, writer, reader } = await readerAndWriter()
+    await reader.write('notes', 'Hello.md', '# Hello\n\nEdited on the reader.\n')
+    await reader.write('notes', 'Mine.md', '# Mine\n')
+    await writer.write('notes', 'New.md', '# New\n')
+    await writer.run(['sync', 'notes'])
+    const before = cloud.requests.filter((request) => request === 'mutate').length
+
+    const json = await reader.run(['sync', 'notes', '--json'])
+    const text = await reader.run(['sync', 'notes'])
+
+    expect(json.code).toBe(EXIT.ok)
+    expect(json.json).toMatchObject({
+      pulled: 1,
+      pushed: 0,
+      read_only: true,
+      local_only: [
+        { path: 'Hello.md', change: 'changed' },
+        { path: 'Mine.md', change: 'added' }
+      ]
+    })
+    expect(await reader.read('notes', 'New.md')).toBe('# New\n')
+    // It did not so much as try to write.
+    expect(cloud.requests.filter((request) => request === 'mutate')).toHaveLength(before)
+    expect(cloud.files('vault-1')['Hello.md']).toBe('# Hello\n')
+    expect(cloud.files('vault-1')['Mine.md']).toBeUndefined()
+    expect(text.stdout).toContain('“Work” has nothing new. This device is read only.')
+    expect(text.stdout).toContain('2 changes made here stay on this machine and are not uploaded:')
+    expect(text.stdout).toContain('changed  Hello.md')
+    expect(text.stdout).toContain('added    Mine.md')
+  })
+
+  it('cannot make a vault', async () => {
+    const { reader } = await readerAndWriter()
+
+    const result = await reader.run(['link', 'fresh', '--vault', 'Brand new', '--create', '--json'])
+
+    expect(result.code).toBe(EXIT.refused)
+    expect(result.json.error.code).toBe('READ_ONLY_DEVICE')
+    expect(result.json.error.message).toContain('Connected apps')
+  })
+
+  it('settles a waiting file on this machine alone', async () => {
+    const { cloud, writer, reader } = await readerAndWriter()
+    await reader.write('notes', 'Trip.md', '# Trip\n\nLeave at 7.\n')
+    await writer.write('notes', 'Trip.md', '# Trip\n\nLeave at 9.\n')
+    await writer.run(['sync', 'notes'])
+    const waiting = await reader.run(['sync', 'notes', '--json'])
+    expect(waiting.code).toBe(EXIT.attention)
+
+    const settled = await reader.run(['resolve', 'notes', 'Trip.md', '--keep', 'local'])
+
+    expect(settled.code).toBe(EXIT.ok)
+    expect(settled.stdout).toContain('this machine’s version is kept here, and Cloud keeps its own')
+    expect(await reader.read('notes', 'Trip.md')).toBe('# Trip\n\nLeave at 7.\n')
+    expect(cloud.files('vault-1')['Trip.md']).toBe('# Trip\n\nLeave at 9.\n')
+    expect(settled.stdout).toContain('changed  Trip.md')
+  })
+
+  it('settles here, and learns what it is, when it was made read only since it last asked', async () => {
+    const cloud = new MemoryCloud()
+    const writer = await linked(cloud, 'box')
+    await writer.write('notes', 'Trip.md', '# Trip\n\nLeave at 8.\n')
+    await writer.run(['sync', 'notes'])
+    const other = await linked(cloud, 'second')
+    await other.run(['sync', 'notes'])
+    await other.write('notes', 'Trip.md', '# Trip\n\nLeave at 7.\n')
+    await writer.write('notes', 'Trip.md', '# Trip\n\nLeave at 9.\n')
+    await writer.run(['sync', 'notes'])
+    expect((await other.run(['sync', 'notes'])).code).toBe(EXIT.attention)
+    // Changed on the website. This machine's record still says it may write.
+    cloud.setReadOnly(other.token!, true)
+
+    const settled = await other.run(['resolve', 'notes', 'Trip.md', '--keep', 'local'])
+    const status = await other.run(['status', '--json'])
+
+    expect(settled.code, settled.stderr).toBe(EXIT.ok)
+    expect(settled.stdout).toContain('this machine’s version is kept here, and Cloud keeps its own')
+    expect(await other.read('notes', 'Trip.md')).toBe('# Trip\n\nLeave at 7.\n')
+    expect(cloud.files('vault-1')['Trip.md']).toBe('# Trip\n\nLeave at 9.\n')
+    expect(status.json.access.abilities).toEqual(['sync:read'])
+  })
+
+  it('starts uploading once it is allowed to write', async () => {
+    const { cloud, reader } = await readerAndWriter()
+    await reader.write('notes', 'Mine.md', '# Mine\n')
+    await reader.run(['sync', 'notes'])
+    expect(cloud.files('vault-1')['Mine.md']).toBeUndefined()
+    // Changed on Connected apps, with nothing done on this machine.
+    cloud.setReadOnly(reader.token!, false)
+
+    const result = await reader.run(['sync', 'notes', '--json'])
+
+    expect(result.json).toMatchObject({ pushed: 1, read_only: false, local_only: [] })
+    expect(cloud.files('vault-1')['Mine.md']).toBe('# Mine\n')
+    expect((await reader.run(['status'])).stdout).toContain('This device may sync every vault')
+  })
+
+  it('learns that it was made read only, and goes on as a reader', async () => {
+    const cloud = new MemoryCloud()
+    const box = await linked(cloud)
+    await box.write('notes', 'Hello.md', '# Hello\n')
+    await box.run(['sync', 'notes'])
+    cloud.setReadOnly(box.token!, true)
+    await box.write('notes', 'Hello.md', '# Hello, edited\n')
+
+    const result = await box.run(['sync', 'notes', '--json'])
+
+    // The write was refused once. The run still ends as a reader's run does.
+    expect(result.code).toBe(EXIT.ok)
+    expect(result.json).toMatchObject({
+      pushed: 0,
+      read_only: true,
+      local_only: [{ path: 'Hello.md', change: 'changed' }]
+    })
+    expect(cloud.files('vault-1')['Hello.md']).toBe('# Hello\n')
+    expect((await box.run(['status'])).stdout).toContain('It is read only')
   })
 })
 
@@ -1136,13 +1363,14 @@ describe('files waiting for a decision', () => {
     expect(await second.read('notes', '.zennotes/vault.cloud-conflict.json')).toBeNull()
   })
 
-  it('lists what is waiting while another run holds the folder, and refuses to settle', async () => {
+  it('lists what is waiting while another run holds the folder, and waits its turn to settle', async () => {
     const { second } = await diverged()
     await second.run(['sync', 'notes'])
+    // A single run, not a watch: it takes no work from others and is soon done.
     const held = await acquireFolderLock({
       locksDir: path.join(second.env.ZENNOTES_CLOUD_HOME!, 'locks'),
       root: second.folder('notes'),
-      command: 'sync --watch',
+      command: 'sync',
       settleMs: 0
     })
 
@@ -1153,6 +1381,176 @@ describe('files waiting for a decision', () => {
     expect(list.json.waiting).toHaveLength(1)
     expect(settle.code).toBe(EXIT.refused)
     expect(settle.json.error.code).toBe('FOLDER_BUSY')
+  })
+
+  it('gives up, changing nothing, when the watch holding the folder never answers', async () => {
+    const { second } = await diverged()
+    await second.run(['sync', 'notes'])
+    const requests = path.join(second.env.ZENNOTES_CLOUD_HOME!, 'requests')
+    // Something that holds the folder as a watch does and takes no work.
+    const held = await acquireFolderLock({
+      locksDir: path.join(second.env.ZENNOTES_CLOUD_HOME!, 'locks'),
+      root: second.folder('notes'),
+      command: 'sync --watch',
+      settleMs: 0
+    })
+
+    const settle = await second.run(['resolve', 'notes', 'Trip.md', '--keep', 'cloud', '--json'], {
+      timings: { lock: { settleMs: 0 }, handoverTimeoutMs: 150, handoverPollMs: 20 }
+    })
+    await held.release()
+
+    expect(settle.code).toBe(EXIT.refused)
+    expect(settle.json.error.code).toBe('WATCH_SILENT')
+    expect(settle.json.error.message).toContain('Nothing was changed')
+    expect(await second.read('notes', 'Trip.md')).toBe('# Trip\n\nLeave at 7.\n')
+    // Its request is taken back: no later watch finds it and acts on it.
+    expect(await leftIn(requests)).toEqual([])
+  })
+
+  it('goes on waiting, past its patience, once the watch has taken the request up', async () => {
+    const { second } = await diverged()
+    await second.run(['sync', 'notes'])
+    const requests = path.join(second.env.ZENNOTES_CLOUD_HOME!, 'requests')
+    const root = second.folder('notes')
+    const held = await acquireFolderLock({
+      locksDir: path.join(second.env.ZENNOTES_CLOUD_HOME!, 'locks'),
+      root,
+      command: 'sync --watch',
+      settleMs: 0
+    })
+
+    const settling = second.run(['resolve', 'notes', 'Trip.md', '--keep', 'cloud', '--json'], {
+      timings: { lock: { settleMs: 0 }, handoverTimeoutMs: 100, handoverPollMs: 20 }
+    })
+    // The watch takes the request, then is slow about it: three times as
+    // long as the command waits for a request to be taken up.
+    await until(async () => (await waitingRequests(requests, root)).length === 1)
+    const [request] = await waitingRequests(requests, root)
+    expect(await claimRequest(requests, root, request!.id)).toBe(true)
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    await writeFile(
+      path.join(requests, rootFingerprint(root), `${request!.id}.response.json`),
+      JSON.stringify({ outcome: { exit: EXIT.ok, data: { resolved: { path: 'Trip.md', kept: 'cloud' } }, lines: [] } })
+    )
+    const settle = await settling
+    await held.release()
+
+    // Not "the watch did not answer, nothing was changed": it was changed.
+    expect(settle.code).toBe(EXIT.ok)
+    expect(settle.json.resolved).toEqual({ path: 'Trip.md', kept: 'cloud' })
+  })
+
+  it('says it does not know how it ended when the watch stops in the middle of it', async () => {
+    const { second } = await diverged()
+    await second.run(['sync', 'notes'])
+    const requests = path.join(second.env.ZENNOTES_CLOUD_HOME!, 'requests')
+    const root = second.folder('notes')
+    const held = await acquireFolderLock({
+      locksDir: path.join(second.env.ZENNOTES_CLOUD_HOME!, 'locks'),
+      root,
+      command: 'sync --watch',
+      settleMs: 0
+    })
+
+    const settling = second.run(['resolve', 'notes', 'Trip.md', '--keep', 'cloud', '--json'], {
+      timings: { lock: { settleMs: 0 }, handoverPollMs: 20 }
+    })
+    await until(async () => (await waitingRequests(requests, root)).length === 1)
+    const [request] = await waitingRequests(requests, root)
+    await claimRequest(requests, root, request!.id)
+    await held.release()
+    const settle = await settling
+
+    expect(settle.code).toBe(EXIT.failed)
+    expect(settle.json.error.code).toBe('WATCH_ENDED')
+    expect(settle.json.error.message).toContain('not known')
+    expect(settle.json.error.message).not.toContain('Nothing was changed')
+    // It does not then do the work a second time on top of half of the first.
+    expect(await second.read('notes', 'Trip.md')).toBe('# Trip\n\nLeave at 7.\n')
+    expect(await leftIn(requests)).toEqual([])
+  })
+
+  it('takes its request back when it is stopped before the watch takes it up', async () => {
+    const { second } = await diverged()
+    await second.run(['sync', 'notes'])
+    const requests = path.join(second.env.ZENNOTES_CLOUD_HOME!, 'requests')
+    const root = second.folder('notes')
+    const held = await acquireFolderLock({
+      locksDir: path.join(second.env.ZENNOTES_CLOUD_HOME!, 'locks'),
+      root,
+      command: 'sync --watch',
+      settleMs: 0
+    })
+    const stop = new AbortController()
+
+    const settling = second.run(['resolve', 'notes', 'Trip.md', '--keep', 'cloud', '--json'], {
+      stop: stop.signal,
+      timings: { lock: { settleMs: 0 }, handoverPollMs: 20 }
+    })
+    await until(async () => (await waitingRequests(requests, root)).length === 1)
+    stop.abort()
+    const settle = await settling
+    await held.release()
+
+    expect(settle.code).toBe(EXIT.failed)
+    expect(settle.json.error.code).toBe('STOPPED')
+    // Nothing is left for a watch to find and carry out with nobody there.
+    expect(await leftIn(requests)).toEqual([])
+    expect(await second.read('notes', 'Trip.md')).toBe('# Trip\n\nLeave at 7.\n')
+  })
+
+  it('says so when it is stopped after the watch has taken the request up', async () => {
+    const { second } = await diverged()
+    await second.run(['sync', 'notes'])
+    const requests = path.join(second.env.ZENNOTES_CLOUD_HOME!, 'requests')
+    const root = second.folder('notes')
+    const held = await acquireFolderLock({
+      locksDir: path.join(second.env.ZENNOTES_CLOUD_HOME!, 'locks'),
+      root,
+      command: 'sync --watch',
+      settleMs: 0
+    })
+    const stop = new AbortController()
+
+    const settling = second.run(['resolve', 'notes', 'Trip.md', '--keep', 'cloud', '--json'], {
+      stop: stop.signal,
+      timings: { lock: { settleMs: 0 }, handoverPollMs: 20 }
+    })
+    await until(async () => (await waitingRequests(requests, root)).length === 1)
+    const [request] = await waitingRequests(requests, root)
+    await claimRequest(requests, root, request!.id)
+    stop.abort()
+    const settle = await settling
+    await held.release()
+
+    expect(settle.code).toBe(EXIT.failed)
+    expect(settle.json.error.code).toBe('HANDED_OVER')
+    expect(settle.json.error.message).toContain('is carrying it out')
+    expect(settle.json.error.message).not.toContain('Nothing was changed')
+  })
+
+  it('does the work itself when the watch ends before answering', async () => {
+    const { cloud, second } = await diverged()
+    await second.run(['sync', 'notes'])
+    const held = await acquireFolderLock({
+      locksDir: path.join(second.env.ZENNOTES_CLOUD_HOME!, 'locks'),
+      root: second.folder('notes'),
+      command: 'sync --watch',
+      settleMs: 0
+    })
+
+    const settling = second.run(['resolve', 'notes', 'Trip.md', '--keep', 'cloud', '--json'], {
+      timings: { lock: { settleMs: 0 }, handoverPollMs: 20 }
+    })
+    await new Promise((resolve) => setTimeout(resolve, 120))
+    await held.release()
+    const settle = await settling
+
+    expect(settle.code).toBe(EXIT.ok)
+    expect(settle.json.resolved).toEqual({ path: 'Trip.md', kept: 'cloud' })
+    expect(await second.read('notes', 'Trip.md')).toBe('# Trip\n\nLeave at 9.\n')
+    expect(cloud.files('vault-1')['Trip.md']).toBe('# Trip\n\nLeave at 9.\n')
   })
 })
 
@@ -1300,6 +1698,210 @@ describe('sync --watch', () => {
       error: { code: 'FOLDER_NOT_MARKED' }
     })
     expect(cloud.files('vault-1')).toEqual({ 'Hello.md': '# Hello\n' })
+  })
+
+  /** A machine with one file waiting (7 here, 9 in Cloud), and a watch running on its folder. */
+  async function watchingWithOneWaiting() {
+    const cloud = new MemoryCloud()
+    const first = await linked(cloud, 'box')
+    await first.write('notes', 'Trip.md', '# Trip\n\nLeave at 8.\n')
+    await first.run(['sync', 'notes'])
+    const second = await linked(cloud, 'second')
+    await second.run(['sync', 'notes'])
+    await first.write('notes', 'Trip.md', '# Trip\n\nLeave at 9.\n')
+    await first.run(['sync', 'notes'])
+    await second.write('notes', 'Trip.md', '# Trip\n\nLeave at 7.\n')
+    expect((await second.run(['sync', 'notes'])).code).toBe(EXIT.attention)
+
+    const stop = new AbortController()
+    const asks = (): number => cloud.requests.filter((request) => request === 'changes').length
+    const before = asks()
+    const watching = second.run(['sync', 'notes', '--watch', '--json'], {
+      stop: stop.signal,
+      timings: { ...quick, watch: { ...quick.watch, workCheckMs: 20 } }
+    })
+    await until(() => asks() > before)
+    const fast = { timings: { lock: { settleMs: 0 }, handoverPollMs: 20 } }
+    return { cloud, first, second, stop, watching, fast }
+  }
+
+  it('settles a waiting file for another command, between two of its runs', async () => {
+    const { cloud, second, stop, watching, fast } = await watchingWithOneWaiting()
+
+    const settled = await second.run(['resolve', 'notes', 'Trip.md', '--keep', 'cloud', '--json'], fast)
+
+    // The command that asked gets the answer it would have got alone.
+    expect(settled.code).toBe(EXIT.ok)
+    expect(settled.json).toMatchObject({ resolved: { path: 'Trip.md', kept: 'cloud' }, waiting: [] })
+    expect(await second.read('notes', 'Trip.md')).toBe('# Trip\n\nLeave at 9.\n')
+    expect(cloud.files('vault-1')['Trip.md']).toBe('# Trip\n\nLeave at 9.\n')
+
+    stop.abort()
+    const watched = await watching
+    // The watch never stopped, and its own stream says what it did.
+    expect(watched.code).toBe(EXIT.ok)
+    const events = watched.json as Array<{ event: string; resolved?: { path: string; kept: string } }>
+    expect(events.find((event) => event.event === 'resolved')?.resolved).toEqual({ path: 'Trip.md', kept: 'cloud' })
+  })
+
+  it('carries a kept local version to Cloud, for another command', async () => {
+    const { cloud, second, stop, watching, fast } = await watchingWithOneWaiting()
+
+    const settled = await second.run(['resolve', 'notes', 'Trip.md', '--keep', 'local'], fast)
+    stop.abort()
+    await watching
+
+    expect(settled.code).toBe(EXIT.ok)
+    expect(settled.stdout).toContain('this machine’s version is kept')
+    expect(cloud.files('vault-1')['Trip.md']).toBe('# Trip\n\nLeave at 7.\n')
+  })
+
+  it('shows both versions of a waiting file for another command', async () => {
+    const { second, stop, watching, fast } = await watchingWithOneWaiting()
+
+    const shown = await second.run(['conflicts', 'notes', 'Trip.md', '--json'], fast)
+    stop.abort()
+    await watching
+
+    expect(shown.code).toBe(EXIT.ok)
+    expect(shown.json).toMatchObject({
+      path: 'Trip.md',
+      local: { text: '# Trip\n\nLeave at 7.\n' },
+      cloud: { text: '# Trip\n\nLeave at 9.\n', revision: 2 }
+    })
+  })
+
+  it('hands back the refusal when the work cannot be done', async () => {
+    const { second, stop, watching, fast } = await watchingWithOneWaiting()
+    // The file changes after it was compared.
+    const compared = (await second.run(['conflicts', 'notes', 'Trip.md', '--json'], fast)).json
+    await second.write('notes', 'Trip.md', '# Trip\n\nLeave at 6, actually.\n')
+
+    const refused = await second.run(
+      ['resolve', 'notes', 'Trip.md', '--keep', 'cloud', '--local-sha', compared.local.sha256, '--json'],
+      fast
+    )
+    stop.abort()
+    await watching
+
+    expect(refused.code).toBe(EXIT.refused)
+    expect(refused.json.error.code).toBe('CHANGED_SINCE_COMPARED')
+    expect(await second.read('notes', 'Trip.md')).toBe('# Trip\n\nLeave at 6, actually.\n')
+  })
+
+  /** A machine with Trip.md waiting (7 here, 9 in Cloud) and no watch yet. */
+  async function oneWaiting() {
+    const cloud = new MemoryCloud()
+    const first = await linked(cloud, 'box')
+    await first.write('notes', 'Trip.md', '# Trip\n\nLeave at 8.\n')
+    await first.run(['sync', 'notes'])
+    const second = await linked(cloud, 'second')
+    await second.run(['sync', 'notes'])
+    await first.write('notes', 'Trip.md', '# Trip\n\nLeave at 9.\n')
+    await first.run(['sync', 'notes'])
+    await second.write('notes', 'Trip.md', '# Trip\n\nLeave at 7.\n')
+    await second.run(['sync', 'notes'])
+    const requests = path.join(second.env.ZENNOTES_CLOUD_HOME!, 'requests')
+    /** Runs a watch on the folder for a short while, then stops it. */
+    const watchBriefly = async (whileRunning: () => Promise<void> = async () => undefined): Promise<void> => {
+      const stop = new AbortController()
+      const asks = (): number => cloud.requests.filter((request) => request === 'changes').length
+      const before = asks()
+      const watching = second.run(['sync', 'notes', '--watch', '--json'], {
+        stop: stop.signal,
+        timings: { ...quick, watch: { ...quick.watch, workCheckMs: 20 } }
+      })
+      await until(() => asks() > before)
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      await whileRunning()
+      stop.abort()
+      await watching
+    }
+    return { cloud, second, requests, root: second.folder('notes'), watchBriefly }
+  }
+
+  it('does not act on a request whose command has ended', async () => {
+    const { second, requests, root, watchBriefly } = await oneWaiting()
+    // Left behind by a command that was killed while it waited.
+    await leaveRequest(requests, root, keepCloud(second.home), { pid: endedProcess() })
+
+    await watchBriefly()
+
+    // Nobody was there to see it decided, so it was not decided.
+    expect(await second.read('notes', 'Trip.md')).toBe('# Trip\n\nLeave at 7.\n')
+    expect(await leftIn(requests)).toEqual([])
+  })
+
+  it('does not act on a request older than a command ever waits', async () => {
+    const { second, requests, root, watchBriefly } = await oneWaiting()
+    await leaveRequest(requests, root, keepCloud(second.home), { now: () => new Date(Date.now() - 10 * 60_000) })
+
+    await watchBriefly()
+
+    expect(await second.read('notes', 'Trip.md')).toBe('# Trip\n\nLeave at 7.\n')
+    expect(await leftIn(requests)).toEqual([])
+  })
+
+  it('takes up a request that was left a moment before it started', async () => {
+    const { second, requests, root, watchBriefly } = await oneWaiting()
+    // A command can see a watch holding the folder before the watch has
+    // looked for work. Its request is for this watch, not a leftover.
+    const id = await leaveRequest(requests, root, keepCloud(second.home))
+    let answer: Awaited<ReturnType<typeof takeAnswer>> = null
+
+    await watchBriefly(async () => {
+      await until(async () => (answer = await takeAnswer(requests, root, id)) !== null)
+    })
+
+    expect(answer).toMatchObject({ outcome: { exit: EXIT.ok } })
+    expect(await second.read('notes', 'Trip.md')).toBe('# Trip\n\nLeave at 9.\n')
+  })
+
+  it('clears away what an earlier watch took and never answered, and answers nobody collected', async () => {
+    const { second, requests, root, watchBriefly } = await oneWaiting()
+    const directory = path.join(requests, rootFingerprint(root))
+    const interrupted = await leaveRequest(requests, root, keepCloud(second.home))
+    await claimRequest(requests, root, interrupted)
+    const old = new Date(Date.now() - 10 * 60_000)
+    const uncollected = path.join(directory, '11111111-2222-4333-8444-555555555555.response.json')
+    await writeFile(uncollected, '{}')
+    await (await import('node:fs/promises')).utimes(uncollected, old, old)
+
+    await watchBriefly()
+
+    expect(await leftIn(requests)).toEqual([])
+    // What the dead watch had taken is not done again by this one.
+    expect(await second.read('notes', 'Trip.md')).toBe('# Trip\n\nLeave at 7.\n')
+  })
+
+  it('throws out what is not a request, and still does the one that is', async () => {
+    const { second, requests, root, watchBriefly } = await oneWaiting()
+    const directory = path.join(requests, rootFingerprint(root))
+    await mkdir(directory, { recursive: true })
+    const named = (id: string): string => path.join(directory, `${id}.request.json`)
+    const real = { version: 1, pid: process.pid, created_at: new Date().toISOString(), work: keepCloud(second.home) }
+    // Named as one request and saying it is another.
+    await writeFile(
+      named('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
+      JSON.stringify({ ...real, id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' })
+    )
+    // No time on it, and no command behind it.
+    await writeFile(named('cccccccc-cccc-4ccc-8ccc-cccccccccccc'), JSON.stringify({ version: 1, id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', work: real.work }))
+    await writeFile(named('dddddddd-dddd-4ddd-8ddd-dddddddddddd'), '{ not json')
+    // Asking for something this client has no word for.
+    await writeFile(
+      named('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'),
+      JSON.stringify({ ...real, id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', work: { ...real.work, choice: 'everything' } })
+    )
+    const id = await leaveRequest(requests, root, keepCloud(second.home))
+    let answer: Awaited<ReturnType<typeof takeAnswer>> = null
+
+    await watchBriefly(async () => {
+      await until(async () => (answer = await takeAnswer(requests, root, id)) !== null)
+    })
+
+    expect(answer).toMatchObject({ outcome: { exit: EXIT.ok } })
+    expect(await leftIn(requests)).toEqual([])
   })
 
   it('holds the folder while it runs', async () => {

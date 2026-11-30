@@ -45,7 +45,7 @@ export const COMMANDS: readonly CommandSpec[] = [
     summary: 'Sign this machine in to ZenNotes Cloud',
     notes: [
       'It shows a short code and an address. You open the address in any browser, on any device, type the code and approve. Nothing is typed here: the client never asks for a password.',
-      'When you approve, you choose which vaults this device may sync. It can sync notes and nothing else: no sharing, no backups.',
+      'When you approve, you choose which vaults this device may sync, and whether it may change notes or only read them. It can sync notes and nothing else: no sharing, no backups.',
       'If it is stopped while waiting, run it again. The same code keeps working until it runs out, ten minutes after it was shown.',
       'The token is kept in a file only you can read. `zn-cloud status` says where.'
     ]
@@ -108,6 +108,7 @@ export const COMMANDS: readonly CommandSpec[] = [
       'Without --watch it syncs once and exits: 0 when everything is in step, 3 when files are waiting for a decision.',
       'With --watch it syncs when a file changes here or in Cloud, until it is stopped with Ctrl-C or a TERM signal.',
       'It syncs a folder only while the folder carries the mark left in it by `zn-cloud link` (.zennotes/zn-cloud.json). An empty folder left by a disk that is not mounted has no mark and is refused: syncing it would delete the vault everywhere.',
+      'On a read-only device it only pulls. What is changed here stays here and is listed by every run. It is uploaded only if the device is later allowed to change notes.',
       'A synced folder is a readable copy of the vault on this machine, for as long as this machine keeps it.'
     ]
   },
@@ -120,7 +121,7 @@ export const COMMANDS: readonly CommandSpec[] = [
     options: [],
     summary: 'Files waiting for a decision, or both versions of one',
     notes: [
-      'With a path it shows this machine’s version and Cloud’s, to compare before deciding.',
+      'With a path it shows this machine’s version and Cloud’s, to compare before deciding. It works while a watch is running on the folder.',
       'Sync never picks a winner. A waiting file keeps both versions until `zn-cloud resolve` settles it.'
     ]
   },
@@ -148,6 +149,8 @@ export const COMMANDS: readonly CommandSpec[] = [
     summary: 'Settle one waiting file, then sync',
     notes: [
       '--keep local keeps this machine’s version everywhere. --keep cloud takes Cloud’s. --keep both keeps the two as separate files.',
+      'On a read-only device nothing is sent: --keep local and --merged keep that version on this machine, and Cloud keeps its own.',
+      'While `zn-cloud sync --watch` is running on the folder, the watch carries the decision out and this command prints its answer. Nothing has to be stopped.',
       '`zn-cloud conflicts <folder> <path>` prints the --local-sha and --cloud-revision to pass, so that what is settled is exactly what was compared.'
     ]
   }

@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
-import { rootFingerprint } from '@zennotes/cloud-node/cloud-sync-service'
+import { desktopSyncDir, readHostLink } from '@zennotes/cloud-node/cloud-sync-hosts'
 import { CliError, EXIT } from './errors'
 import type { FolderRecord } from './folders'
 import type { HeadlessPaths } from './paths'
@@ -78,9 +78,6 @@ export async function refuseDesktopFolder(
   asGiven: string,
   paths: Pick<HeadlessPaths, 'desktopDataDirs'>
 ): Promise<void> {
-  // The app files a folder under the path it was opened by, which may be a
-  // symlink this client has already resolved. Look under both.
-  const fingerprints = new Set([rootFingerprint(root), rootFingerprint(asGiven)])
   for (const dataDir of paths.desktopDataDirs) {
     const mirrors = path.join(dataDir, 'remote-mirrors')
     const realMirrors = await fs.realpath(mirrors).catch(() => mirrors)
@@ -92,17 +89,17 @@ export async function refuseDesktopFolder(
         EXIT.refused
       )
     }
-    for (const fingerprint of fingerprints) {
-      const linked = await readVaultName(path.join(dataDir, 'cloud-sync', 'links', `${fingerprint}.json`))
-      if (linked === null) continue
-      throw new CliError(
-        'DESKTOP_SYNCS_FOLDER',
-        `The ZenNotes app on this machine already syncs this folder with the Cloud vault ` +
-          `“${linked}”. Two sync clients on one folder would undo each other’s work. ` +
-          'Let the app sync it, or unlink it there first (Settings → Cloud).',
-        EXIT.refused
-      )
-    }
+    // The app files a folder under the path it was opened by, which may be a
+    // symlink this client has already resolved. Both are looked up.
+    const linked = await readHostLink(desktopSyncDir(dataDir), [root, asGiven])
+    if (linked === null) continue
+    throw new CliError(
+      'DESKTOP_SYNCS_FOLDER',
+      `The ZenNotes app on this machine already syncs this folder with the Cloud vault ` +
+        `“${linked.vault_name}”. Two sync clients on one folder would undo each other’s work. ` +
+        'Let the app sync it, or unlink it there first (Settings → Cloud).',
+      EXIT.refused
+    )
   }
 }
 
@@ -126,15 +123,5 @@ export function refuseOverlap(root: string, linked: readonly FolderRecord[]): vo
         EXIT.refused
       )
     }
-  }
-}
-
-async function readVaultName(file: string): Promise<string | null> {
-  try {
-    const parsed = JSON.parse(await fs.readFile(file, 'utf8')) as { vault_id?: unknown; vault_name?: unknown } | null
-    if (!parsed || typeof parsed.vault_id !== 'string') return null
-    return typeof parsed.vault_name === 'string' && parsed.vault_name ? parsed.vault_name : parsed.vault_id
-  } catch {
-    return null
   }
 }

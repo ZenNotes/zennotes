@@ -232,7 +232,8 @@ function busy(holder: LockRecord | null, root: string): CliError {
   )
 }
 
-function processIsAlive(pid: number): boolean {
+/** Whether a process with this id is running on this machine. */
+export function processIsAlive(pid: number): boolean {
   try {
     process.kill(pid, 0)
     return true

@@ -3,12 +3,14 @@ import path from 'node:path'
 import type { VaultSettings } from '@zennotes/bridge-contract/ipc'
 import { writeFileAtomic } from '@zennotes/cloud-node/atomic-write'
 import { CloudAuthManager, resolveCloudBaseUrl } from '@zennotes/cloud-node/cloud-auth'
+import { fetchDownload } from '@zennotes/cloud-node/cloud-download-fetch'
 import { createCloudSyncClient } from '@zennotes/cloud-node/cloud-sync-client'
 import {
   DesktopCloudSyncService,
   type DesktopCloudSyncServiceDependencies
 } from '@zennotes/cloud-node/cloud-sync-service'
 import { CLOUD_SYNC_VAULT_SETTINGS_PATH } from '@zennotes/shared-domain/cloud-sync'
+import { AccessRecord, isReadOnly } from './access'
 import { CredentialStore } from './credentials'
 import { FolderRecords } from './folders'
 import { behindTheMark, requireMark } from './mark'
@@ -25,6 +27,8 @@ export interface HeadlessHost {
   baseUrl: string
   credentials: CredentialStore
   folders: FolderRecords
+  /** What the service said this device may do, as last learned. */
+  access: AccessRecord
   auth: CloudAuthManager
   sync: DesktopCloudSyncService
 }
@@ -46,6 +50,7 @@ export function createHost(options: HostOptions): HeadlessHost {
   const env = options.env ?? process.env
   const paths = resolvePaths({ env, home: options.home })
   const credentials = new CredentialStore(paths.tokenFile)
+  const access = new AccessRecord(paths.accountDir)
   const fetchImplementation = options.fetchImplementation ?? fetch
 
   // The variable the desktop's development builds read. Set, it points this
@@ -83,19 +88,28 @@ export function createHost(options: HostOptions): HeadlessHost {
       options.createClient ??
       ((url, token, clientOptions) => createCloudSyncClient(url, token, fetchImplementation, clientOptions)),
     fetchImplementation,
+    // A file's contents come over Node's own http client. The built-in
+    // fetch does not survive a download that the server ends by closing the
+    // connection (see cloud-download-fetch.ts), and this client runs
+    // unattended, where a process that dies is a sync that stops.
+    downloads: { fetchImplementation: options.fetchImplementation ?? fetchDownload },
     now: options.now,
     setVaultSettings: writeVaultSettings,
     // The engine reaches a folder only through this, and each time it does,
     // the folder has to carry the mark of the vault it is linked to. A disk
     // can stop being mounted between two steps of one run.
-    repository: (root, vaultId, base) => behindTheMark(base, () => requireMark(root, vaultId))
+    repository: (root, vaultId, base) => behindTheMark(base, () => requireMark(root, vaultId)),
+    // A device signed in as read only never sends anything: the engine is
+    // built to pull, whatever command is run. The service would refuse a
+    // write anyway; this is what keeps the client from trying.
+    pullOnly: async () => isReadOnly(await access.read())
     // No `accountKeyStore`. Without one the service never sends the
     // encryption header and refuses an encrypted vault, which is the point:
     // opening one would put the account key, the key to every encrypted vault
     // the account has, on a machine the user may not own.
   })
 
-  return { paths, baseUrl, credentials, folders: new FolderRecords(paths.foldersDir), auth, sync }
+  return { paths, baseUrl, credentials, folders: new FolderRecords(paths.foldersDir), access, auth, sync }
 }
 
 /**

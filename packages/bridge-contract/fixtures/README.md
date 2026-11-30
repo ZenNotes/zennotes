@@ -69,6 +69,16 @@ And `list_assets` lists every non-note file in zn but only the attachments
 folders in the desktop's engine, so the fixture checks only that hidden assets
 stay out.
 
+`mcp-instructions.md` is what an MCP client is told when it connects, which is
+the same whichever program answers: the desktop's bundled server or the Go
+`zn mcp`. Unlike the other fixtures it is not written by hand. The words live in
+`apps/desktop/src/mcp/instructions.ts`, and the fixture is that text followed by
+one newline. `apps/desktop/src/mcp/instructions-contract.test.ts` fails when the
+two differ (run it once with `UPDATE_CONTRACT_FIXTURES=1` to write the fixture
+again), and ZenNotes/tui holds its own text to the vendored copy in
+`internal/mcp/instructions_contract_test.go`. A change to the instructions is
+therefore finished only when zn carries it too.
+
 After changing a fixture, run `npm run sync:contract-fixtures -- <znserver checkout>`
 (or set `ZENNOTES_SERVER_DIR`) and `npm run sync:contract-fixtures -- --tui <tui
 checkout>` (or set `ZENNOTES_TUI_DIR`), then the TypeScript and Go checks in

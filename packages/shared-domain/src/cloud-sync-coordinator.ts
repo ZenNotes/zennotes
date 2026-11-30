@@ -5,6 +5,7 @@ import type {
   CloudSyncBootstrapConflictResolution,
   CloudSyncConflict,
   CloudSyncContent,
+  CloudSyncLocalOnlyChange,
   CloudSyncContentReference,
   CloudSyncContentRequestOptions,
   CloudSyncDownloadResponse,
@@ -62,6 +63,8 @@ const pathTakenOnRemote = (path: string, remoteName: string) =>
   `Another file in ${remoteName} already uses “${path}”, so this version cannot be saved there. Choose the other version, or save this one under a different name.`
 const choiceUnconfirmed = (serviceName: string) =>
   `${serviceName} didn't confirm your choice, so nothing changed yet. Try again.`
+const READ_ONLY_FIRST_SYNC =
+  'This device may only read, so it cannot send its version of this file. Keep Cloud’s version or keep both.'
 const NEEDS_UPDATE = "This version of ZenNotes can't do that yet. Update ZenNotes, then try again."
 
 const MUTATION_BATCH_SIZE = 100
@@ -184,6 +187,18 @@ export interface CloudSyncCoordinatorOptions {
   serviceName?: string
   /** Whether the remote takes this path; Cloud stops at 1,024 characters. */
   pathFits?: (path: string) => boolean
+  /**
+   * A host that may only read. A run pulls and applies what changed in Cloud
+   * and sends nothing: files changed, added, moved or deleted on this host
+   * stay as they are, are reported, and are not uploaded by this host while
+   * it is one (the same folder later synced by a host that may write sends
+   * them, which is what being allowed to write means). A change in
+   * Cloud to a file that was also changed here waits for a decision exactly
+   * as it does on any host, and every decision is settled on this host
+   * alone: keeping this host's version keeps it here, and Cloud keeps its
+   * own.
+   */
+  pullOnly?: boolean
 }
 
 export interface CloudSyncRunResult {
@@ -197,6 +212,8 @@ export interface CloudSyncRunResult {
   legacyConflictCopies: Array<{ path: string; original_path: string }>
   /** Files Cloud refused for their path, still set aside after this run. */
   refusedPaths: CloudSyncRefusedPath[]
+  /** On a pull-only host: what changed here and was not sent. */
+  localOnly?: CloudSyncLocalOnlyChange[]
 }
 
 /**
@@ -358,6 +375,15 @@ export class CloudSyncCoordinator {
       throw new Error('Choose a filename inside the synced vault.')
     }
 
+    if (this.options.pullOnly) {
+      // Nothing goes to Cloud from this host. Its own version, or a combined
+      // one, is kept here; Cloud keeps what it has; and the file is from then
+      // on one of this host's own changes, reported by every run.
+      await this.applyChosenLocally(resolution, local, chosen, resolvedPath)
+      await this.saveWithoutConflict(state, stored.id)
+      return
+    }
+
     // A delete found by rebuilding from the manifest has no revision to build
     // on, so this device's version goes back to Cloud as a new file, and a
     // file deleted on both sides leaves nothing to send.
@@ -405,9 +431,23 @@ export class CloudSyncCoordinator {
 
     // Save to Cloud first. If the request fails, the file the user is looking
     // at remains untouched and the decision stays queued for a clean retry.
-    // Keeping this device's version at its current path changes nothing on
-    // disk, and a scan snapshot of a large file carries no bytes to rewrite
-    // it with, so that decision never touches the file.
+    await this.applyChosenLocally(resolution, local, chosen, resolvedPath)
+    const withoutPending = withoutConflict(state, stored.id)
+    await this.states.save(resolveCloudSyncMutations(withoutPending, request, response).state)
+  }
+
+  /**
+   * Put the chosen version where the decision says it goes on this host.
+   * Keeping this device's version at its current path changes nothing on
+   * disk, and a scan snapshot of a large file carries no bytes to rewrite
+   * it with, so that decision never touches the file.
+   */
+  private async applyChosenLocally(
+    resolution: CloudSyncPendingConflictResolution,
+    local: CloudSyncStoredConflict['local'],
+    chosen: CloudSyncContent | null,
+    resolvedPath: string | null
+  ): Promise<void> {
     const fileAlreadyChosen =
       resolution.choice === 'local' &&
       local.path !== null &&
@@ -426,8 +466,6 @@ export class CloudSyncCoordinator {
         content: chosen
       })
     }
-    const withoutPending = withoutConflict(state, stored.id)
-    await this.states.save(resolveCloudSyncMutations(withoutPending, request, response).state)
   }
 
   async getBootstrapConflict(
@@ -455,6 +493,14 @@ export class CloudSyncCoordinator {
     }
     if (resolution.choice === 'merged' && typeof resolution.merged_text !== 'string') {
       throw new Error('Enter the merged text before resolving this conflict.')
+    }
+
+    // Keeping this host's version, or a merge of the two, is settled by
+    // sending it to Cloud, and a host that may only read sends nothing. Its
+    // file stays as it is either way; what it may do is take Cloud's version
+    // or keep both.
+    if (this.options.pullOnly && (resolution.choice === 'local' || resolution.choice === 'merged')) {
+      throw new Error(READ_ONLY_FIRST_SYNC)
     }
 
     const current = await this.currentBootstrapConflict(resolution.conflict)
@@ -603,6 +649,24 @@ export class CloudSyncCoordinator {
     // So deletes go last, after every write of the run has been answered,
     // and any a held path keeps in Cloud are left out of each request.
     const plan = planCloudSyncMutations(mutationState, mutationItems, this.ids)
+    if (this.options.pullOnly) {
+      // Everything a writing host would now send is, on this host, only
+      // counted. The state is left exactly as the pull left it, so each of
+      // these is found again by the next run, and a later change in Cloud to
+      // the same file is still seen for what it is: a conflict.
+      return {
+        state,
+        pulled,
+        pushed: 0,
+        conflicts: [],
+        bootstrapConflicts: [],
+        localConflicts,
+        pendingConflicts: pendingConflictSummaries(state),
+        legacyConflictCopies: legacyConflictCopies(localItems),
+        refusedPaths: refusedPathSummaries(state),
+        localOnly: localOnlyChanges(plan.mutations, mutationState)
+      }
+    }
     const runDeletes = new Map<string, string>()
     const writes: CloudSyncMutation[] = []
     const deletes: CloudSyncMutation[] = []
@@ -763,10 +827,7 @@ export class CloudSyncCoordinator {
       bootstrapConflicts: [],
       localConflicts,
       pendingConflicts: pendingConflictSummaries(state),
-      legacyConflictCopies: localItems.flatMap((item) => {
-        const original = cloudSyncLegacyConflictOriginalPath(item.path)
-        return original ? [{ path: item.path, original_path: original }] : []
-      }),
+      legacyConflictCopies: legacyConflictCopies(localItems),
       refusedPaths: refusedPathSummaries(state)
     }
   }
@@ -2111,6 +2172,33 @@ function hasInlineData(content: CloudSyncContent): boolean {
 
 function inlineText(content: CloudSyncContent | null | undefined): string | null {
   return content?.encoding === 'utf8' && hasInlineData(content) ? content.data : null
+}
+
+function legacyConflictCopies(localItems: CloudSyncLocalItem[]): Array<{ path: string; original_path: string }> {
+  return localItems.flatMap((item) => {
+    const original = cloudSyncLegacyConflictOriginalPath(item.path)
+    return original ? [{ path: item.path, original_path: original }] : []
+  })
+}
+
+/**
+ * What a writing host would have sent, said as what happened on this one.
+ * A delete carries only an id, so its path is read from the state it was
+ * planned against.
+ */
+function localOnlyChanges(
+  mutations: readonly CloudSyncMutation[],
+  state: CloudSyncState
+): CloudSyncLocalOnlyChange[] {
+  return mutations
+    .map((mutation): CloudSyncLocalOnlyChange => {
+      if (mutation.type === 'delete') {
+        return { path: state.items[mutation.item_id]?.path ?? mutation.item_id, change: 'deleted' }
+      }
+      if (mutation.type === 'move') return { path: mutation.path, change: 'moved' }
+      return { path: mutation.path, change: mutation.base_revision === null ? 'added' : 'changed' }
+    })
+    .sort((left, right) => left.path.localeCompare(right.path))
 }
 
 /** The conflicts a stored state holds, in the order every host lists them. A

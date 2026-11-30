@@ -34,6 +34,18 @@ export interface WatchOptions {
   retryDelaysMs?: readonly number[]
   lockCheckMs?: number
   watchFolder?: (root: string, onChange: (relativePath: string | null) => void) => FolderWatcher
+  /**
+   * Work other commands leave for the run that holds the folder: a waiting
+   * file to settle, both versions of one to read. `waiting` is a cheap look;
+   * `carryOut` does everything that is waiting. It is never called while a
+   * sync run is in flight, and no run starts while it is at work.
+   */
+  work?: {
+    waiting: () => Promise<boolean>
+    carryOut: () => Promise<void>
+  }
+  /** How often to look for such work. */
+  workCheckMs?: number
 }
 
 /**
@@ -59,13 +71,21 @@ export async function watchFolder(options: WatchOptions): Promise<WatchEnding> {
   }
 
   let running: Promise<void> | null = null
+  // One thing at a time touches the folder's state: a sync run, or work
+  // handed over by another command. Each waits for whatever is before it.
+  let turn: Promise<void> = Promise.resolve()
+  const inTurn = (work: () => Promise<void>): Promise<void> => {
+    const next = turn.then(work, work)
+    turn = next.catch(() => undefined)
+    return next
+  }
   let lastRemoteCheck = 0
   const remoteCheckMs = options.remoteCheckMs ?? 30_000
 
   const controller = new CloudAutoSyncController({
     ready: () => ending === null,
     sync: async () => {
-      running = options.syncOnce()
+      running = inTurn(options.syncOnce)
       try {
         await running
       } finally {
@@ -101,6 +121,20 @@ export async function watchFolder(options: WatchOptions): Promise<WatchEnding> {
   const lockTimer = setInterval(() => {
     if (options.lockLost()) end('lock-lost')
   }, options.lockCheckMs ?? 5_000)
+  let looking = false
+  const workTimer = options.work
+    ? setInterval(() => {
+        if (looking || ending !== null) return
+        looking = true
+        void options
+          .work!.waiting()
+          .then((some) => (some && ending === null ? inTurn(options.work!.carryOut) : undefined))
+          .catch(() => undefined)
+          .finally(() => {
+            looking = false
+          })
+      }, options.workCheckMs ?? 500)
+    : null
   const onStop = (): void => end('stopped')
   options.stop.addEventListener('abort', onStop, { once: true })
   if (options.stop.aborted) onStop()
@@ -111,10 +145,13 @@ export async function watchFolder(options: WatchOptions): Promise<WatchEnding> {
   controller.stop()
   watcher.close()
   clearInterval(lockTimer)
+  if (workTimer) clearInterval(workTimer)
   options.stop.removeEventListener('abort', onStop)
   // A run in the middle of writing files is left to finish. Stopping it
   // halfway is safe (the next run picks up), and waiting is kinder.
   await (running as Promise<void> | null)?.catch(() => undefined)
+  // And whatever was handed over is finished, not dropped half done.
+  await turn
   return ending ?? 'stopped'
 }
 

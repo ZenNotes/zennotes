@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
+import { COMMAND_LINE_MARK } from '@zennotes/cloud-node/cloud-sync-hosts'
 import { CliError, EXIT } from './errors'
 
 /**
@@ -22,7 +23,7 @@ import { CliError, EXIT } from './errors'
  * It lives under `.zennotes`, where the engine syncs only the files it knows
  * by name, so it never leaves the machine it was written on.
  */
-export const MARK_PATH = '.zennotes/zn-cloud.json'
+export const MARK_PATH = COMMAND_LINE_MARK
 
 const ABOUT =
   'zn-cloud left this file here when it linked this folder to a ZenNotes Cloud vault. ' +

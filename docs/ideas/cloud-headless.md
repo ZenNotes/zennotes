@@ -1,13 +1,13 @@
 # A headless Cloud client
 
-Status: design, 2026-11-30, with all four steps of "Order of work" built the same day,
+Status: design, 2026-11-30, with all five steps of "Order of work" built the same day,
 short of releasing anything. Steps 1, 2 and the client's side of step 4 are on branch
-`feat/agent-skills` in this repository: the Node host in `packages/cloud-node`, the
-client in `apps/headless`. Step 3, the website's side, is on branch
-`claude/cloud-headless-sign-in-85c8bc` in the website repository. Neither branch is
-pushed or merged. The two sides were built apart from the contract below and proved
-together; see the notes under each step. Nothing is published, and the feature is off
-by default on the website. This is Phase 4 of
+`feat/agent-skills` in this repository (pull request ZenNotes/zennotes#1133): the Node
+host in `packages/cloud-node`, the client in `apps/headless`. Step 5 follows it on
+`feat/zn-cloud-followups`. Step 3, the website's side, is ZenNotes/website#151, with
+the manual page in ZenNotes/website#152. Nothing is merged. The two sides were built
+apart from the contract below and proved together; see the notes under each step.
+Nothing is published, and the feature is off by default on the website. This is Phase 4 of
 [Connectors](./connectors.md): the piece that lets an agent on a machine with no vault,
 or a server, sync a ZenNotes Cloud vault from a command line. The findings below were
 read from the code on that date (this repository at 2.95.0, and the website's `main`).
@@ -129,7 +129,10 @@ wrong command line, 3 done with files waiting for a decision, 4 not signed in, 5
 refused. An error in JSON carries a `code` that says which refusal it was.
 
 The table of commands is `apps/headless/src/commands.ts`; `--help` prints it, and the
-agent skill's command table is generated from it.
+agent skill's command table and the package's own page are generated from it.
+
+It needs Node 22 or newer. On an older one it says so in one line and exits, before
+anything else is loaded: npm only warns about a package's `engines`.
 
 Not in the first version: backups, sharing and publishing, encryption setup, and
 encrypting an existing vault. The token a headless device gets cannot do them anyway
@@ -149,9 +152,11 @@ encrypting an existing vault. The token a headless device gets cannot do them an
   else stays out. The Connectors document said "beside the vault"; the apps keep state
   out of the vault so that it never syncs, and this client does the same.
 
-As built, the state folder holds `account/` (who is signed in), `cloud-sync/` (links and
-sync state, in the desktop's layout), `locks/`, and `folders/`: one small record per
-linked folder with its path and how its last run went. The engine files a link under a
+As built, the state folder holds `account/` (who is signed in and what the device may
+do), `cloud-sync/` (links and sync state, in the desktop's layout), `locks/`,
+`requests/` (decisions handed to a running watch, see "Conflicts without a screen"),
+and `folders/`: one small record per linked folder with its path and how its last run
+went. The engine files a link under a
 hash of the path, so without that record nothing could list the linked folders.
 `ZENNOTES_CONFIG_DIR` moves the token and `ZENNOTES_CLOUD_HOME` the rest, and
 `zn-cloud status` prints both places.
@@ -281,9 +286,8 @@ A headless device should be able to do less than an app, because it may sit on a
 machine the user does not own.
 
 - **Fewer abilities.** Minted with `sync:read` and `sync:write` only: no sharing, no
-  backups. A read-only device (`sync:read` alone), for a machine that only needs to
-  read, is the natural next step and is not in this version: the sync engine has no
-  pull-only run, so the client could not use such a token honestly yet.
+  backups. Or with `sync:read` alone, for a machine that only needs to read: the
+  approval page asks "Can change notes" or "Read only".
 - **One vault, or a chosen few.** The approval page asks which vaults this device may
   sync, and the server enforces it. This is new server code: a restriction on the device,
   checked where `VaultPolicy` checks ownership and in the vault list. It is the control
@@ -293,6 +297,25 @@ machine the user does not own.
 - **Visible and removable.** The device appears under Connected apps with its platform,
   so a headless device is recognisable. Removing it there ends its access at the next
   request, which is what already happens for an app.
+
+As built, a read-only device is real on both sides. The service refuses every write
+from its token with 403 `READ_ONLY_DEVICE`. The client does not rely on being refused:
+it runs the sync engine in a pull-only mode added for this (`pullOnly` on the
+coordinator), which pulls, plans no upload at all, and reports what was added, changed,
+moved or deleted on the machine as `local_only`. Every run lists those files and says
+they stay on this machine, so nobody is left believing an edit reached their notes. A
+file changed here and in Cloud still waits for a decision, and settling it changes this
+machine only: Cloud keeps its own version.
+
+What a device may do can be changed after approval, under Connected apps: the list of
+vaults, and read only or not. The website asks for the password again first, and the
+change applies at the device's next request. The client follows without a second
+sign-in. A device recorded as read only asks before each run whether that is still so;
+one recorded as able to write that is refused as read only learns it and does the run
+again as a reader; `vaults` asks for the current list; and a sync refused with
+`VAULT_NOT_ALLOWED` refreshes the record, so that `status`, which the refusal points
+at, says what is true. A device made able to write uploads what was waiting on it at
+its next sync, deletions included, which is why every earlier run listed them.
 
 A folder filter on the client (`--only "Projects/**"`) is worth having and is not a
 security control: the server cannot enforce a path filter, so it limits what a
@@ -339,8 +362,20 @@ that is an offline copy of a self-hosted server for exactly this reason.
 - It refuses to link a folder the desktop app on the same machine has linked, by reading
   the desktop's link records, and refuses an offline-copy folder the way the desktop
   does.
-- Full protection needs the desktop to honor a shared marker too. That is a small
-  follow-up in the desktop, noted here and not part of the first version.
+- The desktop app refuses the other way round. Before it links its vault folder to a
+  Cloud vault, makes a vault for it, syncs it, or does anything else that writes into
+  the folder or sends what is in it (settling a waiting file, restoring a backup,
+  encrypting the vault), it looks in the folder for the client's mark and refuses with
+  a sentence that says to run `zn-cloud unlink` first, or to delete the mark if the
+  client is gone from the computer. The mark decides because it is in the folder: an
+  app started from the Dock does not see a variable a shell profile sets, so the two
+  programs can disagree about where the client keeps its records, and they cannot
+  disagree about a file in the folder. The client's record is read only to name the
+  vault. Where each program keeps its records, and the mark's name, are in one module,
+  `packages/cloud-node/src/cloud-sync-hosts.ts`.
+- What is still one-sided: the app leaves no mark of its own, so the client finds the
+  app's links only through the app's records, in the app's usual data folder. See open
+  decision 12.
 
 As built: the lock is a file named for the folder, and the heartbeat is a touch of that
 file, never a rewrite, so a holder that wakes up late cannot write its own name back
@@ -349,9 +384,9 @@ only at `link`, so a folder the app links later stops syncing here. Two linked f
 may not sit one inside the other, and the home folder and the top of a disk are refused
 outright, because linking uploads everything in the folder.
 
-One consequence to know: `sync --watch` holds the lock for as long as it runs, so
-`resolve`, and the two-version view of one file, are refused while it does. The plain
-list of what is waiting reads stored state and always answers. See open decision 7.
+`sync --watch` holds the lock for as long as it runs. A second `sync` on the folder is
+refused while it does. `resolve` and the two-version view of one file are not: the
+watch does them for the second command (see "Conflicts without a screen").
 
 ## A folder that vanishes
 
@@ -417,6 +452,37 @@ refuse if either side changed after the user saw it, so a decision is never appl
 a version nobody looked at. `resolve` syncs afterwards, which is what carries the
 decision to Cloud. Vault settings that differ wait in the same list and are settled
 whole, `--keep local` or `--keep cloud`.
+
+While a watch runs, it is the one process allowed in the folder, and a watch is meant
+to run for weeks, so "stop it, settle, start it again" was not good enough. A command
+that needs the folder and finds a watch holding it leaves a small request file in the
+state folder (`requests/<folder>/<id>.request.json`): show both versions of this file,
+or settle it this way. The watch looks for requests between its runs, carries one out
+exactly as the command would have alone, writes the answer beside it, and the command
+prints that answer and exits with the same code. Nothing about the decision changes:
+the same two values guard it, and the same sync follows.
+
+What makes this safe to rely on is that a command always knows who has its request.
+The watch takes a request by renaming its file, and the command takes one back by
+removing it. Both are one step on the same file, so exactly one of them wins:
+
+- A command that gives up (the watch did not take the request up in two minutes, or
+  the command was stopped) takes its request back. If that succeeds, the watch never
+  had it, and "nothing was changed" is true: `WATCH_SILENT`, or `STOPPED`.
+- If it does not succeed, the watch has the request and is carrying it out. The
+  command then waits for the answer for as long as the watch is alive, however long
+  the sync takes, and never says nothing was changed. Stopped at that point, it says
+  the watch has it (`HANDED_OVER`).
+- If the watch ends before taking the request, the command takes the folder and does
+  the work itself. If the watch dies in the middle of it, the command says that how
+  far it got is not known (`WATCH_ENDED`) and points at `conflicts`, and does not do
+  the work a second time on top of half of the first.
+
+A decision is never carried out unobserved. A request names the command that left it,
+and the watch drops one whose command has ended or that is older than a command ever
+waits. What an earlier watch took and never answered is cleared when a watch starts,
+answers nobody collected are cleared once they are old, and a file in a request's
+place that is not a request this client could have written is removed.
 
 ## Running continuously
 
@@ -518,9 +584,14 @@ Each step is useful by itself and the first two need nothing from the website.
    racing for one code; the last small changes, to the Authorize page and the code it
    issues, ran on SQLite only.
 
-   Not done there: the privacy page does not yet mention the address a sign-in
-   request came from (see open decision 10), and a device's list of vaults cannot be
-   edited after approval.
+   Added since, in the same pull request (ZenNotes/website#151): a device's list of
+   vaults and its read-only setting can be changed after approval under Connected
+   apps, behind a password confirmation; the read-only device itself (a fifth
+   migration, the choice on the approval page, 403 `READ_ONLY_DEVICE` on every write);
+   and the privacy page line about the address a sign-in request came from, which is
+   now also cleared when the request is answered. The manual page for the client
+   (`/docs/cloud-cli`) and the security page paragraph are a separate draft,
+   ZenNotes/website#152, held until the client can be installed.
 4. **Ship.** `login` by device code, the `zennotes-sync` skill, the docs and the security
    page paragraph, the npm package, and an end-to-end run in a container with no browser
    and no app.
@@ -564,32 +635,174 @@ Each step is useful by itself and the first two need nothing from the website.
    raw file error, shared error sentences ended in a button only the app has, and one
    test passed on macOS by timing alone. All three are fixed.
 
-   Left for the release itself: publishing the client (open decisions 2 and 3), how to
-   install it, written where the skill has its marker, moving the skill into the
-   bundle, the website's documentation and the security page paragraph, and a read-only
-   device, which needs a pull-only run in the sync engine first.
+   Left for the release itself at that point: publishing the client, the install
+   line in the skill, moving the skill into the bundle, the website's documentation,
+   and a read-only device. Step 5 built all of it that can be built before the
+   decision to publish.
+5. **What the first review left.** Read-only devices, settling a file while a watch
+   runs, the desktop app refusing a folder the client syncs, following a device whose
+   access is changed on the website, and the package.
+
+   Built 2026-11-30, after the first pull request was open. Each piece is described
+   where it belongs above (Access, One host per folder, Conflicts without a screen)
+   and under Publishing below. The client now has 149 tests.
+
+   Proved, with the package installed by npm from the packed file (not the
+   repository's build) against the website's branch served locally:
+
+   - **A read-only device.** Approved as "Read only" on the real approval page, its
+     token carried `sync:read` alone. Its first sync pulled the vault. A file added, one
+     changed and one deleted on it were listed by every run and not uploaded, and the
+     other machine received nothing. Asked directly with that token, the service
+     answered 403 `READ_ONLY_DEVICE` to a push, an upload and a new vault. A file changed
+     on both sides waited; `resolve --keep local` kept this machine's version here and
+     left Cloud's alone.
+   - **Access changed on the website.** Made able to write under Connected apps, the
+     device uploaded its three waiting changes at the next sync and the other machine
+     received them. Made read only again while its own record said otherwise, it was
+     refused once, learned it, and finished the run as a reader. A device approved for
+     one vault could not see, link or make another; given a second vault on the
+     website it listed, linked and pulled it with no second sign-in; with the first
+     taken away its sync was refused with exit 5 and its files were left alone.
+   - **Settling under a watch.** With `sync --watch` holding a folder, a second `sync`
+     was refused, and `conflicts`, the two-version view and `resolve --keep both` were
+     answered through the watch, which went on running. The other machine received both
+     files, the watch stopped cleanly on a signal, and no request file was left behind.
+   - **The mark.** An empty folder in the linked folder's place, another vault's folder
+     there, and the folder emptied under a running watch were each refused with
+     `FOLDER_NOT_MARKED`, the watch stopping with exit 5. Cloud held the same four files
+     after each, nothing was written into the empty folder, and linking again was not a
+     way round. `unlink`, `link`, `sync` then filled a fresh folder and deleted nothing.
+   - **The app's side of one host per folder.** The built desktop app, signed in
+     through the Authorize page, was asked to link, to make a vault for, and to sync a
+     folder the client had linked first. It refused all three with the sentence that
+     names the vault, and made no vault. After `zn-cloud unlink` it linked and synced,
+     and the client was then the one refused.
+   - **The package.** The packed file had the same SHA-256 built on macOS, in a Linux
+     container and on Windows 11. A plain `npm install -g` of that file, offline,
+     worked on all three, on Node 22 and Node 24, and the installed command ran. On
+     Node 18 and Node 20 the program printed its one line about Node 22 and exited 1.
+     The client's tests and the Cloud host package's tests passed on all three systems,
+     and were run there again on the final state of this step, after the review.
+
+   That run found three things, all fixed: refusals that told people to sign in again
+   for what Connected apps now changes; `status` still showing a vault after the sync
+   that was refused for it; and a restricted device being told that `--create` would
+   make the vault it could not see.
+
+   An independent review of this step's changes then found no difference for a host
+   that does not ask for a pull-only run (the desktop app and the phones), and eleven
+   things in the rest, all fixed with tests. The ones that mattered:
+
+   - A `resolve` handed to a watch could say "nothing was changed" after its two
+     minutes while the watch went on and made the decision. The handover is now the
+     take-or-take-back described under "Conflicts without a screen".
+   - A command stopped with Ctrl-C left its request for the watch to carry out with
+     nobody there. It now takes the request back, and the watch drops a request whose
+     command has ended.
+   - `resolve` on a device made read only since it last asked was refused each time
+     and never learned. It now learns and settles on the machine, as `sync` did.
+   - The app's refusal read the client's records where the app's own environment said
+     they were. It now goes by the mark in the folder, and covers every action of the
+     app that writes into the folder, not only linking and syncing.
+   - Two ways a read-only host could still have written to Cloud, neither reachable by
+     this client today, are closed in the engine: sending its version of a file that
+     differed at a first sync, and retiring a vault that another replaces.
+   - The check that the bundle needs nothing but Node could be passed by six ordinary
+     ways of writing an import. The build now refuses on the bundler's own list.
+
+   The fixed handover and the app's refusal were then run again against the website,
+   with the package installed from its packed file:
+
+   - A decision handed to a watch and carried to the end, eight times in a row.
+   - The asking command interrupted while the watch was busy with a large upload and
+     had not taken the request up: it said it had stopped and nothing was changed, the
+     file was still waiting, and no request was left behind.
+   - The asking command interrupted after the watch had taken the request up: it said
+     the watch had it, and the watch finished the decision.
+   - The app started without being told where the client keeps its records, as an app
+     started from the Dock is: it refused to link, to make a vault for, to sync and to
+     restore a backup into the folder, by the mark alone. With the mark deleted it
+     linked and synced, and the client, which still had its record, would not touch the
+     folder and could not link it again.
+
+   That run found one more thing, and the worst of the day. Pulling a 45 MB file from
+   the local website killed the client about half the time, with an assertion inside
+   Node's own `fetch`. PHP's built-in server ends a download by closing the connection,
+   with no length and no chunks, and the built-in `fetch` does not survive that when
+   nobody is waiting for the last piece as it arrives, which is how anything that
+   writes each piece to disk reads. It reproduces alone, in a dozen lines, on Node 22.23
+   and Node 24.22. The client now fetches a file's contents over Node's `http` and
+   `https` modules (`packages/cloud-node/src/cloud-download-fetch.ts`), which read such
+   a body correctly: ten large pulls out of ten after the change, on both Nodes, where
+   three of ten had survived before. The apps keep the built-in `fetch`; see open
+   decision 13.
+
+   Not done: nothing is published, the skill is still out of the installed bundle, and
+   the tests have not run in this repository's CI on these changes, which are not
+   pushed.
+
+## Publishing
+
+Prepared, and not done. Publishing is one command or one click once the name and the
+registry account are settled (open decisions 2 and 3).
+
+- **What is published** is four files: the bundled program, a page, the license, and a
+  `package.json` with no dependencies and no scripts, so installing it runs nothing and
+  fetches nothing else. `apps/headless/npm/` holds the page and the fields; that folder
+  is marked private and has no program in it, so it cannot be published by mistake.
+- **The build** refuses to write the file if anything but Node's own modules was left
+  outside it, going by the bundler's own list (`apps/headless/only-node-imports.ts`).
+- **`npm run pack:zn-cloud`** builds the client, reads the built file once more for
+  imports, for anything loaded at run time (`import()`, `require`) and for the version
+  it was built from, and writes `dist/zn-cloud/package/` and the packed file with its
+  SHA-256 beside it. The two text files go in with LF line endings whatever the
+  checkout holds them with.
+- **`npm run test:zn-cloud-package`** packs, installs the packed file with npm into a
+  scratch folder, offline, and runs the installed command. The workflow
+  `zn-cloud-package.yml` runs it on Linux, macOS and Windows for every pull request that
+  touches the client.
+- **The first publish** is by hand, from the maintainer's machine, because a package
+  that does not exist yet has no settings page to trust a workflow on:
+  `npm run pack:zn-cloud`, then `npm publish --access public` in `dist/zn-cloud/package`.
+- **After that**, the same workflow publishes when it is started by hand from the
+  release's tag with the version typed in. It refuses any other version and any other
+  ref. It uses npm's trusted publishing, so the repository holds no npm token; the
+  package's trusted publisher on npmjs.com has to name this repository, the workflow
+  file `zn-cloud-package.yml` and the environment `npm`, and allow `npm publish`.
+- **The version** is the workspace's, so the release's version bump covers it:
+  `apps/headless/package.json` is one of the files to align.
+- **With the first publish** go the things that must not come earlier: the install
+  line where the skill has its marker and the skill's move into the bundle
+  (`packaging/agent-skills/README.md` says how), and the website's manual page
+  (ZenNotes/website#152), whose install step is waiting for the same line.
 
 ## Open decisions
 
 1. **Encrypted vaults in the first version.** Recommended: unavailable, as above.
 2. **The name.** `zn-cloud` for the command and `zennotes-cloud` for the package are
    working names. A hyphenated `zn-cloud` on the path lets `zn cloud ...` hand over to it
-   later, the way `git` runs `git-<name>`, with one small change in ZenNotes/tui.
+   later, the way `git` runs `git-<name>`, with one small change in ZenNotes/tui. The
+   package's name is written once, in `apps/headless/npm/package.json`, and in the
+   install line of its page. Whether `zennotes-cloud` is free on npm was not checked.
 3. **Publishing to npm.** This would be the first package ZenNotes publishes there. The
-   boundary documents left the scope and its ownership unsettled.
+   boundary documents left the scope and its ownership unsettled. Everything up to the
+   act is built (see Publishing); what is left is an npm account or organization to
+   own the name, and the first publish.
 4. **The vault restriction.** Recommended in the first version. It is the largest piece
    of new server code here, and the one that most limits what a remote machine can
    reach.
 5. **Who gets it.** Every Cloud plan, with a headless device counted like any other
    device (there is no device limit today), or a plan feature.
 6. **Token lifetime and default access.** Recommended: 90 days, and read and write unless
-   the user picks read-only when approving.
-7. **Settling a file while a watch runs.** As built, `resolve` is refused while
-   `sync --watch` holds the folder: stop the watch, settle, start it again. Simple and
-   safe, and awkward for a watch that is meant to run for weeks. The alternative is for
-   the running watch to take the decision from the second command, which is a small
-   protocol between two processes and more to get wrong. Recommended: ship as built,
-   and add the handover if people run into it.
+   the user picks read-only when approving. Built that way: "Can change notes" is the
+   choice already made on the approval page, and "Read only" is the other.
+7. **Settling a file while a watch runs.** First built as a refusal: stop the watch,
+   settle, start it again. That is awkward for a watch meant to run for weeks, so the
+   handover was built after all (see "Conflicts without a screen"): the running watch
+   takes the decision from the second command. It is a small protocol between two
+   processes, which is more to get wrong than a refusal, so it is listed here to be
+   agreed. Going back to the refusal is a small change.
 8. **The mark, and the refusal without it.** Built as described under "A folder that
    vanishes". It is this document's one behavior the apps do not share, and the one
    file the client keeps inside a vault, so it is listed here to be agreed and not only
@@ -602,7 +815,31 @@ Each step is useful by itself and the first two need nothing from the website.
 10. **The privacy page.** The address a code sign-in was requested from is shown on the
     approval page. It is kept while the request is open, cleared when the request is
     approved or cancelled, and removed with the request, within a day, when nobody
-    answers. The page should say so before the flag is turned on for anyone.
+    answers. The page says so in ZenNotes/website#151, which has to be merged before the
+    flag is turned on for anyone.
+11. **A deletion made on a read-only device.** When such a device is later allowed to
+    write, its next sync uploads what was waiting on it, and a file deleted there is
+    deleted in Cloud. Every earlier run listed it, and it is what "allowed to write"
+    means, but it is the one place where a change of setting on the website moves
+    notes, so it is listed here to be agreed.
+
+12. **A mark from the app.** The client leaves a mark in a folder it links, and the app
+    refuses a folder that has one. The app leaves none, so the client knows the app's
+    folders only from the app's records in its usual data folder. That holds for the
+    released app on every system; a build pointed at another data folder is found
+    only when the client is told of the same folder. Leaving a mark from the app
+    would close it and would put one small file in the `.zennotes` folder of every
+    vault the app syncs with Cloud, which is a change to the app worth its own
+    decision.
+
+13. **How the apps fetch a file's contents.** The desktop app reads downloads with the
+    same built-in `fetch` that failed for the client (see step 5), through the same
+    code. It is exposed only to a server that ends a download by closing the
+    connection: PHP's built-in server does, which is what a website on a developer's
+    machine runs on, and a proxy can. Whether the real service ever answers that way
+    was not checked from here. Giving the app the client's transport is one line where
+    the app builds its sync service, and it is a change to how a released app
+    downloads, so it is left to be decided.
 
 ## Not part of this
 

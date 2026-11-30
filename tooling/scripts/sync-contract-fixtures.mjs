@@ -31,7 +31,8 @@ const fixtures = [
   ['task-roundtrip.json', 'server', 'vault'],
   ['task-subtasks.json', 'server', 'vault'],
   ['self-hosted-http.json', 'server', 'httpserver'],
-  ['mcp-scope.json', 'tui', 'mcp']
+  ['mcp-scope.json', 'tui', 'mcp'],
+  ['mcp-instructions.md', 'tui', 'mcp']
 ]
 const checked = []
 for (const [name, repo, consumer] of fixtures) {

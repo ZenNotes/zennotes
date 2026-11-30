@@ -138,6 +138,10 @@ It holds:
 - sign-in with PKCE and its loopback callback server
 - the sync service that ties those together
 - atomic file writes, which the rest of the desktop main process uses too
+- a download transport on Node's own `http` modules, which the command line client
+  uses in place of the built-in `fetch` (`cloud-download-fetch.ts` says why)
+- where each of the two programs keeps its links, and the mark the client leaves in a
+  folder, so each can refuse a folder the other syncs (`cloud-sync-hosts.ts`)
 
 The sync engine itself (planning, merging, conflicts, encryption) is in
 `packages/shared-domain`. The desktop app supplies what is the app's: the secret
@@ -157,20 +161,27 @@ phones. It is built and tested here and not released yet: see
 
 It holds only what a command line adds to `packages/cloud-node`:
 
-- the commands, in one table that the parser, `--help` and (later) the agent
-  skill all read (`src/commands.ts`)
+- the commands, in one table that the parser, `--help`, the agent skill and the
+  package's page all read (`src/commands.ts`)
 - where things are kept: the token in a file only its owner can read, links and
   sync state in a state folder outside any vault
 - one sync client per folder: a lock, and a refusal for a folder the desktop app
-  on the same machine syncs
+  on the same machine syncs (the app refuses the client's folders in turn, in
+  `apps/desktop/src/main/cloud-other-host.ts`)
 - a mark left in each linked folder, without which nothing in the folder is read
   or written: an empty folder left by a disk that is not mounted has none
 - sync once or `--watch`, the list of files waiting for a decision, and
-  `resolve`
+  `resolve`, which a running watch carries out for the command that asks
+- a device that may only read: it pulls, and lists what was changed on the
+  machine instead of uploading it
 - answers as text or `--json`, and exit codes a script can branch on
 
 `npm run build -w @zennotes/headless` bundles it to one file,
 `apps/headless/dist/zn-cloud.mjs`, that needs Node 22 and nothing else.
+`npm run pack:zn-cloud` turns that file into the package people install (its page
+and fields are in `apps/headless/npm`), and `npm run test:zn-cloud-package`
+installs the packed file and runs the installed command. Nothing publishes it:
+see "Publishing" in `docs/ideas/cloud-headless.md`.
 
 ## packages/shared-ui
 

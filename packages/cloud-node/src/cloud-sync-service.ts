@@ -68,6 +68,7 @@ import {
   type DesktopCloudSyncRepository
 } from './cloud-sync-filesystem'
 import { rewriteBackupArchive } from './cloud-backup-archive'
+import type { DesktopCloudDownloadOptions } from './cloud-sync-download'
 import {
   CloudE2eeKeyring,
   changeCloudEncryptionPassphrase,
@@ -138,6 +139,18 @@ export interface DesktopCloudSyncServiceDependencies {
    * engine reads or writes anything there. The apps do not need it.
    */
   repository?(root: string, vaultId: string, base: DesktopCloudSyncRepository): CloudSyncRepository
+  /**
+   * How a file's contents are fetched from the address Cloud gives for them.
+   * Left out, it is the built-in `fetch`, which is what the apps use.
+   */
+  downloads?: DesktopCloudDownloadOptions
+  /**
+   * Whether this host may only read. Asked each time the engine is built
+   * for a folder. A host that answers yes sends nothing to Cloud: a run only
+   * pulls, and a conflict is settled on the host alone. The apps never say
+   * so; a command line device signed in as read only does.
+   */
+  pullOnly?(): boolean | Promise<boolean>
   /**
    * Where this device keeps an account's unlocked encryption key. Without it
    * the service never offers end-to-end encryption and the service refuses
@@ -649,6 +662,9 @@ export class DesktopCloudSyncService {
     summary: CloudSyncRunSummary
   ): Promise<CloudVaultLink | null> {
     if (!link.replaces_vault_id || hasOpenConflicts(summary)) return null
+    // Retiring the old vault says everything in it is in the new one. A host
+    // that may only read has sent nothing, so it cannot say that.
+    if ((await this.dependencies.pullOnly?.()) === true) return null
     const { client } = await this.connection()
     try {
       await client.supersedeVault(link.replaces_vault_id, link.vault_id)
@@ -701,7 +717,8 @@ export class DesktopCloudSyncService {
         local_conflicts: result.localConflicts,
         pending_conflicts: result.pendingConflicts,
         legacy_conflict_copies: result.legacyConflictCopies,
-        refused_paths: result.refusedPaths
+        refused_paths: result.refusedPaths,
+        ...(result.localOnly ? { local_only: result.localOnly } : {})
       }
     } catch (error) {
       if (isCloudVaultSuperseded(error) && await this.retireMissingLink(localRoot, link)) {
@@ -768,11 +785,12 @@ export class DesktopCloudSyncService {
 
   /**
    * The engine for one folder. Built in one place, so every use of it agrees
-   * on where the folder's state is kept and on what stands between it and
-   * the folder.
+   * on where the folder's state is kept, on what stands between it and the
+   * folder, and on whether this host may write.
    */
   private async coordinatorFor(localRoot: string, baseUrl: string, vaultId: string, client: SyncClient) {
     const between = this.dependencies.repository
+    const pullOnly = (await this.dependencies.pullOnly?.()) === true
     return createDesktopCloudSyncCoordinator({
       root: localRoot,
       stateDirectory: path.join(
@@ -783,7 +801,9 @@ export class DesktopCloudSyncService {
       ),
       vaultId,
       remote: client,
-      ...(between ? { repository: (base: DesktopCloudSyncRepository) => between(localRoot, vaultId, base) } : {})
+      ...(between ? { repository: (base: DesktopCloudSyncRepository) => between(localRoot, vaultId, base) } : {}),
+      ...(pullOnly ? { coordinator: { pullOnly: true } } : {}),
+      ...(this.dependencies.downloads ? { downloads: this.dependencies.downloads } : {})
     })
   }
 
