@@ -1,11 +1,11 @@
 # A headless Cloud client
 
 Status: design, 2026-11-30, with all four steps of "Order of work" built the same day,
-short of releasing anything. Steps 1 and 2 are committed on branch `feat/agent-skills`:
-the Node host in `packages/cloud-node`, and the client in `apps/headless`. Step 3, the
-website's side, is built and uncommitted in the website repository (branch
-`claude/cloud-headless-sign-in-85c8bc`), and the client's side of step 4 is uncommitted
-on `feat/agent-skills`. The two were built apart from the contract below and proved
+short of releasing anything. Steps 1, 2 and the client's side of step 4 are on branch
+`feat/agent-skills` in this repository: the Node host in `packages/cloud-node`, the
+client in `apps/headless`. Step 3, the website's side, is on branch
+`claude/cloud-headless-sign-in-85c8bc` in the website repository. Neither branch is
+pushed or merged. The two sides were built apart from the contract below and proved
 together; see the notes under each step. Nothing is published, and the feature is off
 by default on the website. This is Phase 4 of
 [Connectors](./connectors.md): the piece that lets an agent on a machine with no vault,
@@ -473,7 +473,7 @@ Each step is useful by itself and the first two need nothing from the website.
    device's vaults), the two routes, the approval page, the reduced 90 day token, the
    list of routes a command line device may call, Connected apps showing such devices
    with their vaults and expiry, and the `CLOUD_HEADLESS` flag, off by default. Its
-   suite passes with 153 new tests. The check that a device may call a route runs
+   suite passes with about 180 new tests. The check that a device may call a route runs
    where every signed-in request already passes, so a route added later is refused to
    a command line device until someone lists it.
 
@@ -487,9 +487,13 @@ Each step is useful by itself and the first two need nothing from the website.
    what a command line device gets, and the code it issues can only be exchanged as
    `cli`.
 
-   Not done there: the migrations have run on SQLite only; the privacy page does not
-   yet say that the address a sign-in request came from is kept until a day after the
-   request ends; and a device's list of vaults cannot be edited after approval.
+   The migrations ran on SQLite and on PostgreSQL 17, with tests of two requests
+   racing for one code; the last small changes, to the Authorize page and the code it
+   issues, ran on SQLite only.
+
+   Not done there: the privacy page does not yet mention the address a sign-in
+   request came from (see open decision 10), and a device's list of vaults cannot be
+   edited after approval.
 4. **Ship.** `login` by device code, the `zennotes-sync` skill, the docs and the security
    page paragraph, the npm package, and an end-to-end run in a container with no browser
    and no app.
@@ -568,8 +572,9 @@ Each step is useful by itself and the first two need nothing from the website.
    write. Each can still be changed; the vault restriction is the costly one to undo.
    Decision 5 is answered for now by the flag: off for everyone until it is turned on.
 10. **The privacy page.** The address a code sign-in was requested from is shown on the
-    approval page and kept until a day after the request ends. The page should say so
-    before the flag is turned on for anyone.
+    approval page. It is kept while the request is open, cleared when the request is
+    approved or cancelled, and removed with the request, within a day, when nobody
+    answers. The page should say so before the flag is turned on for anyone.
 
 ## Not part of this
 
