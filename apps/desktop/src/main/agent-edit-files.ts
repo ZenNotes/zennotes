@@ -16,7 +16,7 @@ import {
   type AgentEditRecord
 } from '@shared/agent-edits'
 import type { AgentEditSummary } from '@shared/ipc'
-import { renameWithRetry } from './atomic-write'
+import { renameWithRetry } from '@zennotes/cloud-node/atomic-write'
 
 const INTERNAL_VAULT_DIR = '.zennotes'
 

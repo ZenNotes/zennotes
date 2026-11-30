@@ -6,7 +6,7 @@ import type {
   CloudAccountConnectResult,
   CloudAccountStatus,
 } from "@zennotes/bridge-contract/cloud-sync";
-import type { CloudAuthDeepLinkRequest } from "./deep-links";
+import type { CloudAuthDeepLinkRequest } from "./cloud-auth-request";
 import {
   CLOUD_SIGN_IN_EXPIRED_MESSAGE,
   CLOUD_SIGN_IN_REFUSED_MESSAGE,
@@ -45,6 +45,8 @@ export interface CloudAuthManagerDependencies {
   storageDirectory: string;
   appVersion: string;
   deviceName: string;
+  /** What this host tells the service it is. The desktop app, unless said. */
+  platform?: "desktop" | "cli";
   fetchImplementation?: typeof fetch;
   openExternal(url: string): Promise<unknown>;
   getSecret(baseUrl: string): Promise<string | null>;
@@ -119,6 +121,12 @@ export class CloudAuthManager {
       createCodeChallenge(codeVerifier),
     );
     authorizationUrl.searchParams.set("code_challenge_method", "S256");
+    // A host that is not the app says so before anyone approves, so the page
+    // can describe what is being approved. The app sends nothing, as before.
+    const platform = this.dependencies.platform ?? "desktop";
+    if (platform !== "desktop") {
+      authorizationUrl.searchParams.set("platform", platform);
+    }
     if (callbackUrl) {
       if (!isLoopbackCallbackUrl(callbackUrl)) {
         await this.removeFile(PENDING_AUTH_FILE);
@@ -176,7 +184,7 @@ export class CloudAuthManager {
             state: request.state,
             code_verifier: pending.code_verifier,
             device_name: this.dependencies.deviceName,
-            platform: "desktop",
+            platform: this.dependencies.platform ?? "desktop",
             app_version: this.dependencies.appVersion,
           }),
           signal: AbortSignal.timeout(30_000),
@@ -206,10 +214,35 @@ export class CloudAuthManager {
         }),
       );
     }
+    return await this.keep(pending.base_url, payload);
+  }
+
+  /**
+   * Finish a sign-in whose answer was obtained another way: a host that signs
+   * in with a code typed on another device polls for the same answer the
+   * exchange gives, and hands it here to be kept exactly as the exchange's is.
+   */
+  async adopt(
+    baseUrl: string,
+    payload: Record<string, unknown>,
+  ): Promise<CloudAccountStatus> {
+    return await this.keep(
+      normalizeCloudBaseUrl(
+        baseUrl,
+        this.dependencies.allowInsecureLocalDevelopment ?? false,
+      ),
+      payload,
+    );
+  }
+
+  private async keep(
+    baseUrl: string,
+    payload: Record<string, unknown>,
+  ): Promise<CloudAccountStatus> {
     if (!isExchangeResponse(payload)) {
       throw new Error(CLOUD_SIGN_IN_UNEXPECTED_MESSAGE);
     }
-    if (!(await this.dependencies.setSecret(pending.base_url, payload.token))) {
+    if (!(await this.dependencies.setSecret(baseUrl, payload.token))) {
       // On Linux this almost always means Chromium settled on its plaintext
       // key store because it did not recognize the desktop environment, so
       // point at the override instead of leaving a dead end.
@@ -226,7 +259,7 @@ export class CloudAuthManager {
     }
 
     const account: CloudAccount = {
-      base_url: pending.base_url,
+      base_url: baseUrl,
       user: payload.user,
       device: payload.device,
       connected_at: this.now().toISOString(),
@@ -493,7 +526,7 @@ function isExchangeResponse(
     !!device &&
     typeof device.id === "string" &&
     typeof device.name === "string" &&
-    ["desktop", "ios", "android"].includes(String(device.platform))
+    ["desktop", "ios", "android", "cli"].includes(String(device.platform))
   );
 }
 
@@ -523,6 +556,6 @@ function isCloudAccount(value: unknown): value is CloudAccount {
     !!account.device &&
     typeof account.device.id === "string" &&
     typeof account.device.name === "string" &&
-    ["desktop", "ios", "android"].includes(account.device.platform)
+    ["desktop", "ios", "android", "cli"].includes(account.device.platform)
   );
 }

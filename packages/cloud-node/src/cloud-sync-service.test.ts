@@ -206,6 +206,11 @@ async function setup(
     abortPublishUpload: vi.fn(async () => {}),
     uploadPublishAsset: vi.fn(async () => {})
   }
+  // The host writes vault settings through its own normalizer; here it only
+  // has to be handed the right ones.
+  const setVaultSettings = vi.fn<DesktopCloudSyncServiceDependencies['setVaultSettings']>(
+    async () => {}
+  )
   const service = new DesktopCloudSyncService({
     storageDirectory,
     accountStatus:
@@ -221,11 +226,12 @@ async function setup(
       })),
     getSecret: async () => 'secret-token',
     createClient: () => client,
+    setVaultSettings,
     fetchImplementation,
     withWindowSync,
     now: () => new Date('2026-08-10T12:00:00.000Z')
   })
-  return { service, client, localRoot, storageDirectory }
+  return { service, client, localRoot, storageDirectory, setVaultSettings }
 }
 
 describe('DesktopCloudSyncService', () => {
@@ -280,7 +286,7 @@ describe('DesktopCloudSyncService', () => {
   // Settings differ between devices, so sync asks instead of picking. Doing
   // nothing keeps this device's settings, which are already in use.
   it('answers the settings question either way', async () => {
-    const { service, localRoot } = await setup([])
+    const { service, localRoot, setVaultSettings } = await setup([])
     const settingsPath = path.join(localRoot, '.zennotes', 'vault.json')
     const parkedPath = path.join(localRoot, '.zennotes', 'vault.cloud-conflict.json')
     await mkdir(path.join(localRoot, '.zennotes'), { recursive: true })
@@ -301,12 +307,15 @@ describe('DesktopCloudSyncService', () => {
     await service.resolveSettingsConflict(localRoot, 'local')
     expect(await service.settingsConflict(localRoot)).toBeNull()
     expect(JSON.parse(await readFile(settingsPath, 'utf8')).favorites).toEqual(['local.md'])
+    expect(setVaultSettings).not.toHaveBeenCalled()
 
-    // Taking the cloud's writes them through the vault's own normalizer.
+    // Taking the cloud's hands them to the host, which writes them through the
+    // vault's own normalizer. The desktop app's side of that is checked in
+    // apps/desktop/src/main/cloud-settings-conflict.test.ts.
     await writeFile(parkedPath, JSON.stringify({ favorites: ['cloud.md'] }))
     await service.resolveSettingsConflict(localRoot, 'cloud')
     expect(await service.settingsConflict(localRoot)).toBeNull()
-    expect(JSON.parse(await readFile(settingsPath, 'utf8')).favorites).toEqual(['cloud.md'])
+    expect(setVaultSettings).toHaveBeenCalledExactlyOnceWith(localRoot, { favorites: ['cloud.md'] })
   })
 
   it('refuses to apply cloud settings that are not readable', async () => {
@@ -460,7 +469,20 @@ describe('DesktopCloudSyncService', () => {
       created_at: '2026-08-10T12:00:00.000Z',
       updated_at: '2026-08-10T12:00:00.000Z'
     }
-    const { service, client, localRoot } = await setup([remoteVault])
+    let signedIn = true
+    const { service, client, localRoot } = await setup([remoteVault], undefined, async () =>
+      signedIn
+        ? {
+            state: 'connected',
+            account: {
+              base_url: 'https://zennotes.org',
+              user: { name: 'Ada', email: 'ada@example.com' },
+              device: { id: 'device-1', name: 'Test Mac', platform: 'desktop' },
+              connected_at: '2026-08-10T12:00:00.000Z'
+            }
+          }
+        : { state: 'disconnected', account: null }
+    )
     await service.link(localRoot, remoteVault.id)
     await writeFile(path.join(localRoot, 'Note.md'), 'latest local edit')
     const cloudText = 'older cloud edit'
@@ -495,6 +517,14 @@ describe('DesktopCloudSyncService', () => {
       cloud: { text: cloudText }
     })
 
+    // What is waiting can be listed from stored state alone: the same list
+    // the run reported, with no request and nobody signed in.
+    const requests = client.manifest.mock.calls.length + client.changes.mock.calls.length
+    signedIn = false
+    await expect(service.pendingConflicts(localRoot)).resolves.toEqual(summary.pending_conflicts)
+    signedIn = true
+    expect(client.manifest.mock.calls.length + client.changes.mock.calls.length).toBe(requests)
+
     await service.resolveConflict(localRoot, {
       conflict_id: conflict.id,
       choice: 'cloud',
@@ -502,11 +532,18 @@ describe('DesktopCloudSyncService', () => {
       expected_cloud_revision: 3
     })
     expect(await readFile(path.join(localRoot, 'Note.md'), 'utf8')).toBe(cloudText)
+    await expect(service.pendingConflicts(localRoot)).resolves.toEqual([])
     await expect(service.sync(localRoot)).resolves.toMatchObject({
       bootstrap_conflicts: [],
       pending_conflicts: [],
       pushed: 0
     })
+  })
+
+  it('has nothing waiting for a folder that is not linked', async () => {
+    const { service, localRoot } = await setup()
+
+    await expect(service.pendingConflicts(localRoot)).resolves.toEqual([])
   })
 
   it('deletes the remote vault before removing the local device link', async () => {

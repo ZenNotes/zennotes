@@ -421,6 +421,51 @@ same button changes from `Reinstall` to `Update`.
 
 Read [Use ZenNotes with Raycast on macOS](../how-to/use-raycast.md) for setup and troubleshooting.
 
+## Connectors
+
+The desktop app's page for letting AI agents work in a vault. Open it from
+Settings, with **Open Connectors Settings** in the command palette, or with
+`:connectors`. It holds two connectors: agent skills and the MCP server.
+
+### Agent skills
+
+Agent skills teach an agent how the vault is written: its layout, ZenNotes
+Markdown, tasks, databases, workflows and the `zn` command line. `Install`
+copies them into the agent's own skills folder, which the row shows:
+
+| Agent | Skills folder |
+| --- | --- |
+| Claude Code | `~/.claude/skills`, or `skills` under `CLAUDE_CONFIG_DIR` |
+| Codex | `~/.agents/skills`, the folder several agents share |
+| Cursor | `~/.cursor/skills` |
+| Gemini CLI | `~/.gemini/skills` |
+| GitHub Copilot | `~/.copilot/skills` |
+| Hermes Agent | `~/.hermes/skills`, or `skills` under `HERMES_HOME` |
+| OpenCode | `~/.config/opencode/skills`, or under `XDG_CONFIG_HOME` |
+
+`Save a copy…` writes the same skill folders into any folder you pick, for an
+agent that is not listed. It never writes over a folder that is already there.
+
+ZenNotes records what it installed and only changes its own copy:
+
+| The row says | Meaning | Offers |
+| --- | --- | --- |
+| Not installed | None of the skills is in the folder | Install |
+| Installed | ZenNotes installed them and they are current | Uninstall |
+| Needs update | ZenNotes installed an older version | Update, Uninstall |
+| Changed | A file was edited or removed after the install | Reinstall, Uninstall |
+| Already there | Skills by these names are there and ZenNotes did not install them | Nothing: they are left alone |
+
+An app update brings an untouched copy up to date at launch. `Uninstall` removes
+the files ZenNotes wrote and keeps any you edited. The record lives in the app's
+data folder, not in `config.toml`: it describes this machine.
+
+### MCP server
+
+The rest of the page is the MCP server: the clients it is installed for, the
+server token for a vault on a self-hosted server, review of the edits an
+assistant makes, and the instructions the server sends.
+
 ## Remote/session behavior
 
 Relevant settings-like runtime behaviors:

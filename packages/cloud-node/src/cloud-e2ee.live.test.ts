@@ -69,6 +69,7 @@ async function device(label: 'A' | 'B') {
     }),
     getSecret: async () => tokens[label]!,
     createClient: (baseUrl, token, options) => createCloudSyncClient(baseUrl, token, fetch, options),
+    setVaultSettings: async () => {},
     accountKeyStore: () => keyStore
   })
   return { service, keyStore }

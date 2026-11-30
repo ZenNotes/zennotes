@@ -9,10 +9,10 @@ export interface OpenNoteDeepLinkRequest {
   path: string
 }
 
-export interface CloudAuthDeepLinkRequest {
-  code: string
-  state: string
-}
+// The shape belongs to the code that completes a sign-in, which also runs
+// outside this app; the link that carries it is parsed below.
+import type { CloudAuthDeepLinkRequest } from '@zennotes/cloud-node/cloud-auth-request'
+export type { CloudAuthDeepLinkRequest }
 
 const OPEN_NOTE_ACTION_TARGETS: Record<string, OpenNoteDeepLinkTarget> = {
   open: 'tab',

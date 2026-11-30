@@ -13,6 +13,7 @@
     "./tasks": "./src/tasks.ts",
     "./databases": "./src/databases.ts",
     "./mcp-clients": "./src/mcp-clients.ts",
+    "./agent-skills": "./src/agent-skills.ts",
     "./custom-themes": "./src/custom-themes.ts",
     "./overrides": "./src/overrides.ts",
     "./application-links": "./src/application-links.ts",

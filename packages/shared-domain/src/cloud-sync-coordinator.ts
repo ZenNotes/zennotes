@@ -2113,7 +2113,10 @@ function inlineText(content: CloudSyncContent | null | undefined): string | null
   return content?.encoding === 'utf8' && hasInlineData(content) ? content.data : null
 }
 
-function pendingConflictSummaries(state: CloudSyncState): CloudSyncPendingConflict[] {
+/** The conflicts a stored state holds, in the order every host lists them. A
+ *  host that only wants to show what is waiting reads the state and calls
+ *  this: no scan, no request. */
+export function pendingConflictSummaries(state: CloudSyncState): CloudSyncPendingConflict[] {
   return Object.values(state.pending_conflicts ?? {})
     .sort((left, right) => left.local.path?.localeCompare(right.local.path ?? '') ?? -1)
     .map(pendingConflictSummary)

@@ -1,0 +1,20 @@
+{
+  "name": "zennotes",
+  "interface": {
+    "displayName": "ZenNotes"
+  },
+  "plugins": [
+    {
+      "name": "zennotes",
+      "source": {
+        "source": "local",
+        "path": "./plugins/zennotes"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

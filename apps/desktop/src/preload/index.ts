@@ -141,6 +141,11 @@ import type {
   McpServerRuntime,
   McpServerTokenState
 } from '@shared/mcp-clients'
+import type {
+  AgentSkillsClientId,
+  AgentSkillsExportResult,
+  AgentSkillsStatus
+} from '@shared/agent-skills-clients'
 
 const DESKTOP_CAPABILITIES: ZenCapabilities = {
   supportsHarper: true,
@@ -906,6 +911,14 @@ const api: ZenBridge = {
     ipcRenderer.invoke(IPC.MCP_GET_INSTRUCTIONS),
   mcpSetInstructions: (next: string | null): Promise<McpInstructionsPayload> =>
     ipcRenderer.invoke(IPC.MCP_SET_INSTRUCTIONS, next),
+  agentSkillsGetStatuses: (): Promise<AgentSkillsStatus[]> =>
+    ipcRenderer.invoke(IPC.AGENT_SKILLS_STATUS),
+  agentSkillsInstall: (id: AgentSkillsClientId): Promise<AgentSkillsStatus> =>
+    ipcRenderer.invoke(IPC.AGENT_SKILLS_INSTALL, id),
+  agentSkillsUninstall: (id: AgentSkillsClientId): Promise<AgentSkillsStatus> =>
+    ipcRenderer.invoke(IPC.AGENT_SKILLS_UNINSTALL, id),
+  agentSkillsExport: (): Promise<AgentSkillsExportResult | null> =>
+    ipcRenderer.invoke(IPC.AGENT_SKILLS_EXPORT),
   cliGetStatus: (): Promise<CliInstallStatus> => ipcRenderer.invoke(IPC.CLI_GET_STATUS),
   cliInstall: (request?: CliInstallRequest): Promise<CliInstallStatus> =>
     ipcRenderer.invoke(IPC.CLI_INSTALL, request),

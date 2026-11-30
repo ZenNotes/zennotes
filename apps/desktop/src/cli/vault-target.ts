@@ -100,7 +100,7 @@ export function resolveAuthToken(
  * token `zn connect` saved for that URL (#830). A profile token here is only
  * ever a legacy plaintext one, because the app keeps its own copy in the OS
  * secret store, which this process cannot read; without the saved token, the
- * MCP entry Settings → MCP installs could not reach a server that needs one
+ * MCP entry Settings → Connectors installs could not reach a server that needs one
  * even after `zn connect`. The Go zn checks the same four places in the same
  * order when it follows the app. Looked up by the URL the caller already
  * picked, a saved token can only authenticate that server, never choose one.

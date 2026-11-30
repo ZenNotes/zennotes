@@ -1,5 +1,5 @@
 /**
- * Settings → MCP → Server token (#830): on request, hand the app's token for
+ * Settings → Connectors → Server token (#830): on request, hand the app's token for
  * the ZenNotes Server it is connected to over to zn and the MCP servers.
  *
  * The app keeps server tokens in the OS secret store, which an assistant's

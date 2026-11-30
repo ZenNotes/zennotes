@@ -40,6 +40,8 @@
     "test:web-artifact": "node --test tooling/scripts/pack-web-artifact.test.mjs",
     "check:contract-fixtures": "node tooling/scripts/sync-contract-fixtures.mjs",
     "sync:contract-fixtures": "node tooling/scripts/sync-contract-fixtures.mjs --write",
+    "skills:build": "node tooling/scripts/build-agent-skills.mjs",
+    "skills:eval": "node tooling/scripts/agent-skills-eval.mjs",
     "build": "turbo run build",
     "build:prod": "npm run typecheck && npm run test:run && npm run build",
     "perf:bench": "node tooling/scripts/perf-large-vault.mjs",

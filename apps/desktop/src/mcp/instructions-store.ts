@@ -2,7 +2,7 @@
  * Persistence layer for the MCP server\u2019s system instructions.
  *
  * The *default* instructions are a baked-in constant (instructions.ts).
- * Users can override them from Settings \u2192 MCP; the override is
+ * Users can override them from Settings \u2192 Connectors; the override is
  * written to <userData>/zennotes.mcp-instructions.md as plain markdown
  * so it\u2019s easy to diff, edit outside the app, or sync in a
  * dotfiles setup.

@@ -246,6 +246,7 @@ export const COMMAND_CATALOG: CommandCatalogEntry[] = [
   { id: "cli.install", title: "Install Command-Line Tool (zn)", category: "CLI", keywords: "cli zn terminal shell command line install symlink path bin" },
   { id: "cli.uninstall", title: "Uninstall Command-Line Tool (zn)", category: "CLI", keywords: "cli zn terminal shell command line uninstall remove symlink" },
   { id: "cli.openSettings", title: "Open CLI Settings", category: "CLI", keywords: "cli zn terminal settings command line preferences" },
+  { id: "connectors.openSettings", title: "Open Connectors Settings", category: "App", keywords: "connectors agent skills mcp ai assistant claude codex cursor gemini copilot hermes opencode install" },
   { id: "workflow.tutorial", title: "Start Workflows Tutorial", category: "Workflow", keywords: "workflow tutorial learn guide walkthrough practice lesson automation onboarding" },
   { id: "workflow.runPicker", title: "Run Workflow…", category: "Workflow", keywords: "workflow run list pick choose automation trigger pipeline" }
 ]

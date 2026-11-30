@@ -134,6 +134,11 @@ import type {
   McpServerRuntime,
   McpServerTokenState
 } from './mcp-clients.js'
+import type {
+  AgentSkillsClientId,
+  AgentSkillsExportResult,
+  AgentSkillsStatus
+} from './agent-skills.js'
 import type { AppConfigPortable } from './app-config.js'
 import type { ExternalUrlResult } from './application-links.js'
 import type { CustomTheme } from './custom-themes.js'
@@ -686,6 +691,17 @@ export interface ZenBridge {
   mcpRemoveServerToken?(): Promise<McpServerTokenState>
   mcpGetInstructions(): Promise<McpInstructionsPayload>
   mcpSetInstructions(next: string | null): Promise<McpInstructionsPayload>
+  /** Desktop only: where each agent keeps its skills and whether the ZenNotes
+   *  agent skills are there. Optional so the web and phone bridges need no
+   *  stub; Settings hides the section without it. */
+  agentSkillsGetStatuses?(): Promise<AgentSkillsStatus[]>
+  /** Desktop only: install, update or reinstall the skills for one agent. */
+  agentSkillsInstall?(id: AgentSkillsClientId): Promise<AgentSkillsStatus>
+  /** Desktop only: remove the copy ZenNotes installed for one agent. */
+  agentSkillsUninstall?(id: AgentSkillsClientId): Promise<AgentSkillsStatus>
+  /** Desktop only: ask for a folder and write the skills into it. Null when
+   *  the picker was cancelled. */
+  agentSkillsExport?(): Promise<AgentSkillsExportResult | null>
   cliGetStatus(): Promise<CliInstallStatus>
   cliInstall(request?: CliInstallRequest): Promise<CliInstallStatus>
   cliUninstall(): Promise<CliInstallStatus>

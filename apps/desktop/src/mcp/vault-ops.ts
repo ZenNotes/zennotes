@@ -2,7 +2,7 @@ import { readNoteCreatedAt, prepareNoteCreation, removeNoteCreation, startNoteCr
 import { noteCommentsPath, noteCommentsRoot, relocateFolderTrees, relocateNote } from '../main/note-sidecars'
 import { agentEditFolderPath, removeAgentEditRecord } from '../main/agent-edit-files'
 import { fileIdentity, isSameFile } from '../main/same-file'
-import { atomicWriteTarget, isAtomicWriteTempPath, renameWithRetry, writeFileAtomic } from '../main/atomic-write'
+import { atomicWriteTarget, isAtomicWriteTempPath, renameWithRetry, writeFileAtomic } from '@zennotes/cloud-node/atomic-write'
 import { readSavedServerToken as readZnSavedServerToken } from '../main/remote/zn-credentials'
 /**
  * Vault operations used by the MCP server. Mirrors the filesystem
@@ -397,7 +397,7 @@ export function portableConfigDir(): string {
 /**
  * The token `zn connect` saved for a server, or null (#830): zn's
  * credentials.toml beside config.toml, read under zn's rules (see
- * main/remote/zn-credentials). Settings → MCP can put the app's own token
+ * main/remote/zn-credentials). Settings → Connectors can put the app's own token
  * there too.
  */
 export async function readSavedServerToken(baseUrl: string): Promise<string | null> {

@@ -13,9 +13,11 @@ apps/
   web/       Vite/PWA shell and HTTP bridge
   server/    Go server for self-hosted deployments
   share-viewer/ Public read-only renderer packaged for Laravel
+  headless/  zn-cloud: Cloud sync from a command line, with no app (not released)
 packages/
   app-core/        Shared React application and renderer logic
   bridge-contract/ Typed runtime contract between UI and host
+  cloud-node/      Cloud sync's Node host: client, repository, sign-in, service
   shared-domain/   Portable domain functions and compatibility type exports
   shared-ui/       Reserved workspace, currently an empty export
 tooling/

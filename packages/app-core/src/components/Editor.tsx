@@ -1331,6 +1331,13 @@ function registerVimNoteCommands(): void {
   Vim.defineEx("timeline", "timeline", () => {
     window.dispatchEvent(new Event("zen:toggle-timeline"));
   });
+  // `:connectors` opens Settings on the Connectors page (agent skills, MCP).
+  Vim.defineEx("connectors", "connectors", () => {
+    requestAnimationFrame(() => {
+      requestSettingsTarget("connectors");
+      useStore.getState().setSettingsOpen(true);
+    });
+  });
   const setZenMode = (next: "toggle" | "on" | "off"): void => {
     requestAnimationFrame(() => {
       const state = useStore.getState();

@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { randomInt } from 'node:crypto'
-import { renameWithRetry } from './atomic-write'
+import { renameWithRetry } from '@zennotes/cloud-node/atomic-write'
 import { isEphemeralRoot } from './ephemeral-vaults'
 
 const metadataDirectory = '.zennotes/note-metadata'
