@@ -12,6 +12,7 @@
   "include": [
     "src/**/*",
     "vite.config.ts",
+    "only-node-imports.ts",
     "vitest.config.ts",
     "package.json"
   ]

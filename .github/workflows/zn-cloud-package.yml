@@ -1,0 +1,132 @@
+name: zn-cloud package
+
+# Builds zn-cloud as the package people install, installs that package on each
+# system and runs the installed command. Publishing is the second job, and it
+# runs only when someone starts this workflow by hand, from a release tag, and
+# types the version: see "Publishing" in docs/ideas/cloud-headless.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'To publish to npm, type the version being published (for example 2.96.0) and run this from its tag. Leave empty to only build and check.'
+        required: false
+        default: ''
+  pull_request:
+    paths:
+      - 'apps/headless/**'
+      - 'packages/cloud-node/**'
+      - 'packages/shared-domain/**'
+      - 'packages/bridge-contract/**'
+      - 'tooling/scripts/pack-zn-cloud.mjs'
+      - 'tooling/scripts/pack-zn-cloud.test.mjs'
+      - 'tooling/scripts/pack-shared-package.mjs'
+      - 'package*.json'
+      - 'LICENSE'
+      - '.github/workflows/zn-cloud-package.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zn-cloud-package-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  candidate:
+    name: Install check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - macos-latest
+          - windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Pack, install the packed file, run the installed command
+        run: npm run test:zn-cloud-package
+
+      - name: Pack the candidate
+        if: matrix.os == 'ubuntu-latest'
+        run: npm run pack:zn-cloud
+
+      - name: Keep the candidate
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/upload-artifact@v7
+        with:
+          name: zn-cloud-candidate
+          path: |
+            dist/zn-cloud/*.tgz
+            dist/zn-cloud/*.sha256
+          if-no-files-found: error
+
+  publish:
+    name: Publish to npm
+    if: github.event_name == 'workflow_dispatch' && inputs.publish != ''
+    needs: candidate
+    runs-on: ubuntu-latest
+    # Give this environment required reviewers, and name it in the package's
+    # trusted publisher on npmjs.com.
+    environment: npm
+    permissions:
+      contents: read
+      # What lets npm know this run by its repository and workflow. There is no
+      # token to keep: the registry trusts this workflow or nothing.
+      id-token: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          registry-url: https://registry.npmjs.org
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Pack
+        run: npm run pack:zn-cloud
+
+      - name: Only the version that was typed, and only from its tag
+        shell: bash
+        env:
+          TYPED: ${{ inputs.publish }}
+        run: |
+          built="$(node -p "require('./dist/zn-cloud/package/package.json').version")"
+          if [ "$TYPED" != "$built" ]; then
+            echo "::error::This would publish $built, and $TYPED was typed. Nothing was published."
+            exit 1
+          fi
+          if [ "$GITHUB_REF" != "refs/tags/v$built" ]; then
+            echo "::error::Run this from the tag v$built. It was run from $GITHUB_REF. Nothing was published."
+            exit 1
+          fi
+
+      - name: An npm that can publish without a token
+        shell: bash
+        run: |
+          node -e '
+            const [major, minor, patch] = process.argv[1].split(".").map(Number)
+            const enough = major > 11 || (major === 11 && (minor > 5 || (minor === 5 && patch >= 1)))
+            if (!enough) { console.error(`::error::npm ${process.argv[1]} is older than 11.5.1, which trusted publishing needs.`); process.exit(1) }
+          ' "$(npm --version)"
+
+      - name: Publish
+        working-directory: dist/zn-cloud/package
+        run: npm publish --access public

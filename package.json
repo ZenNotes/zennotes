@@ -61,6 +61,8 @@
     "test:app-core-package": "node tooling/scripts/test-app-core-package.mjs",
     "test:app-core-browser": "node tooling/scripts/test-app-core-browser.mjs",
     "pack:share-viewer": "node tooling/scripts/pack-share-viewer.mjs",
+    "pack:zn-cloud": "node tooling/scripts/pack-zn-cloud.mjs",
+    "test:zn-cloud-package": "node --test tooling/scripts/pack-zn-cloud.test.mjs",
     "server:binary": "node tooling/scripts/server-binary.mjs",
     "terminal:stage": "node tooling/scripts/terminal-artifact.mjs",
     "test:terminal": "node --test tooling/scripts/terminal-artifact.test.mjs tooling/scripts/terminal-launcher.test.mjs"

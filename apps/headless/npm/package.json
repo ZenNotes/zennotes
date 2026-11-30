@@ -1,0 +1,35 @@
+{
+  "name": "zennotes-cloud",
+  "private": true,
+  "version": "0.0.0",
+  "description": "zn-cloud: sync a ZenNotes Cloud vault to a folder from a command line, with no app.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "zn-cloud": "zn-cloud.mjs"
+  },
+  "files": [
+    "zn-cloud.mjs",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ZenNotes/zennotes.git",
+    "directory": "apps/headless"
+  },
+  "homepage": "https://zennotes.org/docs/cloud-cli",
+  "bugs": {
+    "url": "https://github.com/ZenNotes/zennotes/issues"
+  },
+  "keywords": [
+    "zennotes",
+    "notes",
+    "markdown",
+    "sync",
+    "cli"
+  ]
+}

@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// First on purpose: it stops an old Node before the rest is loaded.
+import './runtime'
 import { run } from './cli'
 
 // One ask stops what is running the considerate way: a watch finishes the run
