@@ -232,7 +232,12 @@ Still to do in Phase 1, all outside this repository or waiting on a decision:
 
 - Create and publish `ZenNotes/agent-skills`.
 - ZenNotes/tui: version-less release archive names, and the test that pins its MCP
-  instructions to the desktop's.
+  instructions to the desktop's. Both are written there and not yet committed, with
+  the token hint that now says Settings > Connectors. The pin goes through a contract
+  fixture, `packages/bridge-contract/fixtures/mcp-instructions.md`, which a desktop
+  test holds to `instructions.ts`; zn's text already matched it byte for byte. The
+  version-less names start with the first `zn` release cut after that change, and the
+  CLI skill can give the exact download address from then on.
 - The release runbook step and the `verify:channels` check, which need the published
   repository to compare against.
 
