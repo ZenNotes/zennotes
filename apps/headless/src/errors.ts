@@ -45,7 +45,7 @@ export class CliError extends Error {
   }
 }
 
-export const SIGN_IN_COMMAND = 'zn-cloud login --browser'
+export const SIGN_IN_COMMAND = 'zn-cloud login'
 
 export function notSignedIn(): CliError {
   return new CliError(
@@ -72,6 +72,29 @@ export function notLinked(folder: string): CliError {
 export function wordError(error: unknown): CliError {
   if (error instanceof CliError) return error
   const copy = describeCloudError(error)
+
+  // The two refusals only a command line device meets. The service's own
+  // sentence is kept as the detail; these say what to do about it from here.
+  const serviceCode = (error as { code?: unknown } | null)?.code
+  if (serviceCode === 'VAULT_NOT_ALLOWED') {
+    return new CliError(
+      'VAULT_NOT_ALLOWED',
+      'This device may not sync that vault: its sign-in was approved for chosen vaults ' +
+        'only. `zn-cloud status` says which. To choose others, run zn-cloud logout, then ' +
+        'zn-cloud login, and tick them when you approve.',
+      EXIT.refused,
+      copy.detail
+    )
+  }
+  if (serviceCode === 'NOT_ALLOWED_FOR_DEVICE') {
+    return new CliError(
+      'NOT_ALLOWED_FOR_DEVICE',
+      'ZenNotes Cloud does not let a command line device do that. It can sync notes; ' +
+        'sharing, backups, encryption and deleting a vault are for the ZenNotes app.',
+      EXIT.refused,
+      copy.detail
+    )
+  }
 
   if (copy.kind === 'signed-out') {
     return new CliError(
@@ -122,14 +145,28 @@ export function wordError(error: unknown): CliError {
       return new CliError(
         'SIGN_IN_NOT_FINISHED',
         'This sign-in did not go through, usually because it took longer than five ' +
-          `minutes or the approval page was used twice. Run: ${SIGN_IN_COMMAND}`,
+          `minutes or the approval page was used twice. Run: ${SIGN_IN_COMMAND} --browser`,
         EXIT.signedOut,
         copy.detail
       )
   }
 
   if (copy.kind === 'offline') {
-    return new CliError('OFFLINE', copy.message, EXIT.failed, copy.detail)
+    return new CliError('OFFLINE', forCommandLine(copy.message), EXIT.failed, copy.detail)
   }
-  return new CliError('FAILED', copy.message, EXIT.failed, copy.detail)
+  return new CliError('FAILED', forCommandLine(copy.message), EXIT.failed, copy.detail)
+}
+
+/**
+ * The shared sentences end in what to press in the app. The same sentence
+ * serves here once that ending names what to run instead.
+ */
+function forCommandLine(message: string): string {
+  return message
+    .replaceAll('Choose Sync now', 'Run zn-cloud sync again')
+    .replaceAll('choose Sync now', 'run zn-cloud sync again')
+    .replaceAll('Run zn-cloud sync again to try again', 'Run zn-cloud sync again')
+    .replaceAll('pdate ZenNotes,', 'pdate zn-cloud,')
+    .replaceAll('choose Report an Issue', 'report it at github.com/ZenNotes/zennotes/issues')
+    .replaceAll('Choose Report an Issue', 'Report it at github.com/ZenNotes/zennotes/issues')
 }

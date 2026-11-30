@@ -48,7 +48,7 @@ describe('signing in', () => {
 
     expect(result.code).toBe(EXIT.signedOut)
     expect(result.json.error.code).toBe('NOT_SIGNED_IN')
-    expect(result.json.error.message).toContain('zn-cloud login --browser')
+    expect(result.json.error.message).toContain('Run: zn-cloud login')
   })
 
   it('signs in through a browser on this machine and keeps the token private', async () => {
@@ -57,7 +57,7 @@ describe('signing in', () => {
     const result = await box.run(['login', '--browser', '--json'])
 
     expect(result.code).toBe(EXIT.ok)
-    expect(result.json.account).toMatchObject({
+    expect(result.last.account).toMatchObject({
       email: 'ada@example.com',
       device: 'zn-cloud on buildbox',
       service: 'https://zennotes.org'
@@ -68,6 +68,9 @@ describe('signing in', () => {
     expect(address.origin + address.pathname).toBe('https://zennotes.org/app/connect')
     expect(address.searchParams.get('callback_url')).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/auth\/callback$/)
     expect(address.searchParams.get('code_challenge_method')).toBe('S256')
+    // It says what it is before anyone approves, so the page can say what
+    // is being approved.
+    expect(address.searchParams.get('platform')).toBe('cli')
     expect(result.stderr).toContain(box.opened[0])
     // The answer never carries the token. The file does, for its owner only.
     expect(result.stdout).not.toContain(box.token!)
@@ -106,17 +109,24 @@ describe('signing in', () => {
     const again = await box.run(['login', '--browser', '--json'])
 
     expect(again.code).toBe(EXIT.ok)
-    expect(again.json.already_signed_in).toBe(true)
+    expect(again.last.already_signed_in).toBe(true)
     expect(box.opened).toHaveLength(1)
   })
 
-  it('says that signing in with a code is not here yet', async () => {
-    const box = await machine(new MemoryCloud())
+  it('names itself a command line device, in the browser sign-in too', async () => {
+    const cloud = new MemoryCloud()
+    const box = await machine(cloud)
 
-    const result = await box.run(['login', '--json'])
+    const result = await box.run(['login', '--browser', '--json'])
 
-    expect(result.code).toBe(EXIT.refused)
-    expect(result.json.error.code).toBe('LOGIN_NEEDS_BROWSER')
+    // The sign-in says two things over time, each on a line of its own.
+    const [address, answer] = result.json
+    expect(address).toMatchObject({ event: 'address', opened: true })
+    expect(answer).toMatchObject({
+      ok: true,
+      access: { abilities: ['sync:read', 'sync:write'], vaults: null }
+    })
+    expect((await box.run(['status', '--json'])).json.access).toMatchObject({ vaults: null })
   })
 
   it('stays signed out when the website refuses the sign-in', async () => {
@@ -126,7 +136,7 @@ describe('signing in', () => {
     const result = await box.run(['login', '--browser', '--json'])
 
     expect(result.code).toBe(EXIT.signedOut)
-    expect(result.json.error.code).toBe('SIGN_IN_NOT_FINISHED')
+    expect(result.last.error.code).toBe('SIGN_IN_NOT_FINISHED')
     const status = await box.run(['status', '--json'])
     expect(status.json.signed_in).toBe(false)
     expect(await box.read('config', 'cloud.json')).toBeNull()
@@ -141,7 +151,7 @@ describe('signing in', () => {
     })
 
     expect(result.code).toBe(EXIT.signedOut)
-    expect(result.json.error.code).toBe('SIGN_IN_TIMED_OUT')
+    expect(result.last.error.code).toBe('SIGN_IN_TIMED_OUT')
     // A second try starts clean.
     await box.signIn()
     expect((await box.run(['status', '--json'])).json.signed_in).toBe(true)
@@ -164,6 +174,240 @@ describe('signing in', () => {
     expect(status.code).toBe(EXIT.signedOut)
     // The link survives: signing in again picks up where it left off.
     expect(status.json.folders).toHaveLength(1)
+  })
+})
+
+describe('signing in with a code, on a machine with no browser', () => {
+  it('shows a code and an address, waits, and is signed in once it is approved elsewhere', async () => {
+    const box = await machine(new MemoryCloud(), 'buildbox')
+    box.codes.pendingPolls = 2
+
+    const result = await box.run(['login'])
+
+    expect(result.code).toBe(EXIT.ok)
+    // What the person needs is on the screen: where to go and what to type.
+    expect(result.stderr).toContain('https://zennotes.org/app/device')
+    expect(result.stderr).toContain('BCDF-GHJK')
+    expect(result.stderr).toContain('Approve only a sign-in you started yourself')
+    // It named itself, as a command line device.
+    expect(box.codes.named).toMatchObject({ device_name: 'zn-cloud on buildbox', platform: 'cli' })
+    // It asked three times, five seconds apart as it was told to.
+    expect(box.codes.polls).toBe(3)
+    expect(box.waits).toEqual([5_000, 5_000, 5_000])
+    expect(result.stdout).toContain('Signed in as ada@example.com.')
+    expect(result.stdout).toContain('This device may sync every vault on the account, until 2027-02-28.')
+    // Neither code nor token is in what it printed as its answer.
+    expect(result.stdout).not.toContain(box.token!)
+    expect(await box.read('config', 'cloud.json')).toContain(box.token!)
+    // Nothing of the finished sign-in is left lying about.
+    expect(await box.read('state', 'account/pending-code.json')).toBeNull()
+
+    const status = await box.run(['status', '--json'])
+    expect(status.code).toBe(EXIT.ok)
+    expect(status.json).toMatchObject({
+      signed_in: true,
+      account: { device: 'zn-cloud on buildbox' },
+      access: { vaults: null, expires_at: '2027-02-28T12:00:00.000Z' }
+    })
+  })
+
+  it('gives a program the code as a line of JSON, then the outcome as another', async () => {
+    const box = await machine(new MemoryCloud())
+
+    const result = await box.run(['login', '--json'])
+
+    const [code, answer] = result.json
+    expect(code).toMatchObject({
+      event: 'code',
+      user_code: 'BCDF-GHJK',
+      verification_uri: 'https://zennotes.org/app/device',
+      verification_uri_complete: 'https://zennotes.org/app/device?code=BCDF-GHJK',
+      resumed: false
+    })
+    expect(answer).toMatchObject({ ok: true, account: { email: 'ada@example.com' } })
+    expect(result.stdout.split('\n')).toHaveLength(2)
+  })
+
+  it('asks less often when the website says it is asking too often', async () => {
+    const box = await machine(new MemoryCloud())
+    box.codes.slowDownOnce = true
+    box.codes.pendingPolls = 1
+
+    const result = await box.run(['login'])
+
+    expect(result.code).toBe(EXIT.ok)
+    expect(box.waits).toEqual([5_000, 10_000, 10_000])
+  })
+
+  it('goes on waiting through an ask that got no answer', async () => {
+    const box = await machine(new MemoryCloud())
+    box.codes.failOnce = true
+    box.codes.pendingPolls = 0
+
+    const result = await box.run(['login'])
+
+    expect(result.code).toBe(EXIT.ok)
+    expect(box.codes.polls).toBe(2)
+  })
+
+  it('is not signed in when the person cancels on the website', async () => {
+    const box = await machine(new MemoryCloud())
+    box.codes.outcome = 'deny'
+
+    const result = await box.run(['login', '--json'])
+
+    expect(result.code).toBe(EXIT.signedOut)
+    expect(result.json.at(-1)).toMatchObject({ ok: false, error: { code: 'SIGN_IN_CANCELLED' } })
+    expect((await box.run(['status', '--json'])).json.signed_in).toBe(false)
+    expect(await box.read('config', 'cloud.json')).toBeNull()
+    expect(await box.read('state', 'account/pending-code.json')).toBeNull()
+  })
+
+  it('gives up when the code runs out, and the next try gets a new one', async () => {
+    const box = await machine(new MemoryCloud())
+    box.codes.outcome = 'expire'
+
+    const first = await box.run(['login', '--json'])
+    box.codes.outcome = 'approve'
+    const second = await box.run(['login', '--json'])
+
+    expect(first.code).toBe(EXIT.signedOut)
+    expect(first.json.at(-1).error.code).toBe('SIGN_IN_TIMED_OUT')
+    expect(second.code).toBe(EXIT.ok)
+    expect(box.codes.starts).toBe(2)
+  })
+
+  it('picks the same code up again after being stopped while waiting', async () => {
+    const box = await machine(new MemoryCloud())
+    box.codes.pendingPolls = 3
+    const stop = new AbortController()
+
+    // Stopped in the middle of the first wait, as an agent's time limit does.
+    const first = await box.run(['login', '--json'], {
+      stop: stop.signal,
+      timings: {
+        lock: { settleMs: 0 },
+        sleep: async () => {
+          stop.abort()
+          throw new Error('stopped')
+        }
+      }
+    })
+    const second = await box.run(['login', '--json'])
+
+    expect(first.code).toBe(EXIT.signedOut)
+    expect(first.json.at(-1).error).toMatchObject({ code: 'STOPPED' })
+    expect(first.json.at(-1).error.message).toContain('run zn-cloud login again')
+    // One code for the person to type, however many runs it took.
+    expect(box.codes.starts).toBe(1)
+    expect(second.json[0]).toMatchObject({ event: 'code', user_code: 'BCDF-GHJK', resumed: true })
+    expect(second.code).toBe(EXIT.ok)
+    expect(second.stderr).toContain('Still waiting for the code BCDF-GHJK')
+  })
+
+  it('says to use a browser when the service has no code sign-in', async () => {
+    const box = await machine(new MemoryCloud())
+    box.codes.available = false
+
+    const result = await box.run(['login', '--json'])
+
+    expect(result.code).toBe(EXIT.refused)
+    expect(result.last.error.code).toBe('CODE_SIGN_IN_UNAVAILABLE')
+    expect(result.last.error.message).toContain('zn-cloud login --browser')
+  })
+
+  it('will not send anyone to an address that is not the service', async () => {
+    const box = await machine(new MemoryCloud())
+    box.codes.page = 'https://zennotes.example.com/app/device'
+
+    const result = await box.run(['login', '--json'])
+
+    expect(result.code).toBe(EXIT.failed)
+    expect(result.stderr).not.toContain('zennotes.example.com')
+    expect(box.codes.polls).toBe(0)
+  })
+
+  it('syncs only the vaults that were ticked when it was approved', async () => {
+    const cloud = new MemoryCloud()
+    const work = cloud.addVault('Work')
+    cloud.addVault('Personal')
+    const box = await machine(cloud)
+    box.codes.vaults = [work.id]
+
+    const login = await box.run(['login'])
+    const list = await box.run(['vaults', '--json'])
+    const other = await box.run(['link', 'personal', '--vault', 'Personal', '--json'])
+    const made = await box.run(['link', 'new', '--vault', 'Brand new', '--create', '--json'])
+    const linked = await box.run(['link', 'notes', '--vault', 'Work', '--json'])
+    await box.write('notes', 'Hello.md', '# Hello\n')
+    const synced = await box.run(['sync', 'notes', '--json'])
+
+    expect(login.stdout).toContain('This device may sync the vault “Work”, until 2027-02-28.')
+    expect(list.json.vaults.map((vault: { name: string }) => vault.name)).toEqual(['Work'])
+    // A vault it was not given does not exist as far as it can see.
+    expect(other.json.error.code).toBe('NO_SUCH_VAULT')
+    // And it may not make one: that would be a vault nobody ticked.
+    expect(made.code).toBe(EXIT.refused)
+    expect(made.json.error.code).toBe('VAULT_NOT_ALLOWED')
+    expect(made.json.error.message).toContain('cannot make a new one')
+    expect(linked.code).toBe(EXIT.ok)
+    expect(synced.json).toMatchObject({ pushed: 1 })
+    expect((await box.run(['status'])).stdout).toContain('This device may sync the vault “Work”')
+  })
+
+  it('stops syncing a vault it is no longer allowed, and says how to change that', async () => {
+    const cloud = new MemoryCloud()
+    const work = cloud.addVault('Work')
+    const other = cloud.addVault('Other')
+    const box = await machine(cloud)
+    await box.run(['login'])
+    await box.run(['link', 'notes', '--vault', 'Work'])
+    await box.write('notes', 'Hello.md', '# Hello\n')
+    await box.run(['sync', 'notes'])
+    // Signed in again, this time ticking only the other vault.
+    await box.run(['logout'])
+    box.codes.vaults = [other.id]
+    box.codes.pendingPolls = 0
+    await box.run(['login'])
+
+    const result = await box.run(['sync', 'notes', '--json'])
+
+    expect(result.code).toBe(EXIT.refused)
+    expect(result.json.error.code).toBe('VAULT_NOT_ALLOWED')
+    // The link and the files stay: being allowed again is all it takes.
+    expect(await box.read('notes', 'Hello.md')).toBe('# Hello\n')
+    expect((await box.run(['status', '--json'])).json.folders).toHaveLength(1)
+    expect(cloud.files(work.id)).toEqual({ 'Hello.md': '# Hello\n' })
+  })
+
+  it('says so when none of the vaults it was given is left', async () => {
+    const cloud = new MemoryCloud()
+    const work = cloud.addVault('Work')
+    const box = await machine(cloud)
+    box.codes.vaults = [work.id]
+    await box.run(['login'])
+    // The one vault it had is deleted, or replaced by an encrypted one.
+    cloud.removeVault(work.id)
+    cloud.restrict(box.token!, [])
+
+    const list = await box.run(['vaults'])
+    const status = await box.run(['status'])
+
+    expect(list.code).toBe(EXIT.ok)
+    expect(list.stdout).toContain('None of the vaults this device was given is there to sync any more')
+    expect(list.stdout).not.toContain('--create')
+    // Asking refreshed what it knows about itself.
+    expect(status.stdout).toContain('This device may sync no vault')
+  })
+
+  it('forgets what the device was allowed when it signs out', async () => {
+    const box = await machine(new MemoryCloud())
+    await box.run(['login'])
+
+    await box.run(['logout'])
+
+    expect(await box.read('state', 'account/access.json')).toBeNull()
+    expect((await box.run(['status', '--json'])).json.access).toBeNull()
   })
 })
 
@@ -429,7 +673,7 @@ describe('syncing', () => {
 
     expect(result.code).toBe(EXIT.signedOut)
     expect(result.json.error.code).toBe('SIGNED_OUT')
-    expect(result.json.error.message).toContain('zn-cloud login --browser')
+    expect(result.json.error.message).toContain('Run: zn-cloud login')
     expect((await box.run(['status', '--json'])).json.folders[0].last_error.code).toBe('SIGNED_OUT')
   })
 
@@ -949,11 +1193,14 @@ describe('sync --watch', () => {
     const box = await linked(cloud)
     await box.write('notes', 'Hello.md', '# Hello\n')
     await box.run(['sync', 'notes'])
+    const asks = (): number => cloud.requests.filter((request) => request === 'changes').length
+    const before = asks()
     const running = box.run(['sync', 'notes', '--watch', '--json'], {
       stop: new AbortController().signal,
       timings: quick
     })
-    await until(() => cloud.requests.filter((request) => request === 'changes').length >= 2)
+    // The watch is up and has made a run of its own.
+    await until(() => asks() > before)
 
     // The disk under a running watch goes away.
     await rm(box.folder('notes'), { recursive: true })

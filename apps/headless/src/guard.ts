@@ -28,7 +28,15 @@ export async function canonicalRoot(
     }
     throw error
   }
-  if (!(await fs.stat(real)).isDirectory()) {
+  const found = await fs.stat(real).catch((error: NodeJS.ErrnoException) => {
+    // Gone between the two looks.
+    if (error.code === 'ENOENT') return null
+    throw error
+  })
+  if (found === null) {
+    throw new CliError('NO_FOLDER', `There is no folder at ${resolved}.`, EXIT.refused)
+  }
+  if (!found.isDirectory()) {
     throw new CliError('NOT_A_FOLDER', `${resolved} is a file, not a folder.`, EXIT.refused)
   }
   return real

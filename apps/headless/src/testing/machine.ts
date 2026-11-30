@@ -9,8 +9,10 @@ export interface RunResult {
   code: ExitCode
   stdout: string
   stderr: string
-  /** The answer, when the command was run with --json. */
+  /** The answer, when the command was run with --json. A list when it printed several. */
   json: any
+  /** The last thing it printed as JSON: the outcome, whatever came before it. */
+  last: any
 }
 
 /**
@@ -24,6 +26,32 @@ export class Machine {
   readonly opened: string[] = []
   /** Whether the person at the browser approves. */
   approves = true
+  /**
+   * The website's side of signing in with a code, and the person approving it
+   * on another device. A test sets what happens; the counters say what the
+   * client did.
+   */
+  readonly codes = {
+    available: true,
+    /** Asks answered "not yet" before the outcome. */
+    pendingPolls: 1,
+    outcome: 'approve' as 'approve' | 'deny' | 'expire',
+    /** Answer "slow down" to the first ask. */
+    slowDownOnce: false,
+    /** Give the first ask no answer at all, as a dropped connection does. */
+    failOnce: false,
+    /** The vaults ticked on the approval page: `null` is all of them. */
+    vaults: null as string[] | null,
+    /** Where the website says to go. A test sets another origin to see it refused. */
+    page: 'https://zennotes.org/app/device',
+    starts: 0,
+    polls: 0,
+    issued: null as string | null,
+    /** What the client was asked to name itself. */
+    named: null as { device_name: string; platform: string; app_version: string } | null
+  }
+  /** Every wait the client asked for between two asks, in milliseconds. */
+  readonly waits: number[] = []
 
   private constructor(
     readonly cloud: MemoryCloud,
@@ -77,14 +105,59 @@ export class Machine {
       // The website's two sign-in endpoints. Sync goes through `createClient`.
       fetchImplementation: (async (input: string | URL | Request, init?: RequestInit) => {
         const url = new URL(String(input))
+        const refuse = (code: string, status = 400): Response =>
+          Response.json({ error: { code, message: code } }, { status })
         if (url.pathname === '/api/v1/app/exchange' && init?.method === 'POST') {
           if (!this.approves) return Response.json({ message: 'This code has expired.' }, { status: 422 })
           this.token = this.cloud.issueToken()
-          const body = JSON.parse(String(init.body)) as { device_name: string }
+          const body = JSON.parse(String(init.body)) as { device_name: string; platform: string }
           return Response.json({
             token: this.token,
             user: { name: 'Ada', email: 'ada@example.com' },
-            device: { id: `device-${this.name}`, name: body.device_name, platform: 'desktop' }
+            device: { id: `device-${this.name}`, name: body.device_name, platform: body.platform },
+            access: this.cloud.access(this.token)
+          })
+        }
+        if (url.pathname === '/api/v1/app/device/start' && init?.method === 'POST') {
+          if (!this.codes.available) return refuse('HEADLESS_UNAVAILABLE', 404)
+          this.codes.starts += 1
+          this.codes.named = JSON.parse(String(init.body))
+          this.codes.issued = `device-code-${'x'.repeat(40)}-${this.codes.starts}`
+          return Response.json({
+            device_code: this.codes.issued,
+            user_code: 'BCDF-GHJK',
+            verification_uri: this.codes.page,
+            verification_uri_complete: `${this.codes.page}?code=BCDF-GHJK`,
+            expires_in: 600,
+            interval: 5
+          })
+        }
+        if (url.pathname === '/api/v1/app/device/token' && init?.method === 'POST') {
+          this.codes.polls += 1
+          const body = JSON.parse(String(init.body)) as { device_code: string }
+          if (body.device_code !== this.codes.issued) return refuse('EXPIRED_TOKEN')
+          if (this.codes.failOnce) {
+            this.codes.failOnce = false
+            throw new TypeError('fetch failed')
+          }
+          if (this.codes.slowDownOnce) {
+            this.codes.slowDownOnce = false
+            return refuse('SLOW_DOWN')
+          }
+          if (this.codes.pendingPolls > 0) {
+            this.codes.pendingPolls -= 1
+            return refuse('AUTHORIZATION_PENDING')
+          }
+          if (this.codes.outcome === 'deny') return refuse('ACCESS_DENIED')
+          if (this.codes.outcome === 'expire') return refuse('EXPIRED_TOKEN')
+          // Approved: the token is handed over once, and the code is spent.
+          this.codes.issued = null
+          this.token = this.cloud.issueToken({ vaults: this.codes.vaults })
+          return Response.json({
+            token: this.token,
+            user: { name: 'Ada', email: 'ada@example.com' },
+            device: { id: `device-${this.name}`, name: this.codes.named!.device_name, platform: 'cli' },
+            access: this.cloud.access(this.token)
           })
         }
         if (url.pathname === '/api/v1/devices/current' && init?.method === 'DELETE') {
@@ -109,7 +182,12 @@ export class Machine {
       timings: {
         loginGraceMs: 0,
         loginTimeoutMs: 5_000,
-        lock: { settleMs: 0 }
+        lock: { settleMs: 0 },
+        // No test waits five real seconds between two asks.
+        sleep: async (ms, signal) => {
+          this.waits.push(ms)
+          if (signal?.aborted) throw new Error('stopped')
+        }
       },
       ...overrides
     }
@@ -136,7 +214,7 @@ export class Machine {
           .map((line) => JSON.parse(line))
       }
     }
-    return { code, stdout: out, stderr: stderr.join('\n'), json }
+    return { code, stdout: out, stderr: stderr.join('\n'), json, last: Array.isArray(json) ? json.at(-1) : json }
   }
 
   async signIn(): Promise<void> {

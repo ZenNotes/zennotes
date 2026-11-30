@@ -56,6 +56,8 @@ export function createHost(options: HostOptions): HeadlessHost {
     storageDirectory: paths.accountDir,
     appVersion: options.version,
     deviceName: `zn-cloud on ${options.hostname ?? (os.hostname() || 'this machine')}`,
+    // Not an app: the service gives a command line device less than one.
+    platform: 'cli',
     fetchImplementation,
     openExternal: options.openExternal ?? (async () => undefined),
     getSecret: (url) => credentials.get(url),

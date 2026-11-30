@@ -1,10 +1,13 @@
 # A headless Cloud client
 
-Status: design, 2026-11-30, with steps 1 and 2 of "Order of work" built the same day on
-branch `feat/agent-skills`: the Node host moved into `packages/cloud-node`, and the
-client is in `apps/headless` and works against the website as it is today (see the notes
-under those steps). Nothing is released, and the website changes in step 3 are not
-started. This is Phase 4 of
+Status: design, 2026-11-30, with all four steps of "Order of work" built the same day,
+short of releasing anything. Steps 1 and 2 are committed on branch `feat/agent-skills`:
+the Node host in `packages/cloud-node`, and the client in `apps/headless`. Step 3, the
+website's side, is built and uncommitted in the website repository (branch
+`claude/cloud-headless-sign-in-85c8bc`), and the client's side of step 4 is uncommitted
+on `feat/agent-skills`. The two were built apart from the contract below and proved
+together; see the notes under each step. Nothing is published, and the feature is off
+by default on the website. This is Phase 4 of
 [Connectors](./connectors.md): the piece that lets an agent on a machine with no vault,
 or a server, sync a ZenNotes Cloud vault from a command line. The findings below were
 read from the code on that date (this repository at 2.95.0, and the website's `main`).
@@ -125,8 +128,8 @@ happened without parsing text: 0 done (for a sync, everything in step), 1 failed
 wrong command line, 3 done with files waiting for a decision, 4 not signed in, 5
 refused. An error in JSON carries a `code` that says which refusal it was.
 
-As built, `login` without `--browser` refuses and says why, until the code sign-in
-exists. The table of commands is `apps/headless/src/commands.ts`; `--help` prints it.
+The table of commands is `apps/headless/src/commands.ts`; `--help` prints it, and the
+agent skill's command table is generated from it.
 
 Not in the first version: backups, sharing and publishing, encryption setup, and
 encrypting an existing vault. The token a headless device gets cannot do them anyway
@@ -189,14 +192,97 @@ the app they are looking at:
 callback. It needs no website change, which matters for the order of the work: the whole
 client can be built and tested before the device-code flow exists.
 
+### The contract between the client and the website
+
+Written down before either side was built, so that the two can be built apart and
+still meet. Errors use the envelope the API already has,
+`{ "error": { "code": "...", "message": "..." } }`.
+
+**Start.** `POST /api/v1/app/device/start`, no sign-in, limited per address.
+
+```json
+{ "device_name": "zn-cloud on buildbox", "platform": "cli", "app_version": "2.96.0" }
+```
+
+answers 200 with
+
+```json
+{
+  "device_code": "a long secret only the client ever holds",
+  "user_code": "BCDF-GHJK",
+  "verification_uri": "https://zennotes.org/app/device",
+  "verification_uri_complete": "https://zennotes.org/app/device?code=BCDF-GHJK",
+  "expires_in": 600,
+  "interval": 5
+}
+```
+
+The user code is eight letters from `BCDFGHJKLMNPQRSTVWXZ`, shown as two groups of
+four. Typed back, case and the hyphen do not matter. With the feature off the route
+answers 404 `HEADLESS_UNAVAILABLE`.
+
+**Poll.** `POST /api/v1/app/device/token` with `{ "device_code": "..." }`, no sign-in.
+Until the user decides it answers 400 with one of four codes: `AUTHORIZATION_PENDING`
+(ask again after `interval` seconds), `SLOW_DOWN` (asked too soon: add five seconds to
+the interval), `ACCESS_DENIED` (the user cancelled, or may not use this feature), and
+`EXPIRED_TOKEN` (ten minutes passed, or the code was never issued or was already used;
+one answer for all three, so the route cannot be used to test codes). Once approved it
+answers 200, one time only:
+
+```json
+{
+  "token": "...",
+  "user": { "name": "Ada", "email": "ada@example.com" },
+  "device": { "id": "...", "name": "zn-cloud on buildbox", "platform": "cli" },
+  "access": {
+    "abilities": ["sync:read", "sync:write"],
+    "vaults": null,
+    "expires_at": "2027-02-28T12:00:00Z"
+  }
+}
+```
+
+`access.vaults` is `null` for every vault, or a list of `{ "id", "name" }` for the ones
+chosen on the approval page.
+
+**The approval page.** `/app/device`, signed in. The user types the code and is shown
+the device's name, its version, the address the request came from and when, what it
+will be able to do, and a choice of vaults: all of them, or the ones ticked. Approve or
+cancel. Wrong codes are limited per account and per address.
+
+**The browser sign-in.** `POST /api/v1/app/exchange` accepts `"platform": "cli"`, mints
+the same reduced token for every vault, and adds the same `access` object to its
+answer. `zn-cloud` always names itself `cli`, in both sign-ins. It also adds
+`platform=cli` to the `/app/connect` address it opens, so the Authorize page can say
+what a command line device gets, and a code issued from that page can be exchanged
+only as `cli`. Apps send no such parameter, and a code issued without it cannot be
+exchanged as `cli`.
+
+**What a `cli` device may call.** A short list, and everything else is refused with 403
+`NOT_ALLOWED_FOR_DEVICE`: the account, the vault list, creating a vault (only when the
+device has every vault), and for a vault it has: manifest, changes, revisions and
+their downloads, mutations and uploads. And signing itself out. Not: deleting a vault,
+replacing one with an encrypted one, the encryption keyset, shares, backups. A vault
+outside the device's list answers 403 `VAULT_NOT_ALLOWED`, and the vault list leaves it
+out. `GET /api/v1/account` carries the same `access` object, so a client can learn that
+its list changed.
+
+**The flag.** `CLOUD_HEADLESS`, with the values `CLOUD_E2EE` has: off, internal (the
+accounts in `CLOUD_HEADLESS_USERS`), beta, default.
+
+Not in this version: a read-only device. The token could be minted with `sync:read`
+alone, but the sync engine has no pull-only run, so the client could not use it
+honestly yet.
+
 ## Access
 
 A headless device should be able to do less than an app, because it may sit on a
 machine the user does not own.
 
 - **Fewer abilities.** Minted with `sync:read` and `sync:write` only: no sharing, no
-  backups. A read-only device (`sync:read`) is offered on the approval page, for a
-  machine that only needs to read; the client then runs pull-only.
+  backups. A read-only device (`sync:read` alone), for a machine that only needs to
+  read, is the natural next step and is not in this version: the sync engine has no
+  pull-only run, so the client could not use such a token honestly yet.
 - **One vault, or a chosen few.** The approval page asks which vaults this device may
   sync, and the server enforces it. This is new server code: a restriction on the device,
   checked where `VaultPolicy` checks ownership and in the vault list. It is the control
@@ -372,7 +458,8 @@ Each step is useful by itself and the first two need nothing from the website.
    in this way is recorded as platform `desktop`, and its token carries all four
    abilities, including the two a headless device should not have. Step 3 changes both.
 
-   Not proved: the desktop app as a third client in the same run; an encrypted vault
+   Not proved at that point, and proved since under step 4: the desktop app as a
+   third client in the same run; an encrypted vault
    against the real service (the refusal is covered with an in-memory Cloud, where the
    client refuses before any request); uploads over 5 MiB, which the local website does
    not accept without direct uploads turned on; and Windows, where the tests are
@@ -380,12 +467,76 @@ Each step is useful by itself and the first two need nothing from the website.
 3. **The website.** The `cli` platform, the device-code flow, reduced abilities, the
    vault restriction, Connected apps showing the platform, behind a flag in the style of
    `CLOUD_E2EE` (off, internal, beta, default).
-3. **The website.** The `cli` platform, the device-code flow, reduced abilities, the
-   vault restriction, Connected apps showing the platform, behind a flag in the style of
-   `CLOUD_E2EE` (off, internal, beta, default).
+
+   Built 2026-11-30 in the website repository, in its own session, from the contract
+   above: three migrations (sign-in requests, the vault restriction, the list of a
+   device's vaults), the two routes, the approval page, the reduced 90 day token, the
+   list of routes a command line device may call, Connected apps showing such devices
+   with their vaults and expiry, and the `CLOUD_HEADLESS` flag, off by default. Its
+   suite passes with 153 new tests. The check that a device may call a route runs
+   where every signed-in request already passes, so a route added later is refused to
+   a command line device until someone lists it.
+
+   Where it settled what the contract left open: the address shown to the user is
+   built from the host the request came in on; a `cli` sign-in refused at the exchange
+   answers 403 `HEADLESS_UNAVAILABLE`; every device's answers carry `access`, apps
+   with their four abilities and a year; a command line device cannot make an
+   encrypted vault; wrong codes are limited to five per account and ten per address
+   in ten minutes. And one addition agreed after the first run: the client adds
+   `platform=cli` to the address of the browser sign-in, the Authorize page then says
+   what a command line device gets, and the code it issues can only be exchanged as
+   `cli`.
+
+   Not done there: the migrations have run on SQLite only; the privacy page does not
+   yet say that the address a sign-in request came from is kept until a day after the
+   request ends; and a device's list of vaults cannot be edited after approval.
 4. **Ship.** `login` by device code, the `zennotes-sync` skill, the docs and the security
    page paragraph, the npm package, and an end-to-end run in a container with no browser
    and no app.
+
+   Built 2026-11-30, short of publishing. `zn-cloud login` is the code sign-in. A run
+   that is cut short leaves its pending code on disk and the next run picks the same
+   code up, because an agent's limit on one command is often shorter than a person
+   takes to approve. The client names itself `cli` in both sign-ins, keeps what the
+   service says it may sync and shows it in `status`, and words the two refusals only
+   it meets. The skill is written, with its command table and exit codes generated
+   from the client's table; it waits in `packaging/agent-skills/pending/` and is not in
+   the bundle the app installs, because a skill must not teach an agent a program the
+   user cannot get yet.
+
+   Proved, with the one bundled file and the website's branch served locally:
+
+   - **Code sign-in, three systems.** macOS, a bare Node 22 container on Linux with no
+     browser and no app, and Windows 11, each approved from a browser on another
+     machine. The website recorded each as `cli`, with the two sync abilities and an
+     expiry 90 days out.
+   - **One vault, four clients.** Notes written on each of the three reached the
+     others, and the desktop app, signed in as an app, synced the same vault both ways
+     with them. The watcher ran on real inotify and on Windows: a note saved in a
+     folder made that moment arrived in 3 seconds, a change made elsewhere in 33.
+   - **The restriction.** A machine approved for one vault saw one vault, could not
+     link the other or make a new one, and the service itself, asked directly with that
+     machine's token, answered 403 on every route tried outside its list and on every
+     route that is not sync.
+   - **The app's folder.** Pointed at the folder the desktop app was syncing, the
+     client refused, reading the app's real link record.
+   - **Encryption.** The desktop app turned the shared vault into an end-to-end
+     encrypted one. The clients then listed it as unavailable, refused to link it, and
+     on their next sync unlinked the folder and left its files alone.
+   - **A large file.** 8.5 MB went up from macOS by direct upload and came down in the
+     Linux container with the same hash.
+   - **Removal.** A device disconnected on Connected apps was refused at its next
+     request, with exit code 4.
+
+   The client's tests (105) also run on Linux and on Windows 11, where they found
+   three things macOS had hidden: a folder removed between two checks surfaced as a
+   raw file error, shared error sentences ended in a button only the app has, and one
+   test passed on macOS by timing alone. All three are fixed.
+
+   Left for the release itself: publishing the client (open decisions 2 and 3), how to
+   install it, written where the skill has its marker, moving the skill into the
+   bundle, the website's documentation and the security page paragraph, and a read-only
+   device, which needs a pull-only run in the sync engine first.
 
 ## Open decisions
 
@@ -411,6 +562,14 @@ Each step is useful by itself and the first two need nothing from the website.
 8. **The empty-folder refusal.** Built as described under "A folder that vanishes",
    with `--allow-empty` as the way past it. It is this document's one behavior the apps
    do not share, so it is listed here to be agreed and not only found in the code.
+9. **What was built on a recommendation.** Decisions 1, 4 and 6 were open when steps 3
+   and 4 were built, and they were built as recommended so the work could be judged
+   whole: encrypted vaults unavailable, the vault restriction in, 90 days, read and
+   write. Each can still be changed; the vault restriction is the costly one to undo.
+   Decision 5 is answered for now by the flag: off for everyone until it is turned on.
+10. **The privacy page.** The address a code sign-in was requested from is shown on the
+    approval page and kept until a day after the request ends. The page should say so
+    before the flag is turned on for anyone.
 
 ## Not part of this
 

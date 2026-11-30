@@ -329,6 +329,17 @@ describe('wording an error for a command line', () => {
     })
   })
 
+  it('ends a shared sentence with what to run, not what to press', () => {
+    const disk = wordError(Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }))
+    const read = wordError(Object.assign(new Error("EIO: i/o error, read '/vault/Note.md'"), { code: 'EIO' }))
+
+    for (const worded of [disk, read]) {
+      expect(worded.message).not.toContain('Sync now')
+      expect(worded.message).toContain('zn-cloud sync again')
+    }
+    expect(read.message).not.toContain('again to try again')
+  })
+
   it('tells no network from a sign-in that ended', () => {
     const offline = wordError(new TypeError('fetch failed'))
     const signedOut = wordError(

@@ -49,14 +49,33 @@ interface StoredVault {
 export class MemoryCloud {
   private readonly vaults = new Map<string, StoredVault>()
   private readonly superseded = new Set<string>()
-  private readonly tokens = new Set<string>()
+  /** Each token, with the vaults its device may sync: `null` is all of them. */
+  private readonly tokens = new Map<string, string[] | null>()
   /** Every sync request, for tests that count them. */
   readonly requests: string[] = []
 
-  issueToken(): string {
+  issueToken(options: { vaults?: string[] | null } = {}): string {
     const token = `token-${randomUUID()}`
-    this.tokens.add(token)
+    this.tokens.set(token, options.vaults ?? null)
     return token
+  }
+
+  /** The `access` object the service reports for a token's device. */
+  access(token: string): { abilities: string[]; vaults: Array<{ id: string; name: string }> | null; expires_at: string } {
+    const allowed = this.tokens.get(token) ?? null
+    return {
+      abilities: ['sync:read', 'sync:write'],
+      vaults:
+        allowed === null
+          ? null
+          : allowed.map((id) => ({ id, name: this.vaults.get(id)?.vault.name ?? id })),
+      expires_at: '2027-02-28T12:00:00.000Z'
+    }
+  }
+
+  /** What a device's list becomes when its vaults are taken away on the service. */
+  restrict(token: string, vaults: string[] | null): void {
+    if (this.tokens.has(token)) this.tokens.set(token, vaults)
   }
 
   /** What removing a device on the website does. */
@@ -127,10 +146,15 @@ export class MemoryCloud {
 
   /** The client the sync service asks for, bound to one device's token. */
   client(token: string): unknown {
-    const guard = (request: string): void => {
+    const guard = (request: string, vaultId?: string): void => {
       this.requests.push(request)
       if (!this.tokens.has(token)) {
         throw new CloudServiceRequestError('Unauthenticated.', 401, null)
+      }
+      // A device approved for chosen vaults is refused everywhere else.
+      const allowed = this.tokens.get(token) ?? null
+      if (vaultId !== undefined && allowed !== null && !allowed.includes(vaultId)) {
+        throw new CloudServiceRequestError('This device may not sync that vault.', 403, 'VAULT_NOT_ALLOWED')
       }
     }
     return {
@@ -138,8 +162,9 @@ export class MemoryCloud {
         guard('account')
         return {
           data: {
+            access: this.access(token),
             user: { name: 'Ada', email: 'ada@example.com' },
-            device: { id: 'device-1', name: 'zn-cloud on test', platform: 'desktop', app_version: '0.0.0' },
+            device: { id: 'device-1', name: 'zn-cloud on test', platform: 'cli', app_version: '0.0.0' },
             features: {
               sync: { active: true, limits: null },
               backup: { active: false, limits: null },
@@ -150,21 +175,29 @@ export class MemoryCloud {
       },
       listVaults: async () => {
         guard('vaults')
-        return { data: [...this.vaults.values()].map((stored) => ({ ...stored.vault, cursor: stored.sequence })) }
+        const allowed = this.tokens.get(token) ?? null
+        return {
+          data: [...this.vaults.values()]
+            .filter((stored) => allowed === null || allowed.includes(stored.vault.id))
+            .map((stored) => ({ ...stored.vault, cursor: stored.sequence }))
+        }
       },
       createVault: async (name: string) => {
         guard('create-vault')
+        if ((this.tokens.get(token) ?? null) !== null) {
+          throw new CloudServiceRequestError('This device may not make vaults.', 403, 'VAULT_NOT_ALLOWED')
+        }
         return { data: this.addVault(name) }
       },
-      deleteVault: async (vaultId: string) => {
+      deleteVault: async () => {
         guard('delete-vault')
-        this.removeVault(vaultId)
+        throw new CloudServiceRequestError('Not for a command line device.', 403, 'NOT_ALLOWED_FOR_DEVICE')
       },
       manifest: async (
         vaultId: string,
         options: { includeContent?: boolean } = {}
       ): Promise<CloudSyncManifestResponse> => {
-        guard('manifest')
+        guard('manifest', vaultId)
         const stored = this.vault(vaultId)
         return {
           data: [...stored.items.values()]
@@ -184,7 +217,7 @@ export class MemoryCloud {
         }
       },
       changes: async (vaultId: string, after: number) => {
-        guard('changes')
+        guard('changes', vaultId)
         const stored = this.vault(vaultId)
         return {
           data: stored.changes.filter((change) => change.sequence > after),
@@ -193,7 +226,7 @@ export class MemoryCloud {
         }
       },
       revision: async (vaultId: string, itemId: string, revision: number): Promise<CloudSyncRevisionResponse> => {
-        guard('revision')
+        guard('revision', vaultId)
         const history = this.vault(vaultId).revisions.get(itemId) ?? []
         const state = history.find((entry) => entry.revision === revision)
         if (!state) throw new CloudServiceRequestError('Revision not found.', 404, null)
@@ -212,7 +245,7 @@ export class MemoryCloud {
         }
       },
       mutate: async (vaultId: string, body: CloudSyncMutationRequest): Promise<CloudSyncMutationResponse> => {
-        guard('mutate')
+        guard('mutate', vaultId)
         const stored = this.vault(vaultId)
         const response: CloudSyncMutationResponse = { acknowledged: [], conflicts: [], cursor: 0 }
         for (const mutation of body.mutations) {

@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import type { CloudAccount } from '@zennotes/bridge-contract/cloud-sync'
 import { CloudAuthLoopbackServer } from '@zennotes/cloud-node/cloud-auth-loopback'
 import { CLOUD_SIGN_IN_UNEXPECTED_MESSAGE } from '@zennotes/shared-domain/cloud-error-copy'
-import { CliError, EXIT, SIGN_IN_COMMAND } from './errors'
+import { CliError, EXIT } from './errors'
 import type { HeadlessHost } from './host'
 
 export interface BrowserLoginOptions {
@@ -64,7 +64,7 @@ export async function loginWithBrowser(options: BrowserLoginOptions): Promise<Cl
           reject(
             new CliError(
               'SIGN_IN_TIMED_OUT',
-              `Nobody approved the sign-in in time. Run: ${SIGN_IN_COMMAND}`,
+              'Nobody approved the sign-in in time. Run: zn-cloud login --browser',
               EXIT.signedOut
             )
           ),

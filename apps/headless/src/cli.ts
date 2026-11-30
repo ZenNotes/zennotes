@@ -14,7 +14,9 @@ import {
   CLOUD_SYNC_VAULT_SETTINGS_PATH
 } from '@zennotes/shared-domain/cloud-sync'
 import packageJson from '../package.json'
+import { AccessRecord, describeAccess, parseAccess, type DeviceAccess } from './access'
 import { parseArgs, wantsJson, type ParsedArgs } from './args'
+import { forgetPendingCode, loginWithCode } from './code-login'
 import { commandHelp, mainHelp } from './commands'
 import { CliError, EXIT, SIGN_IN_COMMAND, notLinked, notSignedIn, wordError, type ExitCode } from './errors'
 import { canonicalRoot, refuseDesktopFolder, refuseOverlap, refuseSweepingRoot } from './guard'
@@ -54,6 +56,8 @@ export interface CliDeps {
   timings?: {
     loginTimeoutMs?: number
     loginGraceMs?: number
+    /** The wait between two asks of the code sign-in. */
+    sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
     lock?: Pick<LockOptions, 'heartbeatMs' | 'staleMs' | 'settleMs' | 'isAlive' | 'pid'>
     watch?: Pick<
       WatchOptions,
@@ -76,6 +80,13 @@ interface Context {
 }
 
 class Output {
+  /**
+   * Set by a command that says more than one thing over time (a sign-in shows
+   * a code, then its outcome). In JSON mode every object, the last one
+   * included, is then on a line of its own, so a program can read as it goes.
+   */
+  stream = false
+
   constructor(
     readonly json: boolean,
     private readonly out: (line: string) => void,
@@ -84,7 +95,7 @@ class Output {
 
   /** The answer: the data in JSON mode, the lines otherwise. */
   answer(data: Record<string, unknown>, lines: readonly string[]): void {
-    if (this.json) this.out(JSON.stringify({ ok: true, ...data }, null, 2))
+    if (this.json) this.out(JSON.stringify({ ok: true, ...data }, null, this.stream ? undefined : 2))
     else if (lines.length > 0) this.out(lines.join('\n'))
   }
 
@@ -105,7 +116,7 @@ class Output {
         JSON.stringify(
           { ok: false, error: { code: error.code, message: error.message, detail: error.detail } },
           null,
-          2
+          this.stream ? undefined : 2
         )
       )
       return
@@ -182,13 +193,10 @@ const HANDLERS: Record<string, (context: Context) => Promise<ExitCode>> = {
 
 async function login(context: Context): Promise<ExitCode> {
   const { host, out, parsed } = context
-  if (!parsed.options.has('browser')) {
-    throw new CliError(
-      'LOGIN_NEEDS_BROWSER',
-      'Signing in with a code, for a machine with no browser, is not available yet. ' +
-        `On a machine that has a browser, run: ${SIGN_IN_COMMAND}`,
-      EXIT.refused
-    )
+  // A sign-in says two things, minutes apart: where to go, then how it went.
+  out.stream = true
+  if (parsed.options.has('no-open') && !parsed.options.has('browser')) {
+    throw new CliError('USAGE', '--no-open goes with --browser.', EXIT.usage)
   }
 
   const current = await host.auth.status()
@@ -199,32 +207,104 @@ async function login(context: Context): Promise<ExitCode> {
     return EXIT.ok
   }
 
-  const open = context.deps.openBrowser ?? openInBrowser
-  context.showSignInAddress = async (url) => {
-    const opened = parsed.options.has('no-open') ? false : await open(url)
-    out.progress(
-      opened
-        ? 'Your browser is opening zennotes.org to sign in. If it does not, go to:'
-        : 'To sign in, open this address in a browser on this machine:'
-    )
-    out.progress('')
-    out.progress(`  ${url}`)
-    out.progress('')
-    out.progress('Waiting for you to approve the sign-in there (up to five minutes).')
+  let account: CloudAccount
+  if (parsed.options.has('browser')) {
+    const open = context.deps.openBrowser ?? openInBrowser
+    context.showSignInAddress = async (url) => {
+      const opened = parsed.options.has('no-open') ? false : await open(url)
+      out.event({ event: 'address', url, opened }, [])
+      out.progress(
+        opened
+          ? 'Your browser is opening zennotes.org to sign in. If it does not, go to:'
+          : 'To sign in, open this address in a browser on this machine:'
+      )
+      out.progress('')
+      out.progress(`  ${url}`)
+      out.progress('')
+      out.progress('Waiting for you to approve the sign-in there (up to five minutes).')
+    }
+    account = await loginWithBrowser({
+      host,
+      stop: context.stop,
+      timeoutMs: context.deps.timings?.loginTimeoutMs,
+      graceMs: context.deps.timings?.loginGraceMs
+    })
+  } else {
+    account = await loginWithCode({
+      host,
+      fetchImplementation: context.deps.fetchImplementation ?? fetch,
+      deviceName: `zn-cloud on ${context.deps.hostname ?? (os.hostname() || 'this machine')}`,
+      version: VERSION,
+      stop: context.stop,
+      now: context.now,
+      sleep: context.deps.timings?.sleep,
+      onCode: (prompt) => {
+        out.event(
+          {
+            event: 'code',
+            user_code: prompt.user_code,
+            verification_uri: prompt.verification_uri,
+            verification_uri_complete: prompt.verification_uri_complete,
+            expires_at: prompt.expires_at,
+            resumed: prompt.resumed
+          },
+          []
+        )
+        const until = new Date(prompt.expires_at).toTimeString().slice(0, 5)
+        if (prompt.resumed) {
+          out.progress(
+            `Still waiting for the code ${prompt.user_code} to be approved at ${prompt.verification_uri} (good until ${until}).`
+          )
+          return
+        }
+        out.progress('To sign in, open this page in a browser, on any device:')
+        out.progress('')
+        out.progress(`  ${prompt.verification_uri}`)
+        out.progress('')
+        out.progress('and enter this code:')
+        out.progress('')
+        out.progress(`  ${prompt.user_code}`)
+        out.progress('')
+        out.progress(`Approve only a sign-in you started yourself. The code is good until ${until}.`)
+        out.progress('Waiting for you to approve it.')
+      }
+    })
   }
 
-  const account = await loginWithBrowser({
-    host,
-    stop: context.stop,
-    timeoutMs: context.deps.timings?.loginTimeoutMs,
-    graceMs: context.deps.timings?.loginGraceMs
-  })
-  out.answer({ already_signed_in: false, account: publicAccount(account), token_file: host.paths.tokenFile }, [
-    `Signed in as ${account.user.email}.`,
-    `The sign-in is kept in ${host.paths.tokenFile}, readable only by you.`,
-    'Next: zn-cloud vaults'
-  ])
+  const access = await rememberAccess(host)
+  out.answer(
+    {
+      already_signed_in: false,
+      account: publicAccount(account),
+      access,
+      token_file: host.paths.tokenFile
+    },
+    [
+      `Signed in as ${account.user.email}.`,
+      ...(access ? [describeAccess(access)] : []),
+      `The sign-in is kept in ${host.paths.tokenFile}, readable only by you.`,
+      'Next: zn-cloud vaults'
+    ]
+  )
   return EXIT.ok
+}
+
+/**
+ * Ask the service what this device may do and keep the answer for `status`.
+ * Both sign-ins end here, so there is one place that learns it. A service
+ * that does not say (an older one), or does not answer, leaves nothing kept.
+ */
+async function rememberAccess(host: HeadlessHost): Promise<DeviceAccess | null> {
+  const record = new AccessRecord(host.paths.accountDir)
+  try {
+    const account = (await host.sync.serviceAccount()) as unknown as { access?: unknown }
+    const access = parseAccess(account.access)
+    if (access) await record.write(access)
+    else await record.clear()
+    return access
+  } catch {
+    return null
+  }
 }
 
 async function logout(context: Context): Promise<ExitCode> {
@@ -233,6 +313,8 @@ async function logout(context: Context): Promise<ExitCode> {
   // Requests in flight end before the token they carry disappears.
   host.sync.stop()
   await host.auth.logout()
+  await new AccessRecord(host.paths.accountDir).clear()
+  await forgetPendingCode(host)
   const wasSignedIn = current.state === 'connected'
   out.answer({ signed_out: wasSignedIn }, [
     wasSignedIn
@@ -270,10 +352,12 @@ async function status(context: Context): Promise<ExitCode> {
     })
   }
 
+  const access = account ? await new AccessRecord(host.paths.accountDir).read() : null
   const lines: string[] = []
   if (account) {
     lines.push(
       `Signed in as ${account.user.email} at ${account.base_url}, as “${account.device.name}”.`,
+      ...(access ? [describeAccess(access)] : []),
       `Token: ${host.paths.tokenFile}`
     )
   } else {
@@ -304,6 +388,7 @@ async function status(context: Context): Promise<ExitCode> {
     {
       signed_in: account !== null,
       account: account ? publicAccount(account) : null,
+      access,
       token_file: host.paths.tokenFile,
       state_dir: host.paths.stateDir,
       folders
@@ -317,6 +402,9 @@ async function status(context: Context): Promise<ExitCode> {
 async function vaults(context: Context): Promise<ExitCode> {
   const { host, out } = context
   await requireAccount(context)
+  // The one command about what this device may sync also asks what that is
+  // now: the list of vaults it was given can shrink after it signed in.
+  const access = await rememberAccess(host)
   const list = (await host.sync.listVaults()).map((vault) => ({
     id: vault.id,
     name: vault.name,
@@ -327,9 +415,14 @@ async function vaults(context: Context): Promise<ExitCode> {
   }))
   const width = Math.max(0, ...list.map((vault) => vault.name.length))
   out.answer(
-    { vaults: list },
+    { vaults: list, access },
     list.length === 0
-      ? ['This account has no Cloud vault yet. Make one with: zn-cloud link <folder> --vault <name> --create']
+      ? [
+          access && access.vaults !== null
+            ? 'None of the vaults this device was given is there to sync any more. To choose ' +
+              'vaults again, run zn-cloud logout, then zn-cloud login.'
+            : 'This account has no Cloud vault yet. Make one with: zn-cloud link <folder> --vault <name> --create'
+        ]
       : list.map(
           (vault) =>
             `${vault.name.padEnd(width)}  ${
@@ -408,7 +501,18 @@ async function link(context: Context): Promise<ExitCode> {
       return EXIT.ok
     }
 
-    const linked = vault ? await host.sync.link(root, vault.id) : await host.sync.createAndLink(root, wanted)
+    const linked = vault
+      ? await host.sync.link(root, vault.id)
+      : await host.sync.createAndLink(root, wanted).catch((error: unknown) => {
+          if ((error as { code?: unknown } | null)?.code !== 'VAULT_NOT_ALLOWED') throw error
+          throw new CliError(
+            'VAULT_NOT_ALLOWED',
+            'This device may only sync the vaults chosen when it signed in, so it cannot ' +
+              'make a new one. To change that, run zn-cloud logout, then zn-cloud login, and ' +
+              'choose all vaults when you approve.',
+            EXIT.refused
+          )
+        })
     await host.folders.save(await host.folders.get(root))
     out.answer(linkAnswer(root, linked, !vault, false), [
       vault

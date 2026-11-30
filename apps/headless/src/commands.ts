@@ -39,12 +39,14 @@ export const COMMANDS: readonly CommandSpec[] = [
     name: 'login',
     arguments: [],
     options: [
-      { name: 'browser', summary: 'Sign in through a browser on this machine' },
-      { name: 'no-open', summary: 'Print the sign-in address and do not open a browser' }
+      { name: 'browser', summary: 'Sign in through a browser on this machine, with no code to type' },
+      { name: 'no-open', summary: 'With --browser: print the address and do not open the browser' }
     ],
     summary: 'Sign this machine in to ZenNotes Cloud',
     notes: [
-      'You approve the sign-in on zennotes.org, in a browser on this machine. The client never asks for a password.',
+      'It shows a short code and an address. You open the address in any browser, on any device, type the code and approve. Nothing is typed here: the client never asks for a password.',
+      'When you approve, you choose which vaults this device may sync. It can sync notes and nothing else: no sharing, no backups.',
+      'If it is stopped while waiting, run it again. The same code keeps working until it runs out, ten minutes after it was shown.',
       'The token is kept in a file only you can read. `zn-cloud status` says where.'
     ]
   },

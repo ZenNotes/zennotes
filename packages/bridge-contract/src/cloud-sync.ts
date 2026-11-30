@@ -436,7 +436,8 @@ export interface CloudAccountUser {
 export interface CloudAccountDevice {
   id: string;
   name: string;
-  platform: "desktop" | "ios" | "android";
+  /** `cli` is a command line device: it syncs and does nothing else. */
+  platform: "desktop" | "ios" | "android" | "cli";
   app_version?: string | null;
 }
 
