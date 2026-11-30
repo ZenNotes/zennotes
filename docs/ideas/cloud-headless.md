@@ -314,8 +314,9 @@ sign-in. A device recorded as read only asks before each run whether that is sti
 one recorded as able to write that is refused as read only learns it and does the run
 again as a reader; `vaults` asks for the current list; and a sync refused with
 `VAULT_NOT_ALLOWED` refreshes the record, so that `status`, which the refusal points
-at, says what is true. A device made able to write uploads what was waiting on it at
-its next sync, deletions included, which is why every earlier run listed them.
+at, says what is true. A device made able to write uploads the files that were added
+or changed on it at its next sync. Files that were deleted on it are held back until
+`sync --send-deletions` (open decision 11 says why).
 
 A folder filter on the client (`--only "Projects/**"`) is worth having and is not a
 security control: the server cannot enforce a path filter, so it limits what a
@@ -764,7 +765,8 @@ registry account are settled (open decisions 2 and 3).
   touches the client.
 - **The first publish** is by hand, from the maintainer's machine, because a package
   that does not exist yet has no settings page to trust a workflow on:
-  `npm run pack:zn-cloud`, then `npm publish --access public` in `dist/zn-cloud/package`.
+  `npm run pack:zn-cloud`, then `npm publish --access public` in `dist/zn-cloud/package`,
+  signed in to npm as the account that will own `zn-cloud`.
 - **After that**, the same workflow publishes when it is started by hand from the
   release's tag with the version typed in. It refuses any other version and any other
   ref. It uses npm's trusted publishing, so the repository holds no npm token; the
@@ -780,15 +782,14 @@ registry account are settled (open decisions 2 and 3).
 ## Open decisions
 
 1. **Encrypted vaults in the first version.** Recommended: unavailable, as above.
-2. **The name.** `zn-cloud` for the command and `zennotes-cloud` for the package are
-   working names. A hyphenated `zn-cloud` on the path lets `zn cloud ...` hand over to it
-   later, the way `git` runs `git-<name>`, with one small change in ZenNotes/tui. The
-   package's name is written once, in `apps/headless/npm/package.json`, and in the
-   install line of its page. Whether `zennotes-cloud` is free on npm was not checked.
-3. **Publishing to npm.** This would be the first package ZenNotes publishes there. The
-   boundary documents left the scope and its ownership unsettled. Everything up to the
-   act is built (see Publishing); what is left is an npm account or organization to
-   own the name, and the first publish.
+2. **The name.** Decided 2026-11-30: `zn-cloud` for the command and for the package,
+   with no scope, so the install line is `npm install -g zn-cloud`. The name was free
+   on npm that day. A hyphenated `zn-cloud` on the path lets `zn cloud ...` hand over
+   to it later, the way `git` runs `git-<name>`, with one small change in ZenNotes/tui.
+3. **Publishing to npm.** This will be the first package ZenNotes publishes there. An
+   unscoped name is published from a user's account; the organization `lumarylabs`
+   exists as well. Everything up to the act is built (see Publishing); what is left
+   is the first publish, at the 2.96.0 release, and the trusted publisher after it.
 4. **The vault restriction.** Recommended in the first version. It is the largest piece
    of new server code here, and the one that most limits what a remote machine can
    reach.
@@ -797,12 +798,10 @@ registry account are settled (open decisions 2 and 3).
 6. **Token lifetime and default access.** Recommended: 90 days, and read and write unless
    the user picks read-only when approving. Built that way: "Can change notes" is the
    choice already made on the approval page, and "Read only" is the other.
-7. **Settling a file while a watch runs.** First built as a refusal: stop the watch,
-   settle, start it again. That is awkward for a watch meant to run for weeks, so the
-   handover was built after all (see "Conflicts without a screen"): the running watch
-   takes the decision from the second command. It is a small protocol between two
-   processes, which is more to get wrong than a refusal, so it is listed here to be
-   agreed. Going back to the refusal is a small change.
+7. **Settling a file while a watch runs.** Decided 2026-11-30: kept as built. The
+   running watch takes the decision from the second command (see "Conflicts without a
+   screen"). The first form of this was a refusal: stop the watch, settle, start it
+   again.
 8. **The mark, and the refusal without it.** Built as described under "A folder that
    vanishes". It is this document's one behavior the apps do not share, and the one
    file the client keeps inside a vault, so it is listed here to be agreed and not only
@@ -817,29 +816,27 @@ registry account are settled (open decisions 2 and 3).
     approved or cancelled, and removed with the request, within a day, when nobody
     answers. The page says so in ZenNotes/website#151, which has to be merged before the
     flag is turned on for anyone.
-11. **A deletion made on a read-only device.** When such a device is later allowed to
-    write, its next sync uploads what was waiting on it, and a file deleted there is
-    deleted in Cloud. Every earlier run listed it, and it is what "allowed to write"
-    means, but it is the one place where a change of setting on the website moves
-    notes, so it is listed here to be agreed.
-
-12. **A mark from the app.** The client leaves a mark in a folder it links, and the app
-    refuses a folder that has one. The app leaves none, so the client knows the app's
-    folders only from the app's records in its usual data folder. That holds for the
-    released app on every system; a build pointed at another data folder is found
-    only when the client is told of the same folder. Leaving a mark from the app
-    would close it and would put one small file in the `.zennotes` folder of every
-    vault the app syncs with Cloud, which is a change to the app worth its own
-    decision.
-
-13. **How the apps fetch a file's contents.** The desktop app reads downloads with the
-    same built-in `fetch` that failed for the client (see step 5), through the same
-    code. It is exposed only to a server that ends a download by closing the
-    connection: PHP's built-in server does, which is what a website on a developer's
-    machine runs on, and a proxy can. Whether the real service ever answers that way
-    was not checked from here. Giving the app the client's transport is one line where
-    the app builds its sync service, and it is a change to how a released app
-    downloads, so it is left to be decided.
+11. **A deletion made on a read-only device.** Decided 2026-11-30: held back. When such
+    a device is later allowed to write, its next sync stops before sending anything
+    if files were deleted on it meanwhile, lists them (`DELETIONS_HELD`), and waits:
+    `sync --send-deletions` sends them, and `unlink` then `link` brings the files back.
+    A file that was put back is no longer held. Files added or changed there go up
+    with the same run once the deletions are decided. A deletion spreads to every
+    device, and whoever made it on a read-only machine, often an agent tidying a
+    folder, was not deleting anyone's note.
+12. **A mark from the app.** Decided 2026-11-30: no. The client leaves a mark in a
+    folder it links, and the app refuses a folder that has one. The app leaves none,
+    so the client knows the app's folders from the app's records in its usual data
+    folder, which is fixed for the released app on every system. Only a build pointed
+    at another data folder is missed, and that is not worth a new file in the
+    `.zennotes` folder of every vault the app syncs with Cloud.
+13. **How the apps fetch a file's contents.** Decided 2026-11-30: left as it is. The
+    desktop app reads downloads with the built-in `fetch` that failed for the client
+    (see step 5). The website's code shows why that is not a problem in production:
+    a file's contents are served by object storage through a signed address, which
+    sends a length, so the real service does not answer in the way that fails. Only a
+    website on a developer's machine does. Giving the app the client's transport is
+    one line where the app builds its sync service, should that ever change.
 
 ## Not part of this
 
