@@ -92,6 +92,23 @@ untouched fixture, which a test enforces.
   `ZENNOTES_CONFIG_DIR` pointed at a scratch folder so your own configuration is
   untouched.
 
+## A skill that is waiting for its program
+
+`pending/zennotes-sync` is the skill for `zn-cloud`, the command line that syncs a Cloud
+vault where there is no app (`apps/headless`). It is not in `repo/`, so nothing installs
+it: the client is not released, and a skill must not teach an agent to run a program
+the user cannot get.
+
+It is kept current anyway. Its command table and exit codes are generated from the
+client's own table (`apps/headless/src/commands.ts`), and the client's tests fail when
+the page falls behind (`apps/headless/src/skill.test.ts`; write it with
+`UPDATE_AGENT_SKILLS=1 npx vitest run src/skill.test.ts` in `apps/headless`).
+
+When the client ships: write how to install it where the `<!-- todo:install -->` marker
+is, move the folder to `repo/plugins/zennotes/skills/`, add it to the skill lists in
+this bundle's README files and manifests, add an eval case, and raise the version. The
+same test then checks it where it lands, and refuses a copy left behind in `pending/`.
+
 ## Versions
 
 The plugin has its own version, apart from the app's. It changes when the published
