@@ -2,3 +2,8 @@
 # TUI consumers, so they must check out with LF on every platform, including
 # Windows runners whose Git defaults to CRLF conversion.
 packages/bridge-contract/fixtures/** text eol=lf
+
+# The agent skills are copied to a public repository and built into the app as
+# they are on disk, and their tests read the generated tables in them line by
+# line. A Windows checkout must not turn their line endings into CRLF.
+packaging/agent-skills/** text=auto eol=lf

@@ -60,13 +60,34 @@ function walk(dir: string): string[] {
 }
 
 const rel = (file: string): string => path.relative(ROOT, file)
-const read = (file: string): string => readFileSync(file, 'utf8')
+// What is checked is the text. A document outside the bundle has no rule that
+// pins its line endings, and a Windows checkout may hold it with CRLF.
+const read = (file: string): string => readFileSync(file, 'utf8').replaceAll('\r\n', '\n')
 
 const skillNames = readdirSync(SKILLS_DIR).filter((name) =>
   statSync(path.join(SKILLS_DIR, name)).isDirectory()
 )
 const skillFiles = walk(SKILLS_DIR).filter((file) => file.endsWith('.md'))
 const checkedFiles = [...skillFiles, ...SHARED_DOCS.filter((file) => existsSync(file))]
+
+/* -------------------------------------------------------------------------- */
+/*  0. The files as they are on disk                                          */
+/* -------------------------------------------------------------------------- */
+
+describe('the bundle on disk', () => {
+  it('has LF line endings in every text file, on every system', () => {
+    // The app is built on Windows too, and takes these files as they are on
+    // disk; the public repository is a copy of them. .gitattributes pins them
+    // to LF, and this fails where that did not hold.
+    const withCarriageReturns = walk(PACKAGE_DIR)
+      .filter((file) => /\.(md|json|sh|yml)$/.test(file) || path.basename(file) === 'LICENSE')
+      .filter((file) => readFileSync(file).includes(0x0d))
+    expect(
+      withCarriageReturns.map(rel),
+      'These have CRLF line endings. .gitattributes pins them to LF: check them out again.'
+    ).toEqual([])
+  })
+})
 
 /* -------------------------------------------------------------------------- */
 /*  1. Generated regions                                                      */
