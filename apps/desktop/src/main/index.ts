@@ -230,12 +230,12 @@ import {
   setRemoteWorkspaceHeaders,
   setRemoteWorkspaceSecret,
 } from "./secret-store";
-import { CloudAuthManager, resolveCloudBaseUrl } from "./cloud-auth";
+import { CloudAuthManager, resolveCloudBaseUrl } from "@zennotes/cloud-node/cloud-auth";
 import { shouldForceGnomeLibsecret } from "./linux-password-store";
-import { CloudAuthLoopbackServer } from "./cloud-auth-loopback";
-import type { DesktopPublishAssetFiles } from "./cloud-publish-assets";
-import { createCloudSyncClient } from "./cloud-sync-client";
-import { DesktopCloudSyncService } from "./cloud-sync-service";
+import { CloudAuthLoopbackServer } from "@zennotes/cloud-node/cloud-auth-loopback";
+import type { DesktopPublishAssetFiles } from "@zennotes/cloud-node/cloud-publish-assets";
+import { createCloudSyncClient } from "@zennotes/cloud-node/cloud-sync-client";
+import { DesktopCloudSyncService } from "@zennotes/cloud-node/cloud-sync-service";
 import { RemoteMirrorSyncService } from "./remote-mirror/service";
 import { remoteMirrorAttachmentOfflineMessage } from "@zennotes/shared-domain/remote-mirror-copy";
 import type {
@@ -618,6 +618,9 @@ function getCloudSyncService(): DesktopCloudSyncService {
     createClient: (baseUrl, token, options) =>
       createCloudSyncClient(baseUrl, token, fetch, options),
     withWindowSync: (root, run) => cloudSyncWindowBarrier.run(root, run),
+    // The sync service applies settings in one case, a settings conflict
+    // answered with the Cloud's copy, and it goes through the vault layer.
+    setVaultSettings,
     accountKeyStore: (account) => cloudAccountKeyStore(account.base_url, account.user.email),
   });
   return cloudSyncService;

@@ -5,7 +5,7 @@ import type {
 } from '@zennotes/bridge-contract/cloud-sync'
 import type { CloudSyncRemote } from '@zennotes/shared-domain/cloud-sync-coordinator'
 import { applyRemoteHeaders, type RemoteHeader } from '@shared/remote-headers'
-import { CloudServiceRequestError } from '../cloud-sync-client'
+import { CloudServiceRequestError } from '@zennotes/cloud-node/cloud-sync-client'
 import { connectionErrorMessage, gatewayRedirectMessage } from '../remote/connection'
 import { trustSystemCertificates } from '../system-trust'
 

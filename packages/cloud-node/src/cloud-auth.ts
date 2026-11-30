@@ -6,7 +6,7 @@ import type {
   CloudAccountConnectResult,
   CloudAccountStatus,
 } from "@zennotes/bridge-contract/cloud-sync";
-import type { CloudAuthDeepLinkRequest } from "./deep-links";
+import type { CloudAuthDeepLinkRequest } from "./cloud-auth-request";
 import {
   CLOUD_SIGN_IN_EXPIRED_MESSAGE,
   CLOUD_SIGN_IN_REFUSED_MESSAGE,

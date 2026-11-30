@@ -354,6 +354,13 @@ implement it. That is a possible later addition and not part of this phase.
 
 ### Cloud: a headless host
 
+> The design document this section asks for now exists:
+> [A headless Cloud client](./cloud-headless.md). Reading the code corrected three things
+> said below. The desktop's host is plain Node except for one import, so most of it can
+> be moved rather than rewritten. State belongs outside the vault, where the apps keep
+> it, not beside it. And every app token carries all four abilities today, so a headless
+> device with less access is new server code, as is limiting it to chosen vaults.
+
 The Cloud sync engine in shared-domain is already independent of its host. The API
 client takes an injected transport (`cloud-sync-api.ts`), the coordinator works against
 repository and state-store interfaces (`cloud-sync-coordinator.ts`), there is a portable

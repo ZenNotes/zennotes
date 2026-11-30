@@ -19,7 +19,7 @@ import {
 import { isExcalidrawPath } from '@shared/excalidraw'
 import { foldMcpScopePath, isInsideMcpScopeEntryFolded } from '@shared/mcp-scope'
 import { resolveFolderPath } from '@shared/system-folder-paths'
-import { isAtomicWriteTempPath } from '../main/atomic-write.js'
+import { isAtomicWriteTempPath } from '@zennotes/cloud-node/atomic-write'
 import type { VaultAssetMeta, VaultBackend } from '../cli/backend.js'
 import {
   assetNotFound,

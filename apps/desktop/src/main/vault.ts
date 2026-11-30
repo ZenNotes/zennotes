@@ -15,7 +15,7 @@ import { app, shell } from 'electron'
 import { recordMainPerf } from './perf'
 import { resolveCommandViaLoginShell } from './login-shell-path'
 import { isEphemeralRoot } from './ephemeral-vaults'
-import { isAtomicWriteTempPath, renameWithRetry, writeFileAtomic } from './atomic-write'
+import { isAtomicWriteTempPath, renameWithRetry, writeFileAtomic } from '@zennotes/cloud-node/atomic-write'
 import { fileIdentity, isSameFile } from './same-file'
 
 export { renameWithRetry }

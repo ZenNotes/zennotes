@@ -206,6 +206,11 @@ async function setup(
     abortPublishUpload: vi.fn(async () => {}),
     uploadPublishAsset: vi.fn(async () => {})
   }
+  // The host writes vault settings through its own normalizer; here it only
+  // has to be handed the right ones.
+  const setVaultSettings = vi.fn<DesktopCloudSyncServiceDependencies['setVaultSettings']>(
+    async () => {}
+  )
   const service = new DesktopCloudSyncService({
     storageDirectory,
     accountStatus:
@@ -221,11 +226,12 @@ async function setup(
       })),
     getSecret: async () => 'secret-token',
     createClient: () => client,
+    setVaultSettings,
     fetchImplementation,
     withWindowSync,
     now: () => new Date('2026-08-10T12:00:00.000Z')
   })
-  return { service, client, localRoot, storageDirectory }
+  return { service, client, localRoot, storageDirectory, setVaultSettings }
 }
 
 describe('DesktopCloudSyncService', () => {
@@ -280,7 +286,7 @@ describe('DesktopCloudSyncService', () => {
   // Settings differ between devices, so sync asks instead of picking. Doing
   // nothing keeps this device's settings, which are already in use.
   it('answers the settings question either way', async () => {
-    const { service, localRoot } = await setup([])
+    const { service, localRoot, setVaultSettings } = await setup([])
     const settingsPath = path.join(localRoot, '.zennotes', 'vault.json')
     const parkedPath = path.join(localRoot, '.zennotes', 'vault.cloud-conflict.json')
     await mkdir(path.join(localRoot, '.zennotes'), { recursive: true })
@@ -301,12 +307,15 @@ describe('DesktopCloudSyncService', () => {
     await service.resolveSettingsConflict(localRoot, 'local')
     expect(await service.settingsConflict(localRoot)).toBeNull()
     expect(JSON.parse(await readFile(settingsPath, 'utf8')).favorites).toEqual(['local.md'])
+    expect(setVaultSettings).not.toHaveBeenCalled()
 
-    // Taking the cloud's writes them through the vault's own normalizer.
+    // Taking the cloud's hands them to the host, which writes them through the
+    // vault's own normalizer. The desktop app's side of that is checked in
+    // apps/desktop/src/main/cloud-settings-conflict.test.ts.
     await writeFile(parkedPath, JSON.stringify({ favorites: ['cloud.md'] }))
     await service.resolveSettingsConflict(localRoot, 'cloud')
     expect(await service.settingsConflict(localRoot)).toBeNull()
-    expect(JSON.parse(await readFile(settingsPath, 'utf8')).favorites).toEqual(['cloud.md'])
+    expect(setVaultSettings).toHaveBeenCalledExactlyOnceWith(localRoot, { favorites: ['cloud.md'] })
   })
 
   it('refuses to apply cloud settings that are not readable', async () => {

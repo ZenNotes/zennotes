@@ -40,7 +40,7 @@ import {
   CLOUD_SYNC_SETTINGS_CONFLICT_PATH,
   CLOUD_SYNC_VAULT_SETTINGS_PATH
 } from '@zennotes/shared-domain/cloud-sync'
-import { setVaultSettings } from './vault'
+import type { VaultSettings } from '@zennotes/bridge-contract/ipc'
 import type { CloudSyncApiClient } from '@zennotes/shared-domain/cloud-sync-api'
 import { CloudServiceRequestError, type DesktopCloudSyncClientOptions } from './cloud-sync-client'
 import { publishWithStagedUploads } from '@zennotes/shared-domain/cloud-publish-uploads'
@@ -115,6 +115,13 @@ export interface DesktopCloudSyncServiceDependencies {
   fetchImplementation?: typeof fetch
   now?: () => Date
   withWindowSync?(root: string, run: () => Promise<CloudSyncRunSummary>): Promise<CloudSyncRunSummary>
+  /**
+   * Writes a vault's settings through the host's own normalizer, for the one
+   * case where sync applies settings itself: the user chose the Cloud's copy
+   * in a settings conflict. Injected because the normalizer is the app's
+   * vault layer, and this service also runs where there is no app.
+   */
+  setVaultSettings(root: string, settings: VaultSettings): Promise<unknown>
   /**
    * Where this device keeps an account's unlocked encryption key. Without it
    * the service never offers end-to-end encryption and the service refuses
@@ -827,10 +834,7 @@ export class DesktopCloudSyncService {
       if (!parsed) {
         throw new Error('The settings from the cloud could not be read, so nothing was changed.')
       }
-      await setVaultSettings(
-        localRoot,
-        parsed as unknown as Parameters<typeof setVaultSettings>[1]
-      )
+      await this.dependencies.setVaultSettings(localRoot, parsed as unknown as VaultSettings)
     }
     await fs.rm(parked, { force: true })
   }

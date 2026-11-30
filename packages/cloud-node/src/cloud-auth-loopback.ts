@@ -1,6 +1,6 @@
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { CloudAuthDeepLinkRequest } from "./deep-links";
+import type { CloudAuthDeepLinkRequest } from "./cloud-auth-request";
 
 const LOOPBACK_HOST = "127.0.0.1";
 const CALLBACK_PATH = "/auth/callback";

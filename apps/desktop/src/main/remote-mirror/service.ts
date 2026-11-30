@@ -31,7 +31,7 @@ import {
   createDesktopCloudSyncCoordinator,
   DesktopCloudSyncRepository,
   DesktopCloudSyncStateStore
-} from '../cloud-sync-filesystem'
+} from '@zennotes/cloud-node/cloud-sync-filesystem'
 import { setVaultSettings } from '../vault'
 import { createZnServerSyncRemote, fetchServerSyncVaultId } from './sync-remote'
 

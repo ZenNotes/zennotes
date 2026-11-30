@@ -2,7 +2,7 @@ import { readNoteCreatedAt, prepareNoteCreation, removeNoteCreation, startNoteCr
 import { noteCommentsPath, noteCommentsRoot, relocateFolderTrees, relocateNote } from '../main/note-sidecars'
 import { agentEditFolderPath, removeAgentEditRecord } from '../main/agent-edit-files'
 import { fileIdentity, isSameFile } from '../main/same-file'
-import { atomicWriteTarget, isAtomicWriteTempPath, renameWithRetry, writeFileAtomic } from '../main/atomic-write'
+import { atomicWriteTarget, isAtomicWriteTempPath, renameWithRetry, writeFileAtomic } from '@zennotes/cloud-node/atomic-write'
 import { readSavedServerToken as readZnSavedServerToken } from '../main/remote/zn-credentials'
 /**
  * Vault operations used by the MCP server. Mirrors the filesystem

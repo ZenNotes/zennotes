@@ -10,6 +10,7 @@ import { EXCALIDRAW_ASSET_PATH } from './src/renderer/excalidraw-asset-path'
 const INTERNAL_WORKSPACE_PACKAGES = [
   '@zennotes/app-core',
   '@zennotes/bridge-contract',
+  '@zennotes/cloud-node',
   '@zennotes/shared-domain',
   '@zennotes/shared-ui'
 ]

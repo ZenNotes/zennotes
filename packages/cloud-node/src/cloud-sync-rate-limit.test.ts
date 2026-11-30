@@ -71,7 +71,8 @@ describe('desktop Cloud request rate-limit recovery', () => {
       createClient: (baseUrl, token, options) => {
         expect(options?.accountId).toBe('account@example.test')
         return createCloudSyncClient(baseUrl, token, fetcher, { ...options, rateLimits })
-      }
+      },
+      setVaultSettings: async () => {}
     })
     const first = service.listVaults().catch((error) => error)
     await vi.advanceTimersByTimeAsync(0)
@@ -167,7 +168,8 @@ describe('desktop Cloud request rate-limit recovery', () => {
         }
       }),
       getSecret: () => credential,
-      createClient
+      createClient,
+      setVaultSettings: async () => {}
     })
     const result = service.listVaults().catch((error) => error)
     await vi.advanceTimersByTimeAsync(0)

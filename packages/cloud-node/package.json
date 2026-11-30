@@ -1,0 +1,24 @@
+{
+  "name": "@zennotes/cloud-node",
+  "private": true,
+  "version": "2.95.0",
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest",
+    "test:run": "vitest run"
+  },
+  "dependencies": {
+    "@zennotes/bridge-contract": "*",
+    "@zennotes/shared-domain": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^25.6.0",
+    "typescript": "^5.7.2",
+    "vitest": "^3.2.6"
+  }
+}
