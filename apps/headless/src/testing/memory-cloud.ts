@@ -51,6 +51,8 @@ export class MemoryCloud {
   private readonly superseded = new Set<string>()
   /** Each token, with the vaults its device may sync: `null` is all of them. */
   private readonly tokens = new Map<string, string[] | null>()
+  /** The tokens of devices that may only read. */
+  private readonly readers = new Set<string>()
   /** Every sync request, for tests that count them. */
   readonly requests: string[] = []
   private readonly arranged = new Map<string, () => Promise<void>>()
@@ -60,17 +62,24 @@ export class MemoryCloud {
     this.arranged.set(request, happening)
   }
 
-  issueToken(options: { vaults?: string[] | null } = {}): string {
+  issueToken(options: { vaults?: string[] | null; readOnly?: boolean } = {}): string {
     const token = `token-${randomUUID()}`
     this.tokens.set(token, options.vaults ?? null)
+    if (options.readOnly) this.readers.add(token)
     return token
+  }
+
+  /** What changing a device on Connected apps does. */
+  setReadOnly(token: string, readOnly: boolean): void {
+    if (readOnly) this.readers.add(token)
+    else this.readers.delete(token)
   }
 
   /** The `access` object the service reports for a token's device. */
   access(token: string): { abilities: string[]; vaults: Array<{ id: string; name: string }> | null; expires_at: string } {
     const allowed = this.tokens.get(token) ?? null
     return {
-      abilities: ['sync:read', 'sync:write'],
+      abilities: this.readers.has(token) ? ['sync:read'] : ['sync:read', 'sync:write'],
       vaults:
         allowed === null
           ? null
@@ -196,6 +205,9 @@ export class MemoryCloud {
       },
       createVault: async (name: string) => {
         await guard('create-vault')
+        if (this.readers.has(token)) {
+          throw new CloudServiceRequestError('This device is read only.', 403, 'READ_ONLY_DEVICE')
+        }
         if ((this.tokens.get(token) ?? null) !== null) {
           throw new CloudServiceRequestError('This device may not make vaults.', 403, 'VAULT_NOT_ALLOWED')
         }
@@ -258,6 +270,9 @@ export class MemoryCloud {
       },
       mutate: async (vaultId: string, body: CloudSyncMutationRequest): Promise<CloudSyncMutationResponse> => {
         await guard('mutate', vaultId)
+        if (this.readers.has(token)) {
+          throw new CloudServiceRequestError('This device is read only.', 403, 'READ_ONLY_DEVICE')
+        }
         const stored = this.vault(vaultId)
         const response: CloudSyncMutationResponse = { acknowledged: [], conflicts: [], cursor: 0 }
         for (const mutation of body.mutations) {

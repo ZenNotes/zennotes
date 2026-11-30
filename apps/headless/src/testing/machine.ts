@@ -42,6 +42,8 @@ export class Machine {
     failOnce: false,
     /** The vaults ticked on the approval page: `null` is all of them. */
     vaults: null as string[] | null,
+    /** Whether "Read only" was chosen on the approval page. */
+    readOnly: false,
     /** Where the website says to go. A test sets another origin to see it refused. */
     page: 'https://zennotes.org/app/device',
     starts: 0,
@@ -152,7 +154,7 @@ export class Machine {
           if (this.codes.outcome === 'expire') return refuse('EXPIRED_TOKEN')
           // Approved: the token is handed over once, and the code is spent.
           this.codes.issued = null
-          this.token = this.cloud.issueToken({ vaults: this.codes.vaults })
+          this.token = this.cloud.issueToken({ vaults: this.codes.vaults, readOnly: this.codes.readOnly })
           return Response.json({
             token: this.token,
             user: { name: 'Ada', email: 'ada@example.com' },

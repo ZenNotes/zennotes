@@ -4,6 +4,7 @@ import path from 'node:path'
 import type {
   CloudAccount,
   CloudSyncConflictVersion,
+  CloudSyncLocalOnlyChange,
   CloudSyncPendingConflict,
   CloudSyncPendingConflictResolution,
   CloudSyncRunSummary,
@@ -14,14 +15,36 @@ import {
   CLOUD_SYNC_VAULT_SETTINGS_PATH
 } from '@zennotes/shared-domain/cloud-sync'
 import packageJson from '../package.json'
-import { AccessRecord, describeAccess, parseAccess, type DeviceAccess } from './access'
+import { describeAccess, isReadOnly, parseAccess, type DeviceAccess } from './access'
 import { parseArgs, wantsJson, type ParsedArgs } from './args'
 import { forgetPendingCode, loginWithCode } from './code-login'
 import { commandHelp, mainHelp } from './commands'
-import { CliError, EXIT, SIGN_IN_COMMAND, notLinked, notSignedIn, wordError, type ExitCode } from './errors'
+import {
+  CONNECTED_APPS,
+  CliError,
+  EXIT,
+  SIGN_IN_COMMAND,
+  notLinked,
+  notSignedIn,
+  wordError,
+  type ExitCode
+} from './errors'
 import { canonicalRoot, refuseDesktopFolder, refuseOverlap, refuseSweepingRoot } from './guard'
+import {
+  answerRequest,
+  claimRequest,
+  forgetRequest,
+  leaveRequest,
+  sweepLeftovers,
+  takeAnswer,
+  waitingRequests,
+  withdrawRequest,
+  type HandoverResponse,
+  type HandoverWork,
+  type Outcome
+} from './handover'
 import { createHost, type HeadlessHost, type HostOptions } from './host'
-import { acquireFolderLock, currentHolder, type FolderLock, type LockOptions } from './lock'
+import { acquireFolderLock, currentHolder, processIsAlive, type FolderLock, type LockOptions } from './lock'
 import { loginWithBrowser, openInBrowser } from './login'
 import { MARK_PATH, readMark, removeMark, requireMark, writeMark } from './mark'
 import {
@@ -58,10 +81,13 @@ export interface CliDeps {
     loginGraceMs?: number
     /** The wait between two asks of the code sign-in. */
     sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
+    /** How long a command waits for a running watch to do its work. */
+    handoverTimeoutMs?: number
+    handoverPollMs?: number
     lock?: Pick<LockOptions, 'heartbeatMs' | 'staleMs' | 'settleMs' | 'isAlive' | 'pid'>
     watch?: Pick<
       WatchOptions,
-      'debounceMs' | 'intervalMs' | 'remoteCheckMs' | 'retryDelaysMs' | 'lockCheckMs' | 'watchFolder'
+      'debounceMs' | 'intervalMs' | 'remoteCheckMs' | 'retryDelaysMs' | 'lockCheckMs' | 'watchFolder' | 'workCheckMs'
     >
   }
 }
@@ -295,7 +321,7 @@ async function login(context: Context): Promise<ExitCode> {
  * that does not say (an older one), or does not answer, leaves nothing kept.
  */
 async function rememberAccess(host: HeadlessHost): Promise<DeviceAccess | null> {
-  const record = new AccessRecord(host.paths.accountDir)
+  const record = host.access
   try {
     const account = (await host.sync.serviceAccount()) as unknown as { access?: unknown }
     const access = parseAccess(account.access)
@@ -313,7 +339,7 @@ async function logout(context: Context): Promise<ExitCode> {
   // Requests in flight end before the token they carry disappears.
   host.sync.stop()
   await host.auth.logout()
-  await new AccessRecord(host.paths.accountDir).clear()
+  await host.access.clear()
   await forgetPendingCode(host)
   const wasSignedIn = current.state === 'connected'
   out.answer({ signed_out: wasSignedIn }, [
@@ -356,7 +382,7 @@ async function status(context: Context): Promise<ExitCode> {
     })
   }
 
-  const access = account ? await new AccessRecord(host.paths.accountDir).read() : null
+  const access = account ? await host.access.read() : null
   const lines: string[] = []
   if (account) {
     lines.push(
@@ -426,8 +452,8 @@ async function vaults(context: Context): Promise<ExitCode> {
     list.length === 0
       ? [
           access && access.vaults !== null
-            ? 'None of the vaults this device was given is there to sync any more. To choose ' +
-              'vaults again, run zn-cloud logout, then zn-cloud login.'
+            ? 'None of the vaults this device was given is there to sync any more. To give ' +
+              `it others, change the device under ${CONNECTED_APPS}.`
             : 'This account has no Cloud vault yet. Make one with: zn-cloud link <folder> --vault <name> --create'
         ]
       : list.map(
@@ -482,9 +508,16 @@ async function link(context: Context): Promise<ExitCode> {
     }
     const vault = readable[0] ?? null
     if (!vault && !parsed.options.has('create')) {
+      // A device that was given chosen vaults is shown only those, so for it
+      // "no such vault" may be a vault it was not given. It cannot make one
+      // either, so it is not told to.
+      const access = await rememberAccess(host)
       throw new CliError(
         'NO_SUCH_VAULT',
-        `No Cloud vault is named “${wanted}”. \`zn-cloud vaults\` lists them, and --create makes it.`,
+        access && access.vaults !== null
+          ? `No vault named “${wanted}” is among the vaults this device may sync. ` +
+            `\`zn-cloud vaults\` lists them. To give it another, change the device under ${CONNECTED_APPS}.`
+          : `No Cloud vault is named “${wanted}”. \`zn-cloud vaults\` lists them, and --create makes it.`,
         EXIT.refused
       )
     }
@@ -518,9 +551,8 @@ async function link(context: Context): Promise<ExitCode> {
           if ((error as { code?: unknown } | null)?.code !== 'VAULT_NOT_ALLOWED') throw error
           throw new CliError(
             'VAULT_NOT_ALLOWED',
-            'This device may only sync the vaults chosen when it signed in, so it cannot ' +
-              'make a new one. To change that, run zn-cloud logout, then zn-cloud login, and ' +
-              'choose all vaults when you approve.',
+            'This device may only sync the vaults chosen for it, so it cannot make a new ' +
+              `one. To change that, choose all vaults for the device under ${CONNECTED_APPS}.`,
             EXIT.refused
           )
         })
@@ -571,14 +603,23 @@ interface SyncReport {
   waiting: WaitingFile[]
   notes: SyncNote[]
   queued: number
+  /**
+   * On a read-only device: what changed here and stays here. `null` on a
+   * device that may write, where there is no such thing.
+   */
+  localOnly: CloudSyncLocalOnlyChange[] | null
 }
 
 async function sync(context: Context): Promise<ExitCode> {
   const { host, out, parsed } = context
   await requireAccount(context)
   const { root, linked } = await linkedFolder(context)
-  await refuseDesktopFolder(root, path.resolve(context.cwd, parsed.positionals[0]!), host.paths)
+  const asGiven = path.resolve(context.cwd, parsed.positionals[0]!)
+  await refuseDesktopFolder(root, asGiven, host.paths)
   const watching = parsed.options.has('watch')
+  // How long a command waits for a watch to take its request up. Past that
+  // it takes the request back, so one older than this has nobody waiting.
+  const handoverPatienceMs = context.deps.timings?.handoverTimeoutMs ?? 120_000
 
   return await withLock(context, root, watching ? 'sync --watch' : 'sync', async (lock) => {
     if (!watching) {
@@ -595,6 +636,14 @@ async function sync(context: Context): Promise<ExitCode> {
     }
 
     out.progress(`Watching ${root}, linked to “${linked.vault_name}”. Stop with Ctrl-C.`)
+    // What an earlier watch took and never answered went with that watch.
+    // A request that is still waiting may be meant for this one: a command
+    // can see this watch holding the folder before these lines run.
+    await sweepLeftovers(host.paths.requestsDir, root, {
+      interrupted: true,
+      olderThanMs: handoverPatienceMs,
+      now: context.now
+    })
     let fatal = null as CliError | null
     let lastWaiting = ''
     let first = true
@@ -603,7 +652,51 @@ async function sync(context: Context): Promise<ExitCode> {
       stop: context.stop,
       lockLost: () => lock.lost(),
       hasRemoteChanges: () => host.sync.hasRemoteChanges(root),
+      // Other commands hand this run the work that needs the folder.
+      work: {
+        waiting: async () => (await waitingRequests(host.paths.requestsDir, root)).length > 0,
+        carryOut: async () => {
+          await sweepLeftovers(host.paths.requestsDir, root, {
+            interrupted: false,
+            olderThanMs: handoverPatienceMs,
+            now: context.now
+          })
+          for (const request of await waitingRequests(host.paths.requestsDir, root)) {
+            // A decision is not carried out unobserved. The command that
+            // asked has ended, or has waited longer than it ever waits
+            // without taking its request back: nobody is there for the
+            // answer, and they may have decided otherwise since.
+            const abandoned =
+              !processIsAlive(request.pid) ||
+              context.now().getTime() - Date.parse(request.created_at) > handoverPatienceMs
+            if (abandoned) {
+              await withdrawRequest(host.paths.requestsDir, root, request.id)
+              continue
+            }
+            // Taken in one step. If the command took it back in the same
+            // instant, it is not this run's to do.
+            if (!(await claimRequest(host.paths.requestsDir, root, request.id))) continue
+            try {
+              const outcome = await carryOut(context, root, request.work)
+              await answerRequest(host.paths.requestsDir, root, request.id, { outcome })
+              if (request.work.kind === 'resolve') {
+                out.event(
+                  { event: 'resolved', at: context.now().toISOString(), ...outcome.data },
+                  stamp(context, outcome.lines)
+                )
+              }
+            } catch (error) {
+              const worded = wordError(error)
+              await answerRequest(host.paths.requestsDir, root, request.id, {
+                error: { code: worded.code, message: worded.message, detail: worded.detail, exit: worded.exit }
+              })
+            }
+          }
+        }
+      },
       syncOnce: async () => {
+        // The app may have been given this folder since the watch began.
+        await refuseDesktopFolder(root, asGiven, host.paths)
         const report = await syncAndRecord(context, root)
         const waitingKey = report.waiting.map((file) => `${file.kind}:${file.path}`).join('\n')
         const moved = report.summary.pulled > 0 || report.summary.pushed > 0
@@ -670,6 +763,30 @@ async function sync(context: Context): Promise<ExitCode> {
   })
 }
 
+/**
+ * Do something that may send to Cloud, as the device the service says this
+ * is now. Whether a device may write can be changed on the website at any
+ * time, and this machine's record of it is only what it last heard.
+ *
+ * A device recorded as read only may have been allowed to write since. That
+ * is the one case where the record has to be asked about beforehand:
+ * otherwise it would go on only pulling for ever. The other way round shows
+ * itself: recorded as able to write, refused as read only. Then it learns
+ * it, and does the work again, once, as the reader it now is. Nothing was
+ * done the first time: the service refused before anything changed here.
+ */
+async function asThisDeviceIs<Result>(host: HeadlessHost, work: () => Promise<Result>): Promise<Result> {
+  if (isReadOnly(await host.access.read())) await rememberAccess(host)
+  try {
+    return await work()
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code !== 'READ_ONLY_DEVICE') throw error
+    await rememberAccess(host)
+    if (!isReadOnly(await host.access.read())) throw error
+    return await work()
+  }
+}
+
 async function syncAndRecord(context: Context, root: string): Promise<SyncReport> {
   const { host } = context
   const record = await host.folders.get(root)
@@ -678,7 +795,7 @@ async function syncAndRecord(context: Context, root: string): Promise<SyncReport
   const linked = await host.sync.linkedVault(root)
   if (linked) await requireMark(root, linked.vault_id)
   try {
-    const summary = await host.sync.sync(root)
+    const summary = await asThisDeviceIs(host, () => host.sync.sync(root))
     const settings = await host.sync.settingsConflict(root)
     await host.folders.save({
       ...record,
@@ -695,10 +812,15 @@ async function syncAndRecord(context: Context, root: string): Promise<SyncReport
       summary,
       waiting: waitingFiles(summary.pending_conflicts ?? [], settings),
       notes: syncNotes(summary),
-      queued: overCapacity(summary)
+      queued: overCapacity(summary),
+      localOnly: summary.local_only ?? null
     }
   } catch (error) {
     const worded = wordError(error)
+    // The list of vaults this device may sync was changed on the website
+    // since it was last asked about. Learn the new list, so that `status`,
+    // which the refusal points at, says what is true now.
+    if (worded.code === 'VAULT_NOT_ALLOWED') await rememberAccess(host)
     // The engine unlinks a folder whose vault is gone or was encrypted
     // elsewhere. Then there is no linked folder left to keep a record of.
     if (await host.sync.linkedVault(root)) {
@@ -724,17 +846,27 @@ function syncAnswer(root: string, linked: CloudVaultLink, report: SyncReport): R
     cursor: report.summary.cursor,
     waiting: report.waiting,
     notes: report.notes,
-    queued_over_capacity: report.queued
+    queued_over_capacity: report.queued,
+    read_only: report.localOnly !== null,
+    local_only: report.localOnly ?? []
   }
 }
 
 function syncLines(root: string, linked: CloudVaultLink, report: SyncReport): string[] {
   const { pulled, pushed } = report.summary
-  const lines = [
-    pulled === 0 && pushed === 0
-      ? `“${linked.vault_name}” is in step. Nothing to pull or push.`
-      : `Synced “${linked.vault_name}”: ${pulled} pulled, ${pushed} pushed.`
-  ]
+  const lines =
+    report.localOnly === null
+      ? [
+          pulled === 0 && pushed === 0
+            ? `“${linked.vault_name}” is in step. Nothing to pull or push.`
+            : `Synced “${linked.vault_name}”: ${pulled} pulled, ${pushed} pushed.`
+        ]
+      : [
+          pulled === 0
+            ? `“${linked.vault_name}” has nothing new. This device is read only.`
+            : `Pulled ${pulled} from “${linked.vault_name}”. This device is read only.`,
+          ...localOnlyLines(report.localOnly)
+        ]
   if (report.waiting.length > 0) {
     lines.push(...waitingLines(root, report.waiting))
   }
@@ -746,6 +878,17 @@ function syncLines(root: string, linked: CloudVaultLink, report: SyncReport): st
     )
   }
   return lines
+}
+
+/** What was changed on a read-only device, said so nobody takes it for synced. */
+function localOnlyLines(changes: readonly CloudSyncLocalOnlyChange[]): string[] {
+  if (changes.length === 0) return []
+  const shown = changes.slice(0, 10)
+  return [
+    `${plural(changes.length, 'change', 'changes')} made here ${changes.length === 1 ? 'stays' : 'stay'} on this machine and ${changes.length === 1 ? 'is' : 'are'} not uploaded:`,
+    ...shown.map((change) => `  ${change.change.padEnd(7)}  ${change.path}`),
+    ...(changes.length > shown.length ? [`  and ${changes.length - shown.length} more`] : [])
+  ]
 }
 
 function waitingLines(root: string, waiting: readonly WaitingFile[]): string[] {
@@ -775,8 +918,9 @@ async function conflicts(context: Context): Promise<ExitCode> {
     return waiting.length > 0 ? EXIT.attention : EXIT.ok
   }
 
-  const target = await findWaiting(context, root, wanted)
+  const target = await findWaiting(host, root, wanted, context.cwd)
   if (target.kind === 'settings') {
+    // Both copies are files in the vault. Nothing has to be fetched or held.
     const local = await readText(path.join(root, ...CLOUD_SYNC_VAULT_SETTINGS_PATH.split('/')))
     const cloud = await readText(path.join(root, ...CLOUD_SYNC_SETTINGS_CONFLICT_PATH.split('/')))
     out.answer(
@@ -796,34 +940,13 @@ async function conflicts(context: Context): Promise<ExitCode> {
   }
 
   await requireAccount(context)
-  // Reading both versions may fetch Cloud's, into the folder's staging area.
-  return await withLock(context, root, 'conflicts', async () => {
-    const details = await host.sync.getConflict(root, target.conflict.id)
-    const guard =
-      (details.local.sha256 ? ` --local-sha ${details.local.sha256}` : '') +
-      (details.cloud.revision !== null ? ` --cloud-revision ${details.cloud.revision}` : '')
-    out.answer(
-      {
-        folder: root,
-        ...target.file,
-        base: details.base,
-        local: details.local,
-        cloud: details.cloud,
-        suggested_text: details.suggested_text
-      },
-      [
-        `${target.file.path}: ${target.file.what}`,
-        '',
-        `--- this machine${versionLabel(details.local)}`,
-        versionBody(details.local),
-        `--- Cloud${versionLabel(details.cloud)}`,
-        versionBody(details.cloud),
-        '',
-        `Settle: zn-cloud resolve ${quote(root)} ${quote(target.file.path)} --keep local|cloud|both${guard}`
-      ]
-    )
-    return EXIT.ok
+  const outcome = await aloneOrThroughTheWatch(context, root, 'conflicts', {
+    kind: 'details',
+    wanted,
+    cwd: context.cwd
   })
+  out.answer(outcome.data, outcome.lines)
+  return outcome.exit
 }
 
 async function resolve(context: Context): Promise<ExitCode> {
@@ -850,103 +973,299 @@ async function resolve(context: Context): Promise<ExitCode> {
     throw new CliError('USAGE', '--cloud-revision takes a whole number.', EXIT.usage)
   }
   const localSha = parsed.options.get('local-sha')
+  const destination = parsed.options.get('as')
 
   await requireAccount(context)
-  const { root, linked } = await linkedFolder(context)
+  const { root } = await linkedFolder(context)
   await refuseDesktopFolder(root, path.resolve(context.cwd, parsed.positionals[0]!), host.paths)
 
-  return await withLock(context, root, 'resolve', async () => {
-    const target = await findWaiting(context, root, parsed.positionals[1]!)
-    const choice = typeof keep === 'string' ? (keep as 'local' | 'cloud' | 'both') : 'merged'
+  // The text is read here, by the command that was given the file's name: the
+  // run that carries the decision out may be another process, elsewhere.
+  const mergedText =
+    typeof mergedFile === 'string'
+      ? await fs.readFile(path.resolve(context.cwd, mergedFile), 'utf8').catch((error: NodeJS.ErrnoException) => {
+          throw new CliError(
+            'NO_MERGED_FILE',
+            `The file for --merged could not be read: ${error.message}`,
+            EXIT.refused
+          )
+        })
+      : null
 
-    if (target.kind === 'settings') {
-      if (choice !== 'local' && choice !== 'cloud') {
-        throw new CliError(
-          'USAGE',
-          'Vault settings are settled whole: --keep local or --keep cloud.',
-          EXIT.usage
-        )
+  const outcome = await aloneOrThroughTheWatch(context, root, 'resolve', {
+    kind: 'resolve',
+    wanted: parsed.positionals[1]!,
+    cwd: context.cwd,
+    choice: typeof keep === 'string' ? (keep as 'local' | 'cloud' | 'both') : 'merged',
+    as: typeof destination === 'string' ? destination : null,
+    mergedText,
+    localSha: typeof localSha === 'string' ? localSha : null,
+    cloudRevision
+  })
+  out.answer(outcome.data, outcome.lines)
+  return outcome.exit
+}
+
+/**
+ * Do work that needs the folder to itself. Usually this process takes the
+ * folder and does it. When a watch is holding the folder, the work is handed
+ * to the watch, which does it between two of its runs: there is still only
+ * one process writing the folder's state, and nobody has to stop a watch that
+ * is meant to run for weeks in order to settle one file.
+ */
+async function aloneOrThroughTheWatch(
+  context: Context,
+  root: string,
+  command: string,
+  work: HandoverWork
+): Promise<Outcome> {
+  const { host } = context
+  for (;;) {
+    try {
+      return await withLock(context, root, command, async () => {
+        // With the folder to itself, there is no watch: whatever one had
+        // taken and never answered, or answered for a command that had left,
+        // is nobody's now.
+        await sweepLeftovers(host.paths.requestsDir, root, {
+          interrupted: true,
+          olderThanMs: context.deps.timings?.handoverTimeoutMs ?? 120_000,
+          now: context.now
+        })
+        return await carryOut(context, root, work)
+      })
+    } catch (error) {
+      if (!(error instanceof CliError) || error.code !== 'FOLDER_BUSY') throw error
+      const holder = await currentHolder({
+        locksDir: host.paths.locksDir,
+        root,
+        now: context.now,
+        ...context.deps.timings?.lock
+      })
+      // Gone in the moment between the two looks, or a lock too young to
+      // read: look again shortly. Never in a tight loop.
+      if (holder === null) {
+        await pause(context)
+        continue
       }
-      await host.sync.resolveSettingsConflict(root, choice)
-    } else {
-      const details = await host.sync.getConflict(root, target.conflict.id)
-      // Settle what was compared. If either side moved on since, the choice
-      // was made about a version that no longer exists.
-      if (typeof localSha === 'string' && localSha !== (details.local.sha256 ?? '')) {
-        throw changedSinceCompared(root, target.file.path, 'This machine’s version')
+      // Only a watch takes work. A single run will be done in a moment, and
+      // the refusal says to try again.
+      if (holder.command !== 'sync --watch') throw error
+
+      const requests = host.paths.requestsDir
+      const id = await leaveRequest(requests, root, work, { now: context.now })
+      const giveUpAt = Date.now() + (context.deps.timings?.handoverTimeoutMs ?? 120_000)
+      const finish = (answer: HandoverResponse): Outcome => {
+        if ('outcome' in answer) return answer.outcome
+        throw new CliError(answer.error.code, answer.error.message, answer.error.exit, answer.error.detail)
       }
-      if (cloudRevision !== null && cloudRevision !== details.cloud.revision) {
-        throw changedSinceCompared(root, target.file.path, 'Cloud’s version')
-      }
-      const resolution: CloudSyncPendingConflictResolution = {
-        conflict_id: target.conflict.id,
-        choice,
-        expected_local_sha256: details.local.sha256,
-        expected_cloud_revision: details.cloud.revision
-      }
-      if (choice === 'both') {
-        const destination = parsed.options.get('as')
-        resolution.keep_both_path =
-          typeof destination === 'string'
-            ? destination.replaceAll('\\', '/')
-            : thisMachineCopyPath(details.local.path ?? target.conflict.path)
-      }
-      if (choice === 'merged') {
-        resolution.merged_text = await fs
-          .readFile(path.resolve(context.cwd, mergedFile as string), 'utf8')
-          .catch((error: NodeJS.ErrnoException) => {
+      // Once the watch has taken the request it is being carried out, and
+      // from then on the only true things to say are its answer, or that the
+      // answer is not known. "Nothing was changed" is said only after taking
+      // the request back, which succeeds only if the watch never took it.
+      const seeHowItEnded = `See what is still waiting with: zn-cloud conflicts ${quote(root)}`
+      for (;;) {
+        const answer = await takeAnswer(requests, root, id)
+        if (answer) return finish(answer)
+
+        if (context.stop.aborted) {
+          if (await withdrawRequest(requests, root, id)) {
+            throw new CliError('STOPPED', 'Stopped before the watch took this up. Nothing was changed.', EXIT.failed)
+          }
+          throw new CliError(
+            'HANDED_OVER',
+            `Stopped waiting, but the zn-cloud sync --watch that is using ${root} had already taken this up ` +
+              `and is carrying it out. ${seeHowItEnded}`,
+            EXIT.failed
+          )
+        }
+
+        const still = await currentHolder({
+          locksDir: host.paths.locksDir,
+          root,
+          now: context.now,
+          ...context.deps.timings?.lock
+        })
+        if (still === null || still.token !== holder.token) {
+          // The watch ended. Answering may have been the last thing it did.
+          const last = await takeAnswer(requests, root, id)
+          if (last) return finish(last)
+          // Never taken: the folder is free, or held by something new. Start over.
+          if (await withdrawRequest(requests, root, id)) break
+          await forgetRequest(requests, root, id)
+          throw new CliError(
+            'WATCH_ENDED',
+            `The zn-cloud sync --watch that was using ${root} stopped while it was carrying this out, ` +
+              `so how far it got is not known. ${seeHowItEnded}`,
+            EXIT.failed
+          )
+        }
+
+        if (Date.now() > giveUpAt) {
+          // Taking it back succeeds only while the watch has not taken it.
+          if (await withdrawRequest(requests, root, id)) {
             throw new CliError(
-              'NO_MERGED_FILE',
-              `The file for --merged could not be read: ${error.message}`,
+              'WATCH_SILENT',
+              `The zn-cloud sync --watch that is using ${root} (process ${holder.pid}) did not take this up. ` +
+                'Nothing was changed. Stop it, then run this again.',
               EXIT.refused
             )
-          })
+          }
+          // The watch has it. It will be answered, however long that takes:
+          // the watch going quiet for good shows as its lock going stale.
+        }
+        await pause(context)
       }
-      await host.sync.resolveConflict(root, resolution)
     }
+  }
+}
 
-    // The decision is made on this machine. The sync carries it to Cloud.
-    let report: SyncReport
-    try {
-      report = await syncAndRecord(context, root)
-    } catch (error) {
-      const worded = wordError(error)
+function pause(context: Context): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, context.deps.timings?.handoverPollMs ?? 200))
+}
+
+/** The work itself, done by whichever process holds the folder. */
+async function carryOut(context: Context, root: string, work: HandoverWork): Promise<Outcome> {
+  return work.kind === 'details' ? await bothVersions(context, root, work) : await settle(context, root, work)
+}
+
+async function bothVersions(
+  context: Context,
+  root: string,
+  work: Extract<HandoverWork, { kind: 'details' }>
+): Promise<Outcome> {
+  const { host } = context
+  const target = await findWaiting(host, root, work.wanted, work.cwd)
+  if (target.kind === 'settings') {
+    throw new CliError('NOT_WAITING', 'The settings question is answered from its two files.', EXIT.refused)
+  }
+  // Reading both versions may fetch Cloud's, into the folder's staging area.
+  const details = await host.sync.getConflict(root, target.conflict.id)
+  const guard =
+    (details.local.sha256 ? ` --local-sha ${details.local.sha256}` : '') +
+    (details.cloud.revision !== null ? ` --cloud-revision ${details.cloud.revision}` : '')
+  return {
+    exit: EXIT.ok,
+    data: {
+      folder: root,
+      ...target.file,
+      base: details.base,
+      local: details.local,
+      cloud: details.cloud,
+      suggested_text: details.suggested_text
+    },
+    lines: [
+      `${target.file.path}: ${target.file.what}`,
+      '',
+      `--- this machine${versionLabel(details.local)}`,
+      versionBody(details.local),
+      `--- Cloud${versionLabel(details.cloud)}`,
+      versionBody(details.cloud),
+      '',
+      `Settle: zn-cloud resolve ${quote(root)} ${quote(target.file.path)} --keep local|cloud|both${guard}`
+    ]
+  }
+}
+
+async function settle(
+  context: Context,
+  root: string,
+  work: Extract<HandoverWork, { kind: 'resolve' }>
+): Promise<Outcome> {
+  const { host } = context
+  const linked = await host.sync.linkedVault(root)
+  if (!linked) throw notLinked(root)
+  const target = await findWaiting(host, root, work.wanted, work.cwd)
+  const choice = work.choice
+
+  if (target.kind === 'settings') {
+    if (choice !== 'local' && choice !== 'cloud') {
       throw new CliError(
-        'RESOLVED_NOT_SYNCED',
-        `“${target.file.path}” is settled on this machine, but the sync after it did not finish: ` +
-          `${worded.message} Run: zn-cloud sync ${quote(root)}`,
-        worded.exit,
-        worded.detail
+        'USAGE',
+        'Vault settings are settled whole: --keep local or --keep cloud.',
+        EXIT.usage
       )
     }
-    out.answer({ resolved: { path: target.file.path, kept: choice }, ...syncAnswer(root, linked, report) }, [
+    await asThisDeviceIs(host, () => host.sync.resolveSettingsConflict(root, choice))
+  } else {
+    const details = await host.sync.getConflict(root, target.conflict.id)
+    // Settle what was compared. If either side moved on since, the choice
+    // was made about a version that no longer exists.
+    if (work.localSha !== null && work.localSha !== (details.local.sha256 ?? '')) {
+      throw changedSinceCompared(root, target.file.path, 'This machine’s version')
+    }
+    if (work.cloudRevision !== null && work.cloudRevision !== details.cloud.revision) {
+      throw changedSinceCompared(root, target.file.path, 'Cloud’s version')
+    }
+    const resolution: CloudSyncPendingConflictResolution = {
+      conflict_id: target.conflict.id,
+      choice,
+      expected_local_sha256: details.local.sha256,
+      expected_cloud_revision: details.cloud.revision
+    }
+    if (choice === 'both') {
+      resolution.keep_both_path =
+        work.as !== null
+          ? work.as.replaceAll('\\', '/')
+          : thisMachineCopyPath(details.local.path ?? target.conflict.path)
+    }
+    if (choice === 'merged') resolution.merged_text = work.mergedText ?? ''
+    await asThisDeviceIs(host, () => host.sync.resolveConflict(root, resolution))
+  }
+
+  // The decision is made on this machine. The sync carries it to Cloud.
+  let report: SyncReport
+  try {
+    report = await syncAndRecord(context, root)
+  } catch (error) {
+    const worded = wordError(error)
+    throw new CliError(
+      'RESOLVED_NOT_SYNCED',
+      `“${target.file.path}” is settled on this machine, but the sync after it did not finish: ` +
+        `${worded.message} Run: zn-cloud sync ${quote(root)}`,
+      worded.exit,
+      worded.detail
+    )
+  }
+  // On a read-only device a decision is settled on this machine alone.
+  const here = report.localOnly !== null
+  return {
+    exit: report.waiting.length > 0 ? EXIT.attention : EXIT.ok,
+    data: { resolved: { path: target.file.path, kept: choice }, ...syncAnswer(root, linked, report) },
+    lines: [
       `Settled “${target.file.path}”: ${
         choice === 'local'
-          ? 'this machine’s version is kept'
+          ? here
+            ? 'this machine’s version is kept here, and Cloud keeps its own'
+            : 'this machine’s version is kept'
           : choice === 'cloud'
             ? 'Cloud’s version is kept'
             : choice === 'both'
               ? 'both versions are kept as separate files'
-              : 'the merged text is kept'
+              : here
+                ? 'the merged text is kept here, and Cloud keeps its own'
+                : 'the merged text is kept'
       }.`,
       ...syncLines(root, linked, report)
-    ])
-    return report.waiting.length > 0 ? EXIT.attention : EXIT.ok
-  })
+    ]
+  }
 }
 
 type WaitingTarget =
   | { kind: 'settings'; file: WaitingFile }
   | { kind: 'file'; file: WaitingFile; conflict: CloudSyncPendingConflict }
 
-async function findWaiting(context: Context, root: string, wanted: string): Promise<WaitingTarget> {
-  const { host } = context
+async function findWaiting(
+  host: HeadlessHost,
+  root: string,
+  wanted: string,
+  cwd: string
+): Promise<WaitingTarget> {
   const pending = await host.sync.pendingConflicts(root)
   const settings = await host.sync.settingsConflict(root)
   const files = waitingFiles(pending, settings)
-  // A path as typed in a shell: maybe absolute, maybe relative to here, maybe
+  // A path as typed in a shell: maybe absolute, maybe relative to there, maybe
   // already relative to the vault.
-  const absolute = path.resolve(context.cwd, wanted)
+  const absolute = path.resolve(cwd, wanted)
   const names = new Set([
     wanted.replaceAll('\\', '/').replace(/^\.\//, ''),
     absolute.startsWith(`${root}${path.sep}`) ? absolute.slice(root.length + 1).split(path.sep).join('/') : ''

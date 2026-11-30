@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -7,6 +7,16 @@ import { parseArgs, wantsJson } from './args'
 import { COMMANDS, EXIT_CODE_HELP, commandHelp, mainHelp, usageLine } from './commands'
 import { CredentialStore } from './credentials'
 import { EXIT, wordError } from './errors'
+import {
+  answerRequest,
+  claimRequest,
+  leaveRequest,
+  parseRequest,
+  sweepLeftovers,
+  takeAnswer,
+  waitingRequests,
+  withdrawRequest
+} from './handover'
 import { MARK_PATH, behindTheMark, readMark, requireMark, writeMark } from './mark'
 import { resolvePaths } from './paths'
 import { overCapacity, syncNotes, thisMachineCopyPath, waitingFiles } from './report'
@@ -421,5 +431,111 @@ describe('wording an error for a command line', () => {
 
     expect(offline).toMatchObject({ code: 'OFFLINE', exit: EXIT.failed })
     expect(signedOut).toMatchObject({ code: 'SIGNED_OUT', exit: EXIT.signedOut })
+  })
+})
+
+describe('work handed to the run that holds a folder', () => {
+  const work = { kind: 'details', wanted: 'Trip.md', cwd: '/' } as const
+
+  it('is taken by the run or taken back by the command, never both', async () => {
+    const requests = await tempDir()
+    const root = await tempDir()
+
+    // Taken back first: the run finds nothing to take.
+    const withdrawn = await leaveRequest(requests, root, work)
+    expect(await withdrawRequest(requests, root, withdrawn)).toBe(true)
+    expect(await claimRequest(requests, root, withdrawn)).toBe(false)
+    expect(await withdrawRequest(requests, root, withdrawn)).toBe(false)
+
+    // Taken first: the command can no longer take it back, and so knows.
+    const taken = await leaveRequest(requests, root, work)
+    expect(await claimRequest(requests, root, taken)).toBe(true)
+    expect(await withdrawRequest(requests, root, taken)).toBe(false)
+    expect(await claimRequest(requests, root, taken)).toBe(false)
+    // A request the run has taken is no longer on the list of waiting ones.
+    expect(await waitingRequests(requests, root)).toEqual([])
+  })
+
+  it('is answered once, and the answer is gone when it has been read', async () => {
+    const requests = await tempDir()
+    const root = await tempDir()
+    const id = await leaveRequest(requests, root, work)
+    await claimRequest(requests, root, id)
+
+    expect(await takeAnswer(requests, root, id)).toBeNull()
+    await answerRequest(requests, root, id, { outcome: { exit: EXIT.ok, data: {}, lines: ['done'] } })
+
+    expect(await takeAnswer(requests, root, id)).toEqual({ outcome: { exit: EXIT.ok, data: {}, lines: ['done'] } })
+    expect(await takeAnswer(requests, root, id)).toBeNull()
+    expect(await readdir(path.join(requests, (await readdir(requests))[0]!))).toEqual([])
+  })
+
+  it('is listed oldest first, whatever order the files come in', async () => {
+    const requests = await tempDir()
+    const root = await tempDir()
+    const at = (minute: number) => ({ now: () => new Date(Date.UTC(2026, 10, 30, 12, minute)) })
+    const second = await leaveRequest(requests, root, work, at(2))
+    const third = await leaveRequest(requests, root, work, at(3))
+    const first = await leaveRequest(requests, root, work, at(1))
+
+    expect((await waitingRequests(requests, root)).map((request) => request.id)).toEqual([first, second, third])
+  })
+
+  it('is a request only when everything in it is what this client writes', () => {
+    const id = '0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f'
+    const good = { version: 1, id, created_at: '2026-11-30T12:00:00.000Z', pid: 4242, work }
+    const parses = (value: unknown): boolean => parseRequest(id, JSON.stringify(value)) !== null
+
+    expect(parses(good)).toBe(true)
+    expect(parses({ ...good, id: 'another-id' })).toBe(false)
+    expect(parses({ ...good, version: 2 })).toBe(false)
+    expect(parses({ ...good, created_at: undefined })).toBe(false)
+    expect(parses({ ...good, created_at: 'yesterday' })).toBe(false)
+    expect(parses({ ...good, pid: 0 })).toBe(false)
+    expect(parses({ ...good, pid: '4242' })).toBe(false)
+    expect(parses({ ...good, work: { kind: 'delete-everything', wanted: 'x', cwd: '/' } })).toBe(false)
+    expect(parses({ ...good, work: { kind: 'details', wanted: 7, cwd: '/' } })).toBe(false)
+    expect(parses([good])).toBe(false)
+    expect(parseRequest(id, '{ not json')).toBeNull()
+    // A decision: every part of it has to be the kind of thing it is.
+    const decision = {
+      kind: 'resolve',
+      wanted: 'Trip.md',
+      cwd: '/',
+      choice: 'both',
+      as: null,
+      mergedText: null,
+      localSha: null,
+      cloudRevision: 4
+    }
+    expect(parses({ ...good, work: decision })).toBe(true)
+    expect(parses({ ...good, work: { ...decision, choice: 'neither' } })).toBe(false)
+    expect(parses({ ...good, work: { ...decision, cloudRevision: '4' } })).toBe(false)
+    expect(parses({ ...good, work: { ...decision, as: 7 } })).toBe(false)
+  })
+
+  it('clears old answers and half-written files, and what a run that is gone had taken', async () => {
+    const requests = await tempDir()
+    const root = await tempDir()
+    const waiting = await leaveRequest(requests, root, work)
+    const taken = await leaveRequest(requests, root, work)
+    await claimRequest(requests, root, taken)
+    const directory = path.join(requests, (await readdir(requests))[0]!)
+    const long = new Date(Date.now() - 10 * 60_000)
+    const oldAnswer = path.join(directory, '11111111-2222-4333-8444-555555555555.response.json')
+    const newAnswer = path.join(directory, '66666666-7777-4888-8999-aaaaaaaaaaaa.response.json')
+    const halfWritten = path.join(directory, 'something.request.json.99.tmp')
+    for (const file of [oldAnswer, newAnswer, halfWritten]) await writeFile(file, '{}')
+    for (const file of [oldAnswer, halfWritten]) await utimes(file, long, long)
+
+    // While a run is at work, what it has taken stays.
+    await sweepLeftovers(requests, root, { interrupted: false, olderThanMs: 60_000 })
+    expect((await readdir(directory)).sort()).toEqual(
+      [`${taken}.claimed.json`, `${waiting}.request.json`, path.basename(newAnswer)].sort()
+    )
+
+    // A run that is starting clears what the last one took and never answered.
+    await sweepLeftovers(requests, root, { interrupted: true, olderThanMs: 60_000 })
+    expect((await readdir(directory)).sort()).toEqual([`${waiting}.request.json`, path.basename(newAnswer)].sort())
   })
 })

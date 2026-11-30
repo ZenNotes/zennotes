@@ -36,6 +36,15 @@ export function parseAccess(value: unknown): DeviceAccess | null {
   }
 }
 
+/**
+ * A device that was not given the ability to write may only read: it pulls,
+ * and nothing it does reaches Cloud. A service that says nothing about
+ * access (an older one) is one where every device may write.
+ */
+export function isReadOnly(access: DeviceAccess | null): boolean {
+  return access !== null && !access.abilities.includes('sync:write')
+}
+
 /** Kept beside the account record, so `status` can say it with no request. */
 export class AccessRecord {
   private readonly file: string
@@ -80,5 +89,7 @@ export function describeAccess(access: DeviceAccess): string {
           ? `the vault “${access.vaults[0]!.name}”`
           : `${access.vaults.length} vaults (${access.vaults.map((vault) => `“${vault.name}”`).join(', ')})`
   const until = access.expires_at ? `, until ${access.expires_at.slice(0, 10)}` : ''
-  return `This device may sync ${vaults}${until}.`
+  return isReadOnly(access)
+    ? `This device may read ${vaults}${until}. It is read only: nothing done here reaches Cloud while it is.`
+    : `This device may sync ${vaults}${until}.`
 }

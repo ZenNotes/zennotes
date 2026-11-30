@@ -57,8 +57,9 @@ is shortened here):
 - Show the user the address and the code from the first line, exactly as given, and
   ask them to open the address on any device, type the code and approve. The code is
   not a secret: it is useless without a second half that never leaves this machine.
-- On the approval page the user chooses which vaults this machine may sync. Do not
-  choose for them. The device can sync notes and nothing else.
+- On the approval page the user chooses which vaults this machine may sync, and whether
+  it may change notes or only read them. Do not choose for them. The device can sync
+  notes and nothing else.
 - The command then waits, up to ten minutes. If your own time limit for a command ends
   first, run `zn-cloud login --json` again: it picks the same code up (`"resumed": true`)
   and goes on waiting. Do not show the user a second code unless the code changed.
@@ -85,6 +86,22 @@ zn-cloud sync ~/notes --json                          # every time
   again after writing, so what you wrote reaches the user's other devices.
 - `sync --watch` keeps going until it is stopped, for a machine that should stay in
   step by itself. Run it as a background process, not as a command you wait on.
+
+## On a read-only device
+
+When the user approved the device as read only, `sync` only pulls. Its answer has
+`"read_only": true` and a `local_only` list: files that were changed, added, moved or
+deleted on this machine. Those stay on this machine and are not uploaded while the
+device is read only.
+
+- Never tell the user a change is saved to their notes when it is in `local_only`. Say
+  that it exists on this machine only.
+- If they want it in their notes, they change the device to "Can change notes" under
+  Connected apps on zennotes.org. The next `sync` then uploads everything that was
+  waiting, files deleted here included, so say what is on the list before they do. Do
+  not try to get around a read-only device.
+- A file changed here and in Cloud still waits for a decision. `--keep local` and
+  `--merged` keep that version on this machine, and Cloud keeps its own.
 
 ## Commands
 
@@ -127,8 +144,11 @@ on standard output. The `message` is written for the user: pass it on as it is.
 | `FOLDER_BUSY` | Another `zn-cloud` run has the folder. Wait for it, or stop it. |
 | `DESKTOP_SYNCS_FOLDER`, `OFFLINE_COPY` | The ZenNotes app owns this folder. Use another folder. |
 | `VAULT_ENCRYPTED` | An end-to-end encrypted vault. Not available here; stop. |
-| `VAULT_NOT_ALLOWED` | The user did not tick this vault when approving. Only they can change that, by signing in again. |
+| `VAULT_NOT_ALLOWED` | The user did not tick this vault when approving. Only they can change that, under Connected apps or by signing in again. |
+| `READ_ONLY_DEVICE` | The device may only read. Only the user can change that, under Connected apps. |
 | `FOLDER_NOT_MARKED`, `NO_FOLDER` | The folder is gone, empty or not the one that was linked, as when a disk is not mounted. Nothing was changed in Cloud. Tell the user; do not force it. |
+| `WATCH_SILENT` | A watch is holding the folder and did not take the request up. Nothing was changed. Tell the user. |
+| `WATCH_ENDED`, `HANDED_OVER` | The watch had taken the decision up, and how it ended is not known. Run `zn-cloud conflicts` on the folder to see what is still waiting before doing anything else, and do not send the same decision again blind. |
 | `OFFLINE` | No network. Nothing was lost; try again later. |
 
 ## When files are waiting for a decision
@@ -158,5 +178,6 @@ zn-cloud resolve ~/notes "Plans/Trip.md" --keep cloud \
   yes use `--merged <file>` in place of `--keep`.
 - If it answers `CHANGED_SINCE_COMPARED`, one side changed after you looked. Fetch both
   versions again and ask again.
-- `resolve` syncs when it is done. It is refused while `sync --watch` is running on the
-  folder: stop the watch, resolve, start the watch again.
+- `resolve` syncs when it is done. While `sync --watch` is running on the folder, the
+  watch carries the decision out and `resolve` still prints the answer. Do not stop a
+  watch in order to settle a file.

@@ -63,6 +63,9 @@ export function notLinked(folder: string): CliError {
   )
 }
 
+/** Where the owner of a device changes what it may sync and do. */
+export const CONNECTED_APPS = 'Connected apps on zennotes.org'
+
 /**
  * The engine words its errors for someone looking at the app ("choose Connect
  * ZenNotes Cloud in Settings"). The few a command line meets are said again
@@ -79,9 +82,18 @@ export function wordError(error: unknown): CliError {
   if (serviceCode === 'VAULT_NOT_ALLOWED') {
     return new CliError(
       'VAULT_NOT_ALLOWED',
-      'This device may not sync that vault: its sign-in was approved for chosen vaults ' +
-        'only. `zn-cloud status` says which. To choose others, run zn-cloud logout, then ' +
-        'zn-cloud login, and tick them when you approve.',
+      'This device may not sync that vault: it was given chosen vaults only, and ' +
+        '`zn-cloud status` says which. To give it this one, change the device under ' +
+        `${CONNECTED_APPS}, then run this again.`,
+      EXIT.refused,
+      copy.detail
+    )
+  }
+  if (serviceCode === 'READ_ONLY_DEVICE') {
+    return new CliError(
+      'READ_ONLY_DEVICE',
+      'This device is read only, so it cannot change anything in Cloud. To let it, change ' +
+        `the device under ${CONNECTED_APPS}, then run this again.`,
       EXIT.refused,
       copy.detail
     )

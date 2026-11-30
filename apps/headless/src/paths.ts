@@ -1,5 +1,6 @@
 import os from 'node:os'
 import path from 'node:path'
+import { commandLineStateDir, desktopDataDirs } from '@zennotes/cloud-node/cloud-sync-hosts'
 
 /** Every place this client reads or writes outside a vault. */
 export interface HeadlessPaths {
@@ -15,6 +16,8 @@ export interface HeadlessPaths {
   locksDir: string
   /** One record per linked folder: where it is and how its last run went. */
   foldersDir: string
+  /** Decisions handed to a run that is holding a folder, and its answers. */
+  requestsDir: string
   /** Where a ZenNotes app on this machine keeps its data, to see what it syncs. */
   desktopDataDirs: string[]
 }
@@ -33,43 +36,28 @@ export function resolvePaths(
   const home = environment.home ?? os.homedir()
   const set = (name: string): string | null => env[name]?.trim() || null
 
-  const configDir =
+  const configDir = path.resolve(
     set('ZENNOTES_CONFIG_DIR') ??
-    (set('XDG_CONFIG_HOME')
-      ? path.join(set('XDG_CONFIG_HOME')!, 'zennotes')
-      : platform === 'win32'
-        ? path.join(set('APPDATA') ?? path.join(home, 'AppData', 'Roaming'), 'zennotes')
-        : path.join(home, '.config', 'zennotes'))
+      (set('XDG_CONFIG_HOME')
+        ? path.join(set('XDG_CONFIG_HOME')!, 'zennotes')
+        : platform === 'win32'
+          ? path.join(set('APPDATA') ?? path.join(home, 'AppData', 'Roaming'), 'zennotes')
+          : path.join(home, '.config', 'zennotes'))
+  )
 
-  const stateDir =
-    set('ZENNOTES_CLOUD_HOME') ??
-    (set('XDG_STATE_HOME')
-      ? path.join(set('XDG_STATE_HOME')!, 'zennotes-cloud')
-      : platform === 'win32'
-        ? path.join(set('LOCALAPPDATA') ?? path.join(home, 'AppData', 'Local'), 'zennotes-cloud')
-        : path.join(home, '.local', 'state', 'zennotes-cloud'))
-
-  // Electron's `userData` for an app named ZenNotes. A development build can
-  // be pointed elsewhere with the same variable the app itself reads.
-  const desktopDefault =
-    platform === 'darwin'
-      ? path.join(home, 'Library', 'Application Support', 'ZenNotes')
-      : platform === 'win32'
-        ? path.join(set('APPDATA') ?? path.join(home, 'AppData', 'Roaming'), 'ZenNotes')
-        : path.join(set('XDG_CONFIG_HOME') ?? path.join(home, '.config'), 'ZenNotes')
-  const desktopOverride = set('ZENNOTES_USER_DATA_PATH')
-  const desktopDataDirs = desktopOverride
-    ? [path.resolve(desktopOverride), desktopDefault]
-    : [desktopDefault]
+  // Where this client's state is, and where the app's is, are each known in
+  // one place that both programs read: each has to find the other's links.
+  const stateDir = commandLineStateDir({ env, platform, home })
 
   return {
-    configDir: path.resolve(configDir),
-    tokenFile: path.join(path.resolve(configDir), 'cloud.json'),
-    stateDir: path.resolve(stateDir),
-    accountDir: path.join(path.resolve(stateDir), 'account'),
-    syncDir: path.join(path.resolve(stateDir), 'cloud-sync'),
-    locksDir: path.join(path.resolve(stateDir), 'locks'),
-    foldersDir: path.join(path.resolve(stateDir), 'folders'),
-    desktopDataDirs
+    configDir,
+    tokenFile: path.join(configDir, 'cloud.json'),
+    stateDir,
+    accountDir: path.join(stateDir, 'account'),
+    syncDir: path.join(stateDir, 'cloud-sync'),
+    locksDir: path.join(stateDir, 'locks'),
+    foldersDir: path.join(stateDir, 'folders'),
+    requestsDir: path.join(stateDir, 'requests'),
+    desktopDataDirs: desktopDataDirs({ env, platform, home })
   }
 }
