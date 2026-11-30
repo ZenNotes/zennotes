@@ -397,7 +397,7 @@ export function portableConfigDir(): string {
 /**
  * The token `zn connect` saved for a server, or null (#830): zn's
  * credentials.toml beside config.toml, read under zn's rules (see
- * main/remote/zn-credentials). Settings → MCP can put the app's own token
+ * main/remote/zn-credentials). Settings → Connectors can put the app's own token
  * there too.
  */
 export async function readSavedServerToken(baseUrl: string): Promise<string | null> {

@@ -4,7 +4,7 @@
  * The Go zn owns the format (ZenNotes/tui, internal/config/workspaces.go): a
  * private file with one `[tokens]` table keyed by the server URL trimmed,
  * without trailing slashes, and lowercased. `zn connect` writes it, both MCP
- * servers read it when they follow the app to a server, and Settings → MCP
+ * servers read it when they follow the app to a server, and Settings → Connectors
  * writes the app's own token there when the user asks. Every writer keeps
  * zn's rules: the other tokens survive, the file stays private, and a file
  * that cannot be read as that format is never replaced, because the tokens in

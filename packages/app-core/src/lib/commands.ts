@@ -2931,6 +2931,19 @@ export function buildCommands(options?: { includeUnavailable?: boolean }): Comma
         requestSettingsTarget('cli')
         getState().setSettingsOpen(true)
       }
+    },
+    {
+      id: 'connectors.openSettings',
+      title: 'Open Connectors Settings',
+      category: 'App',
+      keywords: 'connectors agent skills mcp ai assistant claude codex cursor gemini copilot hermes opencode install',
+      // Agent skills and the MCP installers both write into this machine's
+      // agent folders, so the page has nothing to offer anywhere else.
+      host: () => onDesktop(),
+      run: () => {
+        requestSettingsTarget('connectors')
+        getState().setSettingsOpen(true)
+      }
     }
   )
 

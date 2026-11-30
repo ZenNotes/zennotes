@@ -48,6 +48,13 @@ import {
   type McpServerRuntime,
   type McpServerTokenState,
 } from "@shared/mcp-clients";
+import {
+  AGENT_SKILLS_CLIENTS,
+  type AgentSkillsClientId,
+  type AgentSkillsInstallState,
+  type AgentSkillsStatus,
+} from "@shared/agent-skills-clients";
+import { humanIpcError } from "../lib/ipc-error";
 import { normalizeTasksExcludedFolder } from "@shared/tasks-excluded-folders";
 import {
   DEFAULT_TYPST_PREAMBLE_FOLDER as TYPST_PREAMBLE_FOLDER,
@@ -1578,7 +1585,9 @@ export function SettingsModal(): JSX.Element {
           ? "vault"
           : initialSettingsTarget === "unsplash"
             ? "typography"
-            : initialSettingsTarget ?? "appearance",
+            : initialSettingsTarget === "connectors"
+              ? "mcp"
+              : initialSettingsTarget ?? "appearance",
   );
   // Per-category active sub-tab (dense categories split their content into sub-tabs).
   const [activeSubTabByCategory, setActiveSubTabByCategory] = useState<
@@ -6284,11 +6293,25 @@ export function SettingsModal(): JSX.Element {
       ),
     },
     {
+      // The id stays `mcp`: it is what a remembered category and every search
+      // jump name. The page is called Connectors because it now holds both
+      // ways an agent reaches a vault, and the docs use that word.
       id: "mcp",
-      title: "MCP",
+      title: "Connectors",
       description:
-        "Expose your vault to Claude Code, Claude Desktop, and Codex via the Model Context Protocol.",
+        "Let AI agents work in your vault, through agent skills and the MCP server.",
       keywords: [
+        "connectors",
+        "connector",
+        "skills",
+        "agent skills",
+        "ai",
+        "assistant",
+        "cursor",
+        "gemini",
+        "copilot",
+        "hermes",
+        "opencode",
         "mcp",
         "claude",
         "claude code",
@@ -6302,6 +6325,27 @@ export function SettingsModal(): JSX.Element {
         "model context protocol",
       ],
       searchItems: [
+        {
+          id: "agent-skills",
+          title: "Agent skills",
+          description:
+            "Teach an agent how this vault’s notes, tasks and databases are written.",
+          keywords: [
+            "skills",
+            "agent",
+            "connectors",
+            "claude",
+            "codex",
+            "cursor",
+            "gemini",
+            "copilot",
+            "hermes",
+            "opencode",
+            "install",
+            "uninstall",
+            "save a copy",
+          ],
+        },
         {
           id: "mcp-server",
           title: "MCP server",
@@ -10326,8 +10370,8 @@ function McpSettings(): JSX.Element {
     return (
       <div className="space-y-6">
         <Section
-          title="Server"
-          description="MCP integrations are set up from the ZenNotes desktop app."
+          title="MCP server"
+          description="Connectors are set up from the ZenNotes desktop app."
           settingId="mcp-server"
         >
           <div className="px-5 py-4">
@@ -10352,8 +10396,10 @@ function McpSettings(): JSX.Element {
 
   return (
     <div className="space-y-6">
+      <AgentSkillsSetting />
+
       <Section
-        title="Server"
+        title="MCP server"
         description="ZenNotes bundles a local MCP server that every client below connects to. It uses the packaged Electron binary in plain-Node mode, so no separate Node install is required."
         settingId="mcp-server"
       >
@@ -10402,7 +10448,7 @@ function McpSettings(): JSX.Element {
       </Section>
 
       <Section
-        title="Integrations"
+        title="MCP integrations"
         description={
           "Pick the clients you want connected to this vault. Install writes a managed ZenNotes entry into that client\u2019s config; Uninstall removes just that entry."
         }
@@ -10462,10 +10508,297 @@ function UsageCountSetting(): JSX.Element {
   );
 }
 
+/** What each install state shows: a chip, the action that moves it forward,
+ *  and a line only where the state needs explaining. */
+const AGENT_SKILLS_STATE_VIEW: Record<
+  AgentSkillsInstallState,
+  {
+    chip: string;
+    tone: "ok" | "warn" | "off";
+    install: string | null;
+    uninstall: boolean;
+    note?: string;
+  }
+> = {
+  "not-installed": {
+    chip: "Not installed",
+    tone: "off",
+    install: "Install",
+    uninstall: false,
+  },
+  installed: { chip: "Installed", tone: "ok", install: null, uninstall: true },
+  outdated: {
+    chip: "Needs update",
+    tone: "warn",
+    install: "Update",
+    uninstall: true,
+  },
+  modified: {
+    chip: "Changed",
+    tone: "warn",
+    install: "Reinstall",
+    uninstall: true,
+    note: "A file was edited after ZenNotes installed it. Reinstall replaces it.",
+  },
+  foreign: {
+    chip: "Already there",
+    tone: "off",
+    install: null,
+    uninstall: false,
+    note: "Not installed by ZenNotes, so left as it is.",
+  },
+};
+
+/**
+ * Settings → Connectors → Agent skills: copies the skills that teach an agent
+ * the vault's formats into that agent's own skills folder. Main resolves every
+ * folder and keeps a receipt of what it wrote, so this page only names an
+ * agent and shows the state that comes back.
+ */
+function AgentSkillsSetting(): JSX.Element | null {
+  const [statuses, setStatuses] = useState<AgentSkillsStatus[] | null>(null);
+  const [busyId, setBusyId] = useState<AgentSkillsClientId | "export" | null>(
+    null,
+  );
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  // Desktop only: a bridge without it has no agent folders to write into.
+  const supported = typeof window.zen.agentSkillsGetStatuses === "function";
+
+  const refresh = useCallback(async (): Promise<void> => {
+    try {
+      setStatuses((await window.zen.agentSkillsGetStatuses?.()) ?? []);
+      setError(null);
+    } catch (err) {
+      setError(humanIpcError(err, "The skills could not be changed."));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!supported) return;
+    void refresh();
+    // Skills change outside the app too (a marketplace install, an edit in
+    // another window): look again when this window comes back to the front.
+    const onFocus = (): void => void refresh();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [refresh, supported]);
+
+  if (!supported) return null;
+
+  const run = async (
+    id: AgentSkillsClientId,
+    action: (
+      id: AgentSkillsClientId,
+    ) => Promise<AgentSkillsStatus> | undefined,
+  ): Promise<void> => {
+    setBusyId(id);
+    setSaved(null);
+    try {
+      const next = await action(id);
+      if (next) {
+        setStatuses(
+          (current) =>
+            current?.map((status) => (status.id === id ? next : status)) ??
+            null,
+        );
+      }
+      setError(null);
+    } catch (err) {
+      setError(humanIpcError(err, "The skills could not be changed."));
+      // A refused install changed nothing, but say what is there now.
+      void refresh();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const saveCopy = async (): Promise<void> => {
+    setBusyId("export");
+    setSaved(null);
+    try {
+      const result = await window.zen.agentSkillsExport?.();
+      if (result) {
+        setSaved(
+          `Saved ${result.skills.length} skills to ${result.directory}`,
+        );
+      }
+      setError(null);
+    } catch (err) {
+      setError(humanIpcError(err, "The skills could not be changed."));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <Section
+      title="Agent skills"
+      description={
+        "Teach an agent how this vault’s notes, tasks and databases are written."
+      }
+      settingId="agent-skills"
+    >
+      {statuses == null ? (
+        <InlineNote>{"Checking…"}</InlineNote>
+      ) : (
+        <div className="divide-y divide-paper-300/45">
+          {AGENT_SKILLS_CLIENTS.map((descriptor) => {
+            const status = statuses.find((s) => s.id === descriptor.id);
+            if (!status) return null;
+            return (
+              <AgentSkillsRow
+                key={descriptor.id}
+                title={descriptor.label}
+                description={descriptor.description}
+                status={status}
+                busy={busyId === descriptor.id}
+                disabled={busyId !== null}
+                onInstall={() =>
+                  void run(descriptor.id, (id) =>
+                    window.zen.agentSkillsInstall?.(id),
+                  )
+                }
+                onUninstall={() =>
+                  void run(descriptor.id, (id) =>
+                    window.zen.agentSkillsUninstall?.(id),
+                  )
+                }
+                onCopyFolder={() =>
+                  window.zen.clipboardWriteText(status.skillsDir)
+                }
+              />
+            );
+          })}
+          <div className="flex items-start justify-between gap-4 px-5 py-4">
+            <div className="min-w-0">
+              <div className="text-sm font-medium text-ink-900">
+                Another agent
+              </div>
+              <div className="mt-1 text-xs leading-5 text-ink-500">
+                Save the skill folders into its skills folder.
+              </div>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={busyId !== null}
+              onClick={() => void saveCopy()}
+            >
+              {"Save a copy…"}
+            </Button>
+          </div>
+        </div>
+      )}
+      {saved && <InlineNote>{saved}</InlineNote>}
+      {error && (
+        <InlineNote>
+          <span className="text-ink-900">Something went wrong:</span> {error}
+        </InlineNote>
+      )}
+    </Section>
+  );
+}
+
+function AgentSkillsRow({
+  title,
+  description,
+  status,
+  busy,
+  disabled,
+  onInstall,
+  onUninstall,
+  onCopyFolder,
+}: {
+  title: string;
+  description?: string;
+  status: AgentSkillsStatus;
+  busy: boolean;
+  disabled: boolean;
+  onInstall: () => void;
+  onUninstall: () => void;
+  onCopyFolder: () => void;
+}): JSX.Element {
+  const view = AGENT_SKILLS_STATE_VIEW[status.state];
+  return (
+    <div
+      className="flex flex-col gap-3 px-5 py-4"
+      data-agent-skills-client={status.id}
+      data-agent-skills-state={status.state}
+    >
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="text-sm font-medium text-ink-900">{title}</span>
+            <span
+              className={[
+                "rounded-full border px-2 py-0.5 text-2xs font-medium uppercase tracking-[0.14em]",
+                statusChipClass(view.tone),
+              ].join(" ")}
+            >
+              {view.chip}
+            </span>
+          </div>
+          {description && (
+            <div className="mt-1 text-xs leading-5 text-ink-500">
+              {description}
+            </div>
+          )}
+          {view.note && (
+            <div className="mt-1.5 text-xs leading-5 text-ink-500">
+              {view.note}
+            </div>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {view.install && (
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={disabled}
+              onClick={onInstall}
+            >
+              {busy ? "Working…" : view.install}
+            </Button>
+          )}
+          {view.uninstall && (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={disabled}
+              onClick={onUninstall}
+            >
+              Uninstall
+            </Button>
+          )}
+        </div>
+      </div>
+      <div className="flex items-center gap-2 border-t border-paper-300/45 pt-2 text-xs text-ink-500">
+        <span className="text-2xs font-medium uppercase tracking-[0.14em] text-ink-400">
+          Folder
+        </span>
+        <code
+          className="min-w-0 flex-1 truncate font-mono text-xs text-ink-600"
+          title={status.skillsDir}
+        >
+          {status.skillsDir}
+        </code>
+        <button
+          type="button"
+          onClick={onCopyFolder}
+          className="shrink-0 rounded-md border border-paper-300/70 bg-paper-100/80 px-2 py-0.5 text-2xs font-medium text-ink-700 transition-colors hover:bg-paper-200"
+        >
+          Copy
+        </button>
+      </div>
+    </div>
+  );
+}
+
 const NO_SERVER_TOKEN: McpServerTokenState = { kind: "none", reason: "local" };
 
 /**
- * Settings → MCP → Server token (#830): lets assistants use the token of the
+ * Settings → Connectors → Server token (#830): lets assistants use the token of the
  * ZenNotes Server the app is on, without a terminal. Main reads the server and
  * the token from its own config and reports only the state of zn's token
  * file, so the token never reaches this page.

@@ -311,6 +311,19 @@ import {
   type ServerTokenPaths,
   type ServerTokenTarget,
 } from "./mcp-server-token";
+import {
+  exportAgentSkills,
+  getAgentSkillsStatuses,
+  installAgentSkills,
+  refreshInstalledAgentSkills,
+  uninstallAgentSkills,
+  type AgentSkillsContext,
+} from "./agent-skills";
+import { AGENT_SKILLS_BUNDLE } from "./agent-skills-bundle";
+import {
+  isAgentSkillsClientId,
+  type AgentSkillsClientId,
+} from "@shared/agent-skills-clients";
 import { normalizeBaseUrl } from "./remote/connection";
 import {
   getCliInstallStatus,
@@ -3391,7 +3404,30 @@ function serverTokenPaths(): ServerTokenPaths {
   };
 }
 
-/** The server Settings → MCP → Server token is about: the persisted
+/** What Settings → Connectors → Agent skills works from: this machine's home
+ *  and environment, the skills this build carries, and the app's record of
+ *  the copies it installed. */
+function agentSkillsContext(): AgentSkillsContext {
+  return {
+    homeDir: app.getPath("home"),
+    env: process.env,
+    receiptsPath: path.join(
+      app.getPath("userData"),
+      "agent-skills",
+      "installed.json",
+    ),
+    bundle: AGENT_SKILLS_BUNDLE,
+  };
+}
+
+/** The renderer names an agent and nothing else. An id the list does not
+ *  hold is refused before any path is built from it. */
+function requireAgentSkillsClient(id: unknown): AgentSkillsClientId {
+  if (!isAgentSkillsClientId(id)) throw new Error("Unknown agent.");
+  return id;
+}
+
+/** The server Settings → Connectors → Server token is about: the persisted
  *  workspace, because that is what both MCP servers read to follow the app,
  *  picked the same way (the configured profile, else one with the same URL),
  *  with the token the app connects to it with. */
@@ -6430,6 +6466,41 @@ function registerIpc(): void {
       await removeServerToken(await serverTokenTarget(), serverTokenPaths()),
   );
   handle(
+    IPC.AGENT_SKILLS_STATUS,
+    async () => await getAgentSkillsStatuses(agentSkillsContext()),
+  );
+  handle(
+    IPC.AGENT_SKILLS_INSTALL,
+    async (_e, id: unknown) =>
+      await installAgentSkills(
+        requireAgentSkillsClient(id),
+        agentSkillsContext(),
+      ),
+  );
+  handle(
+    IPC.AGENT_SKILLS_UNINSTALL,
+    async (_e, id: unknown) =>
+      await uninstallAgentSkills(
+        requireAgentSkillsClient(id),
+        agentSkillsContext(),
+      ),
+  );
+  // Save a copy: the folder comes from the system picker, in this process.
+  // The renderer never names where the skills are written.
+  handle(IPC.AGENT_SKILLS_EXPORT, async (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const options: Electron.OpenDialogOptions = {
+      title: "Choose the agent’s skills folder",
+      properties: ["openDirectory", "createDirectory"],
+      buttonLabel: "Save Skills Here",
+    };
+    const result = win
+      ? await dialog.showOpenDialog(win, options)
+      : await dialog.showOpenDialog(options);
+    if (result.canceled || result.filePaths.length === 0) return null;
+    return await exportAgentSkills(result.filePaths[0], AGENT_SKILLS_BUNDLE);
+  });
+  handle(
     IPC.MCP_GET_INSTRUCTIONS,
     async (): Promise<McpInstructionsPayload> => {
       const custom = await readCustomInstructions();
@@ -7465,6 +7536,10 @@ app.whenReady().then(async () => {
   void flushPendingFloatingNoteRequests();
   scheduleBackgroundAppUpdateCheck();
   scheduleCliUpdateChecks();
+  // An app update may carry newer agent skills: bring the copies this app
+  // installed up to them. Copies somebody edited, and copies the app never
+  // wrote, are left as they are. It never throws and nothing waits on it.
+  void refreshInstalledAgentSkills(agentSkillsContext());
 
   try {
     const { keepRunningInTray: trayOn } = await loadConfig();

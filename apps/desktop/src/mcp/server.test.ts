@@ -380,7 +380,7 @@ describe('describeToolError', () => {
     vi.stubEnv('ZENNOTES_REMOTE_TOKEN', '')
     const text = describeToolError(rejected(), server(null))
     expect(text).toContain('no valid token')
-    expect(text).toContain('Let assistants use it under Settings → MCP → Server token')
+    expect(text).toContain('Let assistants use it under Settings → Connectors → Server token')
     expect(text).toContain('`zn connect https://notes.example.com --no-default`')
     expect(text).toContain('the next call uses it')
   })
@@ -644,7 +644,7 @@ describe('runMcpServer follows the target it is given (#831)', () => {
         remoteWorkspaceProfileId: 'srv',
         remoteWorkspaceProfiles: [{ id: 'srv', name: 'Server', baseUrl, vaultPath: '/srv/notes' }]
       })
-      // No flags: the entry Settings → MCP installs when zn is not the app's own.
+      // No flags: the entry Settings → Connectors installs when zn is not the app's own.
       const s = await session()
       const before = await s.vaultInfo()
       expect(before.error).toContain('no valid token')

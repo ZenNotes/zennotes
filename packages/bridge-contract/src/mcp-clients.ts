@@ -35,7 +35,7 @@ export interface McpServerRuntime {
 }
 
 /**
- * Settings → MCP → Server token (#830): whether assistants can authenticate
+ * Settings → Connectors → Server token (#830): whether assistants can authenticate
  * to the ZenNotes Server the app is connected to, through the token file
  * `zn connect` writes. The main process works it out from its own config;
  * it never carries the token itself.

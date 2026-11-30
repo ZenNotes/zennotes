@@ -51,7 +51,7 @@ export function isRecordedTool(name: string): boolean {
 }
 
 /**
- * Settings → MCP → "Review agent edits", from the portable config file the
+ * Settings → Connectors → "Review agent edits", from the portable config file the
  * app writes (`[mcp] review_agent_edits`). On when the file or the key is
  * missing, matching the app's default; off stops recording, and records
  * already written stay reviewable.

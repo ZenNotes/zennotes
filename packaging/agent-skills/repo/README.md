@@ -13,6 +13,12 @@ agent's privacy policy before pointing it at a vault with sensitive notes.
 
 ## Install
 
+### From the ZenNotes desktop app
+
+Settings, Connectors, Agent skills: choose **Install** beside your agent. ZenNotes
+copies the skills into that agent's skills folder and keeps its copy up to date. Use
+either this or one of the ways below, not both, or the agent sees every skill twice.
+
 ### Claude Code
 
 Inside a Claude Code session, in one step:

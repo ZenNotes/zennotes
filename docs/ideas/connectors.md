@@ -274,6 +274,47 @@ Rules this has to meet:
   says: a connector sends nothing by itself, and whatever an agent reads becomes part of
   that agent's conversation under that vendor's policy.
 
+### Built so far
+
+The desktop side, on branch `feat/agent-skills`, 2026-11-30. Not committed.
+
+- **The page is Connectors.** The Settings category keeps its id (`mcp`) and takes the
+  new name, with the MCP sections under it labelled as MCP. Hints and help that said
+  "Settings → MCP" say "Settings → Connectors".
+- **Agent skills, by copy.** Seven agents with a known skills folder: Claude Code, Codex
+  (the shared `~/.agents/skills`), Cursor, Gemini CLI, GitHub Copilot, Hermes Agent and
+  OpenCode. The folders are the ones the `skills` installer uses for the same agents, so
+  both tools agree. The skills are inlined into the main bundle as text, so there is no
+  packaged path to get wrong.
+- **Receipts.** `apps/desktop/src/main/agent-skills.ts` records the folder and a hash of
+  each file it writes, and from that tells five states apart: not installed, installed,
+  needs update, changed, already there. It never writes over skills it did not install,
+  never writes through a skill folder that is a link, keeps a file somebody edited when
+  uninstalling, and brings an untouched older copy up to date at launch.
+- **Save a copy…** for any agent not listed. The folder comes from the system picker in
+  the main process.
+- **Keyboard.** Open Connectors Settings in the palette, `:connectors`, and Settings
+  search under "connectors", "skills" and the agents' names.
+- **Help.** A how-to card (Connect an AI agent), the `:connectors` entry, the MCP card's
+  lead, and a Connectors section in `docs/reference/settings-reference.md`.
+- **Checked** by 21 unit tests on a scratch home, and by driving the built app over CDP
+  (32 checks: install, the edited copy, reinstall, save a copy, uninstall, the foreign
+  copy left alone, the update at launch).
+
+Different from the design above:
+
+- No "Copy command" rows yet. A marketplace command only works once the public
+  repository exists, and a row that fails is worse than no row. They join the list when
+  the repository is published.
+- The page looks again when the window regains focus, since skills change outside the
+  app.
+
+Still to do in Phase 2:
+
+- The website: `zennotes.org/connectors`, the docs section, and "Settings → MCP" in the
+  existing docs. It is a separate repository.
+- ZenNotes/tui: its token hint still names "Settings > MCP".
+
 ## Phase 3: listings
 
 Each row is an outward-facing act on one of Adib's accounts and needs his go-ahead at
