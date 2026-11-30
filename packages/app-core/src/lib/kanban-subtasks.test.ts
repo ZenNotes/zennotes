@@ -157,6 +157,23 @@ describe('cardsMatchingFilter (#1028)', () => {
     ).toEqual(['Other'])
     expect(cardsMatchingFilter(folded.cards, folded.subtasksByCard, '', null)).toBe(folded.cards)
   })
+
+  it('does the same for where: terms', () => {
+    const tasks = parse([
+      '- [ ] Launch',
+      '  - [ ] email #urgent',
+      '- [ ] Other #urgent',
+      '- [x] Shipped',
+      '  - [ ] follow up #urgent due:2026-12-01'
+    ])
+    const folded = foldSubtasks(tasks)
+    const left = (query: string, today?: Date): string[] =>
+      cardsMatchingFilter(folded.cards, folded.subtasksByCard, query, null, today).map((t) => t.content)
+    expect(left('where: #urgent is:open')).toEqual(['Launch', 'Other #urgent', 'Shipped'])
+    expect(left('where: #urgent -email -follow')).toEqual(['Other #urgent'])
+    expect(left('where: due:today', new Date(2026, 11, 1, 9))).toEqual(['Shipped'])
+    expect(left('where: due:today', new Date(2026, 11, 2, 9))).toEqual([])
+  })
 })
 
 /** The editor's chip counts from CodeMirror's Markdown tree; the card counts

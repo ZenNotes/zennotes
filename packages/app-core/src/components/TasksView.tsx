@@ -7,7 +7,13 @@ import {
   type VaultTask
 } from '@shared/tasks'
 import { buildDailyNoteDateByPath } from '../lib/vault-layout'
-import { computeTasksRender, filterTasks, isOverdue, noteTagsByPath } from '../lib/tasks-filter'
+import {
+  TASK_FILTER_HINT,
+  computeTasksRender,
+  filterTasks,
+  isOverdue,
+  noteTagsByPath
+} from '../lib/tasks-filter'
 import { forwardTaskWithPicker } from '../lib/forward-task'
 import { TasksRow } from './TasksRow'
 import { TasksCalendar } from './TasksCalendar'
@@ -139,6 +145,12 @@ export function TasksView(): JSX.Element {
   // options and card-order persistence must keep seeing every task).
   // A file task also matches the tags written in its note's body (#1008).
   const noteTags = useMemo(() => noteTagsByPath(notes), [notes])
+  // "Today" is computed once per render from the clock: stable enough for a
+  // single view session. If the user leaves the view past midnight and comes
+  // back, reopening the view is sufficient to refresh the anchor. The filter
+  // reads it too (`where: due:today`), so every sub-view counts from one day.
+  const today = useMemo(() => new Date(), [])
+  const todayIso = useMemo(() => toIsoDateLocal(today), [today])
   // Empty tasks (a template's bare `- [ ]`) leave the list and the calendar
   // here (#1026). The board gets every task and hides them itself, off its
   // visible columns only, so its saved card arrangement keeps them.
@@ -151,12 +163,13 @@ export function TasksView(): JSX.Element {
   // What the list and the calendar left out, under the same filter as what
   // they show (both list every task, the calendar its undated ones apart).
   const hiddenEmpty = useMemo(
-    () => (hideEmptyTasks ? filterTasks(tasks.filter(isEmptyTask), filter, noteTags).length : 0),
-    [tasks, hideEmptyTasks, filter, noteTags]
+    () =>
+      hideEmptyTasks ? filterTasks(tasks.filter(isEmptyTask), filter, noteTags, today).length : 0,
+    [tasks, hideEmptyTasks, filter, noteTags, today]
   )
   const filteredTasks = useMemo(
-    () => filterTasks(shownTasks, filter, noteTags),
-    [shownTasks, filter, noteTags]
+    () => filterTasks(shownTasks, filter, noteTags, today),
+    [shownTasks, filter, noteTags, today]
   )
   // The board's handle for `:wip` and `:color`, which need the column under
   // its cursor.
@@ -275,12 +288,6 @@ export function TasksView(): JSX.Element {
   // One bulk action at a time: a second `x` while a batch is still writing
   // would plan against tasks the first is about to change.
   const bulkBusyRef = useRef(false)
-
-  // "Today" is computed once per render from the clock — stable enough for a
-  // single view session. If the user leaves the view past midnight and comes
-  // back, reopening the view is sufficient to refresh the anchor.
-  const today = useMemo(() => new Date(), [])
-  const todayIso = useMemo(() => toIsoDateLocal(today), [today])
 
   const render = useMemo(() => {
     const linger = lingerRef.current
@@ -1458,6 +1465,7 @@ export function TasksView(): JSX.Element {
             ref={filterRef}
             type="text"
             placeholder={vimMode ? 'Filter…  /  to focus' : 'Filter…'}
+            title={TASK_FILTER_HINT}
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             onKeyDown={(e) => {

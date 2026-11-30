@@ -1326,7 +1326,7 @@ export function TasksKanban({
           // to be a card of its own, and the query should still find it.
           withVisibleCards(
             column,
-            cardsMatchingFilter(column.tasks, folded.subtasksByCard, filterQuery, noteTags),
+            cardsMatchingFilter(column.tasks, folded.subtasksByCard, filterQuery, noteTags, today),
             today
           )
         )

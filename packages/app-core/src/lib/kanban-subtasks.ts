@@ -136,7 +136,8 @@ export function cardsMatchingFilter(
   cards: VaultTask[],
   subtasksByCard: ReadonlyMap<string, readonly CardSubtask[]>,
   query: string,
-  noteTags: NoteTagsByPath | null | undefined
+  noteTags: NoteTagsByPath | null | undefined,
+  today?: Date
 ): VaultTask[] {
   if (!query.trim()) return cards
   const candidates: VaultTask[] = []
@@ -144,7 +145,7 @@ export function cardsMatchingFilter(
     candidates.push(card)
     for (const { task } of subtasksByCard.get(card.id) ?? []) candidates.push(task)
   }
-  const matched = new Set(filterTasks(candidates, query, noteTags).map((task) => task.id))
+  const matched = new Set(filterTasks(candidates, query, noteTags, today).map((task) => task.id))
   return cards.filter(
     (card) =>
       matched.has(card.id) ||

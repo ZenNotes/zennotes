@@ -146,6 +146,85 @@ describe('filterTasks: tags in a file task\'s body (#1008)', () => {
   })
 })
 
+describe('filterTasks: where: terms', () => {
+  // The grammar itself is the shared table in @shared/task-where; these cover
+  // what filterTasks adds around it.
+  const today = new Date(2026, 11, 1, 9)
+  const email = task('launch.md', 0, { content: 'Write the email', tags: ['proj/test'], due: '2026-12-01' })
+  const venue = task('launch.md', 1, { content: 'Book the venue', tags: ['proj/test'], inProgress: true })
+  const badges = task('launch.md', 2, { content: 'Order badges', tags: ['proj/test'], checked: true })
+  const plumber = task('home.md', 0, { content: 'Call the plumber', tags: ['home'] })
+  const all = [email, venue, badges, plumber]
+
+  it('reads a filter saved in the zn TUI instead of searching for its text', () => {
+    // The report: this chip came over from the terminal in config.toml and
+    // showed "0 of 117", because no task contains the query as a substring.
+    expect(filterTasks(all, 'where: #proj/test is:open', null, today)).toEqual([email, venue])
+    expect(filterTasks(all, 'Where: #Proj/Test IS:open', null, today)).toEqual([email, venue])
+  })
+
+  it('narrows nothing for a bare prefix, as a blank query does', () => {
+    expect(filterTasks(all, 'where:', null, today)).toBe(all)
+    expect(filterTasks(all, ' where:  ', null, today)).toBe(all)
+  })
+
+  it('leaves a query that only mentions the word a substring', () => {
+    const note = task('a.md', 0, { content: 'Somewhere: the old lease' })
+    expect(filterTasks([note, plumber], 'somewhere: the')).toEqual([note])
+    expect(filterTasks([note, plumber], 'is:open')).toEqual([])
+  })
+
+  it('counts due:today from the day it is given', () => {
+    expect(filterTasks(all, 'where: due:today', null, today)).toEqual([email])
+    expect(filterTasks(all, 'where: due:today', null, new Date(2026, 11, 2, 9))).toEqual([])
+    expect(filterTasks(all, 'where: due:overdue', null, new Date(2026, 11, 2, 9))).toEqual([email])
+  })
+
+  it('hands the list render its own today', () => {
+    const collapsed = {
+      today: false,
+      upcoming: false,
+      undated: false,
+      waiting: false,
+      forwarded: false,
+      done: false,
+      cancelled: false
+    }
+    const render = computeTasksRender(all, 'where: due:today', today, collapsed)
+    expect(render.filtered).toEqual([email])
+    expect(render.groups.today).toEqual([email])
+  })
+
+  describe('a file task\'s body tags (#1008)', () => {
+    const body = ['---', 'title: Renew the passport', 'status: open', 'tags: [task]', '---', '', 'First. #errands', ''].join('\n')
+    const fileTask = parseTaskFile(body, {
+      path: 'inbox/Renew the passport.md',
+      title: 'Renew the passport',
+      folder: 'inbox'
+    })!
+    const tags = noteTagsByPath([
+      { path: 'inbox/Renew the passport.md', tags: ['task', 'errands'] },
+      { path: 'inbox/Week.md', tags: ['errands'] }
+    ])
+    const checkbox = task('inbox/Week.md', 0, { content: 'water the plants' })
+
+    it('are what a tag term reads, so adding is:open to #errands keeps the note', () => {
+      expect(filterTasks([fileTask, checkbox], '#errands', tags)).toEqual([fileTask])
+      expect(filterTasks([fileTask, checkbox], 'where: #errands is:open', tags)).toEqual([fileTask])
+      expect(filterTasks([fileTask, checkbox], 'where: tag:errands', tags)).toEqual([fileTask])
+      expect(filterTasks([fileTask, checkbox], 'where: -#errands', tags)).toEqual([checkbox])
+    })
+
+    it('leave out the task marker', () => {
+      expect(filterTasks([fileTask], 'where: #task', tags)).toEqual([])
+    })
+
+    it('stay out of it without the note tags', () => {
+      expect(filterTasks([fileTask], 'where: #errands')).toEqual([])
+    })
+  })
+})
+
 describe('applyFileOrder', () => {
   it('orders a group by task index within a note', () => {
     const out = applyFileOrder(groups([task('a.md', 2), task('a.md', 0), task('a.md', 1)]))

@@ -1,0 +1,312 @@
+{
+  "about": "The `where:` grammar of the Tasks filter. Run by task-where.test.ts and, once mirrored, by the zn TUI's Go tests, whose grammar this is. Every case filters `tasks` on the local day `today`; `expected` lists the ids left, in task order. A field a task leaves out is false, empty or absent.",
+  "today": "2026-12-01",
+  "tasks": [
+    {
+      "id": "email",
+      "sourcePath": "launch.md",
+      "noteTitle": "Launch plan",
+      "noteFolder": "inbox",
+      "content": "Write the launch email",
+      "tags": ["proj/test"],
+      "due": "2026-12-01",
+      "priority": "high",
+      "fields": { "project": "alpha", "status": "review" },
+      "status": "review"
+    },
+    {
+      "id": "venue",
+      "sourcePath": "launch.md",
+      "noteTitle": "Launch plan",
+      "noteFolder": "inbox",
+      "content": "Book the venue",
+      "tags": ["proj/test"],
+      "inProgress": true,
+      "due": "2026-11-20",
+      "priority": "med"
+    },
+    {
+      "id": "badges",
+      "sourcePath": "launch.md",
+      "noteTitle": "Launch plan",
+      "noteFolder": "inbox",
+      "content": "Order badges",
+      "tags": ["proj/test"],
+      "checked": true,
+      "due": "2026-11-25"
+    },
+    {
+      "id": "plumber",
+      "sourcePath": "home.md",
+      "noteTitle": "Home",
+      "noteFolder": "quick",
+      "content": "Call the plumber",
+      "tags": ["home"],
+      "waiting": true,
+      "due": "2026-11-10"
+    },
+    {
+      "id": "desk",
+      "sourcePath": "home.md",
+      "noteTitle": "Home",
+      "noteFolder": "quick",
+      "content": "Sell the old desk",
+      "tags": [],
+      "cancelled": true
+    },
+    {
+      "id": "agenda",
+      "sourcePath": "2026-12-01.md",
+      "noteTitle": "2026-12-01",
+      "noteFolder": "inbox",
+      "content": "Plan the review agenda",
+      "tags": ["proj/other"],
+      "due": "2026-12-01",
+      "dueInferred": true,
+      "fields": { "scheduled": "2026-12-03" }
+    },
+    {
+      "id": "beta",
+      "sourcePath": "tasks/ship.md",
+      "noteTitle": "Ship the beta",
+      "noteFolder": "archive",
+      "content": "Ship the beta",
+      "kind": "file",
+      "tags": ["release"],
+      "inProgress": true,
+      "status": "in-progress",
+      "due": "2026-12-15",
+      "priority": "low"
+    },
+    {
+      "id": "refill",
+      "sourcePath": "errands.md",
+      "noteTitle": "Errands",
+      "noteFolder": "inbox",
+      "content": "Refill prescriptions",
+      "tags": []
+    }
+  ],
+  "cases": [
+    {
+      "name": "a tag and a state: the open tasks of one project",
+      "query": "where: #proj/test is:open",
+      "expected": ["email", "venue"]
+    },
+    {
+      "name": "case and spacing do not matter",
+      "query": "  WHERE:   #Proj/Test   IS:Open  ",
+      "expected": ["email", "venue"]
+    },
+    {
+      "name": "the prefix needs no space after it",
+      "query": "where:#proj/test",
+      "expected": ["email", "venue", "badges"]
+    },
+    {
+      "name": "a bare prefix narrows nothing",
+      "query": "where:",
+      "expected": ["email", "venue", "badges", "plumber", "desk", "agenda", "beta", "refill"]
+    },
+    {
+      "name": "a word reads the task's text or its note title",
+      "query": "where: launch",
+      "expected": ["email", "venue", "badges"]
+    },
+    {
+      "name": "every word has to hold",
+      "query": "where: the email",
+      "expected": ["email"]
+    },
+    {
+      "name": "a word never reads a field or a tag",
+      "query": "where: review",
+      "expected": ["agenda"]
+    },
+    {
+      "name": "a tag term matches inside the tag",
+      "query": "where: #proj -is:done",
+      "expected": ["email", "venue", "agenda"]
+    },
+    {
+      "name": "a negated tag",
+      "query": "where: -#proj/test is:open",
+      "expected": ["plumber", "agenda", "beta", "refill"]
+    },
+    {
+      "name": "tag: is the long form of #",
+      "query": "where: tag:home",
+      "expected": ["plumber"]
+    },
+    {
+      "name": "#: is one too",
+      "query": "where: #:home",
+      "expected": ["plumber"]
+    },
+    {
+      "name": "a lone # is any tag at all",
+      "query": "where: #",
+      "expected": ["email", "venue", "badges", "plumber", "agenda", "beta"]
+    },
+    {
+      "name": "note: reads the note title only",
+      "query": "where: note:home",
+      "expected": ["plumber", "desk"]
+    },
+    {
+      "name": "in: is note: by another name",
+      "query": "where: in:launch is:done",
+      "expected": ["badges"]
+    },
+    {
+      "name": "due:today is the deadline, which a planned day in a daily note replaces",
+      "query": "where: due:today",
+      "expected": ["email"]
+    },
+    {
+      "name": "due:overdue leaves out done and waiting work",
+      "query": "where: due:overdue",
+      "expected": ["venue"]
+    },
+    {
+      "name": "due:none",
+      "query": "where: due:none",
+      "expected": ["desk", "agenda", "refill"]
+    },
+    {
+      "name": "due:any",
+      "query": "where: due:any",
+      "expected": ["email", "venue", "badges", "plumber", "beta"]
+    },
+    {
+      "name": "any other due value is a date prefix",
+      "query": "where: due:2026-11",
+      "expected": ["venue", "badges", "plumber"]
+    },
+    {
+      "name": "priority:high",
+      "query": "where: priority:high",
+      "expected": ["email"]
+    },
+    {
+      "name": "prio: is priority:",
+      "query": "where: prio:med",
+      "expected": ["venue"]
+    },
+    {
+      "name": "p:none is a task with no priority",
+      "query": "where: p:none",
+      "expected": ["badges", "plumber", "desk", "agenda", "refill"]
+    },
+    {
+      "name": "a priority is high, med or low, spelled that way",
+      "query": "where: priority:medium",
+      "expected": []
+    },
+    {
+      "name": "status: reads the @status field",
+      "query": "where: status:review",
+      "expected": ["email"]
+    },
+    {
+      "name": "status: reads a task note's status",
+      "query": "where: status:in-progress",
+      "expected": ["beta"]
+    },
+    {
+      "name": "folder: is the system folder",
+      "query": "where: folder:quick",
+      "expected": ["plumber", "desk"]
+    },
+    {
+      "name": "folder:archive",
+      "query": "where: folder:archive",
+      "expected": ["beta"]
+    },
+    {
+      "name": "is:open is neither done nor cancelled, waiting included",
+      "query": "where: is:open",
+      "expected": ["email", "venue", "plumber", "agenda", "beta", "refill"]
+    },
+    {
+      "name": "is:done",
+      "query": "where: is:done",
+      "expected": ["badges"]
+    },
+    {
+      "name": "is:checked is is:done",
+      "query": "where: is:checked",
+      "expected": ["badges"]
+    },
+    {
+      "name": "is:waiting",
+      "query": "where: is:waiting",
+      "expected": ["plumber"]
+    },
+    {
+      "name": "is:progress",
+      "query": "where: is:progress",
+      "expected": ["venue", "beta"]
+    },
+    {
+      "name": "is:in-progress",
+      "query": "where: is:in-progress",
+      "expected": ["venue", "beta"]
+    },
+    {
+      "name": "is:cancelled",
+      "query": "where: is:cancelled",
+      "expected": ["desk"]
+    },
+    {
+      "name": "an unknown state matches nothing",
+      "query": "where: is:late",
+      "expected": []
+    },
+    {
+      "name": "two negations: neither open nor done",
+      "query": "where: -is:open -is:done",
+      "expected": ["desk"]
+    },
+    {
+      "name": "any other key is a field, matched whole",
+      "query": "where: project:alpha",
+      "expected": ["email"]
+    },
+    {
+      "name": "a field term has no @",
+      "query": "where: @project:alpha",
+      "expected": []
+    },
+    {
+      "name": "a negated field keeps the tasks without it",
+      "query": "where: -project:alpha",
+      "expected": ["venue", "badges", "plumber", "desk", "agenda", "beta", "refill"]
+    },
+    {
+      "name": "the planned day is a field like any other",
+      "query": "where: scheduled:2026-12-03",
+      "expected": ["agenda"]
+    },
+    {
+      "name": "a key with no value is a word",
+      "query": "where: tag:",
+      "expected": []
+    },
+    {
+      "name": "a # term with a colon is a field lookup, not a tag",
+      "query": "where: #proj:test",
+      "expected": []
+    },
+    {
+      "name": "a lone dash is a word, not a negation",
+      "query": "where: -",
+      "expected": ["agenda"]
+    },
+    {
+      "name": "a key that names something every object has is still just a field",
+      "query": "where: constructor:x",
+      "expected": []
+    }
+  ]
+}

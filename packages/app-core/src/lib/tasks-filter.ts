@@ -1,6 +1,7 @@
 import type { NoteMeta } from '@shared/ipc'
 import type { VaultTask, VaultTaskGroups } from '@shared/tasks'
 import { TASK_FILE_TAG, groupTasks, isOverdue } from '@shared/tasks'
+import { parseTaskWhere, taskMatchesWhere } from '@shared/task-where'
 
 /** Each note's tags by vault path: what `filterTasks` reads for a file task's
  *  body. Built from the note list the Tags view reads, so the two agree. */
@@ -9,6 +10,11 @@ export type NoteTagsByPath = ReadonlyMap<string, readonly string[]>
 export function noteTagsByPath(notes: readonly Pick<NoteMeta, 'path' | 'tags'>[]): NoteTagsByPath {
   return new Map(notes.map((note) => [note.path, note.tags]))
 }
+
+/** What a task filter box says it takes, on hover. The Tasks view and the
+ *  Timeline share the syntax, so they share the sentence. */
+export const TASK_FILTER_HINT =
+  'Text, #tag, !high or @key:value. To combine terms: where: #tag is:open due:today'
 
 /** Simple substring filter across content, note title, tags, fields, and
  *  priority. Tags match with the leading `#` so `#proj` narrows the way it
@@ -21,14 +27,29 @@ export function noteTagsByPath(notes: readonly Pick<NoteMeta, 'path' | 'tags'>[]
  *  Its `tags` hold only the frontmatter list, which is what every parser copy
  *  (MCP, zn, the server) reports, so this widens the filter and nothing else.
  *  A checkbox task keeps to its own line: a tag elsewhere in its note says
- *  nothing about that one task. */
+ *  nothing about that one task.
+ *
+ *  A query that starts with `where:` is not a substring: it is the term
+ *  grammar in `@shared/task-where` (`where: #proj is:open due:today`), which
+ *  the zn TUI shares, so a saved filter picks the same tasks in both. A tag
+ *  term reads a file task's body tags as the substring does, or adding
+ *  `is:open` to `#client` would drop the task notes `#client` had found.
+ *  `today` is the user's local day, for `due:today` and `due:overdue`. */
 export function filterTasks(
   tasks: VaultTask[],
   query: string,
-  noteTags?: NoteTagsByPath | null
+  noteTags?: NoteTagsByPath | null,
+  today: Date = new Date()
 ): VaultTask[] {
   const q = query.trim().toLowerCase()
   if (!q) return tasks
+  const terms = parseTaskWhere(q)
+  if (terms) {
+    if (terms.length === 0) return tasks
+    return tasks.filter((task) =>
+      taskMatchesWhere(task, terms, today, filterableTags(task, noteTags))
+    )
+  }
   const tagMatches = (tag: string): boolean => `#${tag.toLowerCase()}`.includes(q)
   return tasks.filter((task) => {
     if (task.content.toLowerCase().includes(q)) return true
@@ -48,6 +69,17 @@ export function filterTasks(
     }
     return false
   })
+}
+
+/** The tags a `where:` tag term reads: the task's own, and for a file task its
+ *  note's body tags too, less the `task` marker (see `filterTasks`). */
+function filterableTags(
+  task: VaultTask,
+  noteTags: NoteTagsByPath | null | undefined
+): readonly string[] {
+  if (task.kind !== 'file' || !noteTags) return task.tags
+  const bodyTags = noteTags.get(task.sourcePath)?.filter((t) => t.toLowerCase() !== TASK_FILE_TAG)
+  return bodyTags?.length ? [...task.tags, ...bodyTags] : task.tags
 }
 
 export interface FlattenedTaskRow {
@@ -181,7 +213,7 @@ export function computeTasksRender(
   order: 'note' | 'priority' = 'note',
   noteTags?: NoteTagsByPath | null
 ): TasksRender {
-  const filtered = filterTasks(tasks, filter, noteTags)
+  const filtered = filterTasks(tasks, filter, noteTags, today)
   const grouped = groupTasks(filtered, today)
   const groups = order === 'priority' ? applyPriorityOrder(grouped) : applyFileOrder(grouped)
   const rows = flattenRows(groups, collapsed)

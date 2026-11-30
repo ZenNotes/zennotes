@@ -29,7 +29,7 @@ import {
 } from '@shared/tasks'
 import { useStore } from '../store'
 import { buildDailyNoteDateByPath } from '../lib/vault-layout'
-import { filterTasks, noteTagsByPath } from '../lib/tasks-filter'
+import { TASK_FILTER_HINT, filterTasks, noteTagsByPath } from '../lib/tasks-filter'
 import { withoutEmptyTasks } from '../lib/empty-tasks'
 import {
   buildTimelineRail,
@@ -159,7 +159,10 @@ export function TimelinePanel({
   }, [vaultTasks, showArchivedTasks, hideEmptyTasks, dueByPath])
   // A file task also matches the tags written in its note's body (#1008).
   const noteTags = useMemo(() => noteTagsByPath(notes), [notes])
-  const filtered = useMemo(() => filterTasks(tasks, filter, noteTags), [tasks, filter, noteTags])
+  const filtered = useMemo(
+    () => filterTasks(tasks, filter, noteTags, today),
+    [tasks, filter, noteTags, today]
+  )
   const rail = useMemo(
     () => buildTimelineRail(filtered, { today, range, noteTags }),
     [filtered, today, range, noteTags]
@@ -663,6 +666,7 @@ export function TimelinePanel({
             }
           }}
           placeholder="Filter: text, #tag, !high, @key:value"
+          title={TASK_FILTER_HINT}
           aria-label="Filter the timeline"
           className="mt-2 w-full rounded-md border border-paper-300/60 bg-paper-200/40 px-2 py-1 text-xs outline-none placeholder:text-ink-400 focus:border-accent/60"
           spellCheck={false}
