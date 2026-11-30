@@ -469,7 +469,20 @@ describe('DesktopCloudSyncService', () => {
       created_at: '2026-08-10T12:00:00.000Z',
       updated_at: '2026-08-10T12:00:00.000Z'
     }
-    const { service, client, localRoot } = await setup([remoteVault])
+    let signedIn = true
+    const { service, client, localRoot } = await setup([remoteVault], undefined, async () =>
+      signedIn
+        ? {
+            state: 'connected',
+            account: {
+              base_url: 'https://zennotes.org',
+              user: { name: 'Ada', email: 'ada@example.com' },
+              device: { id: 'device-1', name: 'Test Mac', platform: 'desktop' },
+              connected_at: '2026-08-10T12:00:00.000Z'
+            }
+          }
+        : { state: 'disconnected', account: null }
+    )
     await service.link(localRoot, remoteVault.id)
     await writeFile(path.join(localRoot, 'Note.md'), 'latest local edit')
     const cloudText = 'older cloud edit'
@@ -504,6 +517,14 @@ describe('DesktopCloudSyncService', () => {
       cloud: { text: cloudText }
     })
 
+    // What is waiting can be listed from stored state alone: the same list
+    // the run reported, with no request and nobody signed in.
+    const requests = client.manifest.mock.calls.length + client.changes.mock.calls.length
+    signedIn = false
+    await expect(service.pendingConflicts(localRoot)).resolves.toEqual(summary.pending_conflicts)
+    signedIn = true
+    expect(client.manifest.mock.calls.length + client.changes.mock.calls.length).toBe(requests)
+
     await service.resolveConflict(localRoot, {
       conflict_id: conflict.id,
       choice: 'cloud',
@@ -511,11 +532,18 @@ describe('DesktopCloudSyncService', () => {
       expected_cloud_revision: 3
     })
     expect(await readFile(path.join(localRoot, 'Note.md'), 'utf8')).toBe(cloudText)
+    await expect(service.pendingConflicts(localRoot)).resolves.toEqual([])
     await expect(service.sync(localRoot)).resolves.toMatchObject({
       bootstrap_conflicts: [],
       pending_conflicts: [],
       pushed: 0
     })
+  })
+
+  it('has nothing waiting for a folder that is not linked', async () => {
+    const { service, localRoot } = await setup()
+
+    await expect(service.pendingConflicts(localRoot)).resolves.toEqual([])
   })
 
   it('deletes the remote vault before removing the local device link', async () => {

@@ -1,0 +1,24 @@
+{
+  "name": "@zennotes/headless",
+  "private": true,
+  "version": "2.95.0",
+  "description": "zn-cloud: sync a ZenNotes Cloud vault from a command line, with no app.",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build": "vite build",
+    "test": "vitest",
+    "test:run": "vitest run"
+  },
+  "dependencies": {
+    "@zennotes/bridge-contract": "*",
+    "@zennotes/cloud-node": "*",
+    "@zennotes/shared-domain": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^25.6.0",
+    "typescript": "^5.7.2",
+    "vite": "^6.4.3",
+    "vitest": "^3.2.6"
+  }
+}

@@ -17,6 +17,7 @@ import type {
   CloudSyncBootstrapConflict,
   CloudSyncBootstrapConflictDetails,
   CloudSyncBootstrapConflictResolution,
+  CloudSyncPendingConflict,
   CloudSyncPendingConflictDetails,
   CloudSyncPendingConflictResolution,
   CloudSyncRunSummary,
@@ -42,6 +43,7 @@ import {
 } from '@zennotes/shared-domain/cloud-sync'
 import type { VaultSettings } from '@zennotes/bridge-contract/ipc'
 import type { CloudSyncApiClient } from '@zennotes/shared-domain/cloud-sync-api'
+import { pendingConflictSummaries } from '@zennotes/shared-domain/cloud-sync-coordinator'
 import { CloudServiceRequestError, type DesktopCloudSyncClientOptions } from './cloud-sync-client'
 import { publishWithStagedUploads } from '@zennotes/shared-domain/cloud-publish-uploads'
 import {
@@ -513,6 +515,16 @@ export class DesktopCloudSyncService {
     return { restore, sync }
   }
 
+  /** The conflicts waiting for a decision, as the last run left them. Stored
+   *  state only: no scan and no request, so it answers offline and signed
+   *  out, and beside another process that is syncing the same folder. */
+  async pendingConflicts(localRoot: string): Promise<CloudSyncPendingConflict[]> {
+    const link = await this.readLink(localRoot)
+    if (!link) return []
+    const state = await this.stateStore(localRoot, link).load(link.vault_id)
+    return state ? pendingConflictSummaries(state) : []
+  }
+
   async hasRemoteChanges(localRoot: string): Promise<boolean> {
     const key = path.resolve(localRoot)
     if (this.runs.has(key)) return false
@@ -979,7 +991,10 @@ function fingerprint(value: string): string {
   return createHash('sha256').update(value).digest('hex')
 }
 
-function rootFingerprint(localRoot: string): string {
+/** The name a folder's link and sync state are filed under. Exported so a
+ *  host that keeps its own records beside them (a lock, a last-run note)
+ *  keys them the same way and can never disagree about which folder is which. */
+export function rootFingerprint(localRoot: string): string {
   return fingerprint(path.resolve(localRoot))
 }
 

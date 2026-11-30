@@ -9,6 +9,7 @@ apps/
   desktop/
   web/
   server/
+  headless/
 packages/
   app-core/
   bridge-contract/
@@ -144,7 +145,30 @@ store, the window barrier, IPC, and the vault layer the service is handed for
 the one case where sync applies vault settings.
 
 It exists as its own package so that a second Node host, the headless client in
-`docs/ideas/cloud-headless.md`, can use the same code instead of a copy.
+`apps/headless`, can use the same code instead of a copy.
+
+## apps/headless
+
+`apps/headless` is `zn-cloud`, a command line that signs in to ZenNotes Cloud,
+links a folder to a Cloud vault and syncs it, on a machine with no ZenNotes app.
+It is the fourth host of the sync engine, after the desktop app and the two
+phones. It is built and tested here and not released yet: see
+`docs/ideas/cloud-headless.md` for the design and what is left.
+
+It holds only what a command line adds to `packages/cloud-node`:
+
+- the commands, in one table that the parser, `--help` and (later) the agent
+  skill all read (`src/commands.ts`)
+- where things are kept: the token in a file only its owner can read, links and
+  sync state in a state folder outside any vault
+- one sync client per folder: a lock, a refusal for a folder the desktop app on
+  the same machine syncs, and a refusal for a folder that suddenly looks empty
+- sync once or `--watch`, the list of files waiting for a decision, and
+  `resolve`
+- answers as text or `--json`, and exit codes a script can branch on
+
+`npm run build -w @zennotes/headless` bundles it to one file,
+`apps/headless/dist/zn-cloud.mjs`, that needs Node 22 and nothing else.
 
 ## packages/shared-ui
 

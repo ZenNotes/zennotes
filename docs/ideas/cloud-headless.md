@@ -1,8 +1,10 @@
 # A headless Cloud client
 
-Status: design, 2026-11-30, with step 1 of "Order of work" built the same day on branch
-`feat/agent-skills` (the Node host moved into `packages/cloud-node`; see the note under
-that step). Nothing else is built. This is Phase 4 of
+Status: design, 2026-11-30, with steps 1 and 2 of "Order of work" built the same day on
+branch `feat/agent-skills`: the Node host moved into `packages/cloud-node`, and the
+client is in `apps/headless` and works against the website as it is today (see the notes
+under those steps). Nothing is released, and the website changes in step 3 are not
+started. This is Phase 4 of
 [Connectors](./connectors.md): the piece that lets an agent on a machine with no vault,
 or a server, sync a ZenNotes Cloud vault from a command line. The findings below were
 read from the code on that date (this repository at 2.95.0, and the website's `main`).
@@ -113,12 +115,18 @@ zn-cloud unlink <folder>
 zn-cloud sync <folder>             sync once and exit
 zn-cloud sync <folder> --watch     keep syncing until stopped
 zn-cloud conflicts <folder>        files waiting for a decision
+zn-cloud conflicts <folder> <path> both versions of one of them
 zn-cloud resolve <folder> <path> --keep local|cloud|both
+zn-cloud resolve <folder> <path> --merged <file>
 ```
 
 Every command takes `--json` and `--no-input`, like `zn`. Exit codes tell a script what
-happened without parsing text: synced, synced with conflicts waiting, not signed in,
-refused.
+happened without parsing text: 0 done (for a sync, everything in step), 1 failed, 2 a
+wrong command line, 3 done with files waiting for a decision, 4 not signed in, 5
+refused. An error in JSON carries a `code` that says which refusal it was.
+
+As built, `login` without `--browser` refuses and says why, until the code sign-in
+exists. The table of commands is `apps/headless/src/commands.ts`; `--help` prints it.
 
 Not in the first version: backups, sharing and publishing, encryption setup, and
 encrypting an existing vault. The token a headless device gets cannot do them anyway
@@ -136,6 +144,13 @@ encrypting an existing vault. The token a headless device gets cannot do them an
 - **In the vault**: nothing new. The Connectors document said "beside the vault"; the
   apps keep state out of the vault so that it never syncs, and this client does the
   same.
+
+As built, the state folder holds `account/` (who is signed in), `cloud-sync/` (links and
+sync state, in the desktop's layout), `locks/`, and `folders/`: one small record per
+linked folder with its path and how its last run went. The engine files a link under a
+hash of the path, so without that record nothing could list the linked folders.
+`ZENNOTES_CONFIG_DIR` moves the token and `ZENNOTES_CLOUD_HOME` the rest, and
+`zn-cloud status` prints both places.
 
 ## Sign-in for a machine with no browser
 
@@ -240,6 +255,32 @@ that is an offline copy of a self-hosted server for exactly this reason.
 - Full protection needs the desktop to honor a shared marker too. That is a small
   follow-up in the desktop, noted here and not part of the first version.
 
+As built: the lock is a file named for the folder, and the heartbeat is a touch of that
+file, never a rewrite, so a holder that wakes up late cannot write its own name back
+over a run that has taken the folder. The desktop check runs before every sync, not
+only at `link`, so a folder the app links later stops syncing here. Two linked folders
+may not sit one inside the other, and the home folder and the top of a disk are refused
+outright, because linking uploads everything in the folder.
+
+One consequence to know: `sync --watch` holds the lock for as long as it runs, so
+`resolve`, and the two-version view of one file, are refused while it does. The plain
+list of what is waiting reads stored state and always answers. See open decision 7.
+
+## A folder that vanishes
+
+Found while building, and not in the first draft of this design. A folder that held
+files and now holds nothing at all is, on a server, almost always a disk that is not
+mounted: the mount point is still there, empty. To the engine that is every file
+deleted, and it would delete the vault from Cloud and then from every other device. The
+apps do not meet this (their vault is a folder someone is looking at), so the engine
+has no opinion about it.
+
+The client has one. Each run notes whether the folder held anything. A later run that
+finds it completely empty stops with `FOLDER_EMPTY`, changes nothing in Cloud, and says
+both possibilities; `sync --allow-empty` is how to say the deletion is meant. A watch
+that meets it stops the same way. Deleting notes, even all of them, is an ordinary sync
+as long as anything is left in the folder (the `.zennotes` folder counts).
+
 ## Conflicts without a screen
 
 The engine never picks a winner and never writes a conflict copy by itself, and a
@@ -254,6 +295,15 @@ headless client must not change that.
   are copied to the other, and files that differ wait for a decision.
 - The skill tells an agent never to resolve a conflict without asking the user, and to
   show them both versions.
+
+As built: files that differ on a first sync are ordinary waiting files (the engine no
+longer keeps a separate list for them). `conflicts <folder> <path>` prints both
+versions and the two values that identify them, this machine's hash and Cloud's
+revision; passing those to `resolve` (`--local-sha`, `--cloud-revision`) makes it
+refuse if either side changed after the user saw it, so a decision is never applied to
+a version nobody looked at. `resolve` syncs afterwards, which is what carries the
+decision to Cloud. Vault settings that differ wait in the same list and are settled
+whole, `--keep local` or `--keep cloud`.
 
 ## Running continuously
 
@@ -299,6 +349,37 @@ Each step is useful by itself and the first two need nothing from the website.
 2. **The client on today's sign-in.** `login --browser`, `vaults`, `link`, `sync`,
    `status`, `conflicts`, `resolve`, the lock, `--watch`. Proof: two clients and the
    desktop app against a local website, the way the live test already runs.
+
+   Built 2026-11-30 in `apps/headless`: about 2,600 lines of client and 84 tests, on
+   top of `packages/cloud-node` with two additions there (the sync service can list
+   what is waiting from stored state, and exports the name it files a folder under).
+   It bundles to one 457 KB file that imports nothing but Node's own modules.
+
+   Proved, with that one file run from a folder with no `node_modules`, against the
+   real website served locally on SQLite: two machines signed in through the
+   website's own Authorize page in a browser; one made a vault and pushed two notes
+   and a 300 KB binary file; the other linked it and pulled them, the binary byte for
+   byte; an edit went back the other way; both edited one note, and the second sync
+   exited 3 with both versions kept and no copy made, while an unrelated file still
+   went up; `resolve` refused a decision made about a version that had since changed,
+   then kept both, and the two folders ended identical. `sync --watch` with the real
+   file watcher pushed a saved file within 2 seconds and pulled a change made elsewhere
+   after 32 (the half-minute look at Cloud), refused a second run on its folder, and
+   left no lock behind when stopped with a TERM signal. Signing out revoked the token
+   on the website, and a kept copy of it was then refused with exit 4.
+
+   That run also confirmed two findings above on the real service: a device that signs
+   in this way is recorded as platform `desktop`, and its token carries all four
+   abilities, including the two a headless device should not have. Step 3 changes both.
+
+   Not proved: the desktop app as a third client in the same run; an encrypted vault
+   against the real service (the refusal is covered with an in-memory Cloud, where the
+   client refuses before any request); uploads over 5 MiB, which the local website does
+   not accept without direct uploads turned on; and Windows, where the tests are
+   written to run but no run has happened yet.
+3. **The website.** The `cli` platform, the device-code flow, reduced abilities, the
+   vault restriction, Connected apps showing the platform, behind a flag in the style of
+   `CLOUD_E2EE` (off, internal, beta, default).
 3. **The website.** The `cli` platform, the device-code flow, reduced abilities, the
    vault restriction, Connected apps showing the platform, behind a flag in the style of
    `CLOUD_E2EE` (off, internal, beta, default).
@@ -321,6 +402,15 @@ Each step is useful by itself and the first two need nothing from the website.
    device (there is no device limit today), or a plan feature.
 6. **Token lifetime and default access.** Recommended: 90 days, and read and write unless
    the user picks read-only when approving.
+7. **Settling a file while a watch runs.** As built, `resolve` is refused while
+   `sync --watch` holds the folder: stop the watch, settle, start it again. Simple and
+   safe, and awkward for a watch that is meant to run for weeks. The alternative is for
+   the running watch to take the decision from the second command, which is a small
+   protocol between two processes and more to get wrong. Recommended: ship as built,
+   and add the handover if people run into it.
+8. **The empty-folder refusal.** Built as described under "A folder that vanishes",
+   with `--allow-empty` as the way past it. It is this document's one behavior the apps
+   do not share, so it is listed here to be agreed and not only found in the code.
 
 ## Not part of this
 

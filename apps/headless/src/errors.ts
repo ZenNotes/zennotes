@@ -1,0 +1,135 @@
+import {
+  CLOUD_NOT_LINKED_MESSAGE,
+  CLOUD_NOT_SIGNED_IN_MESSAGE,
+  CLOUD_OTHER_ACCOUNT_MESSAGE,
+  CLOUD_SIGN_IN_EXPIRED_MESSAGE,
+  CLOUD_SIGN_IN_REFUSED_MESSAGE,
+  describeCloudError
+} from '@zennotes/shared-domain/cloud-error-copy'
+import {
+  CLOUD_VAULT_REMOVED_MESSAGE,
+  CLOUD_VAULT_SUPERSEDED_MESSAGE
+} from '@zennotes/shared-domain/cloud-vault-availability'
+
+/**
+ * What a run ended as, for a script that does not read text. Coarse on
+ * purpose: the `code` on an error says which refusal it was.
+ */
+export const EXIT = {
+  /** Done. For `sync`: everything is in step and nothing is waiting. */
+  ok: 0,
+  /** It failed: no network, a write that did not land, an unexpected answer. */
+  failed: 1,
+  /** The command line was wrong. Nothing was attempted. */
+  usage: 2,
+  /** Done, and files are waiting for a decision. */
+  attention: 3,
+  /** This machine is not signed in, or its sign-in no longer works. */
+  signedOut: 4,
+  /** Understood, and refused: a folder another client owns, an encrypted vault, a busy folder. */
+  refused: 5
+} as const
+
+export type ExitCode = (typeof EXIT)[keyof typeof EXIT]
+
+/** An ending this client words itself. Anything else is worded by `wordError`. */
+export class CliError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly exit: ExitCode,
+    readonly detail: string | null = null
+  ) {
+    super(message)
+    this.name = 'CliError'
+  }
+}
+
+export const SIGN_IN_COMMAND = 'zn-cloud login --browser'
+
+export function notSignedIn(): CliError {
+  return new CliError(
+    'NOT_SIGNED_IN',
+    `This machine is not signed in to ZenNotes Cloud. Run: ${SIGN_IN_COMMAND}`,
+    EXIT.signedOut
+  )
+}
+
+export function notLinked(folder: string): CliError {
+  return new CliError(
+    'NOT_LINKED',
+    `${folder} is not linked to a Cloud vault. Run: zn-cloud link "${folder}" --vault <name>`,
+    EXIT.refused
+  )
+}
+
+/**
+ * The engine words its errors for someone looking at the app ("choose Connect
+ * ZenNotes Cloud in Settings"). The few a command line meets are said again
+ * here in its own terms; everything else is already a plain sentence about
+ * what happened and passes through.
+ */
+export function wordError(error: unknown): CliError {
+  if (error instanceof CliError) return error
+  const copy = describeCloudError(error)
+
+  if (copy.kind === 'signed-out') {
+    return new CliError(
+      'SIGNED_OUT',
+      'ZenNotes Cloud no longer accepts this machine’s sign-in. That happens when the ' +
+        'device is removed on zennotes.org, or when the sign-in is too old. ' +
+        `Run: ${SIGN_IN_COMMAND}`,
+      EXIT.signedOut,
+      // The status and code. The service's own sentence after them tells the
+      // reader to open the app's Settings, which is not where they are.
+      copy.detail?.split(' · ').slice(0, 2).join(' · ') ?? null
+    )
+  }
+
+  switch (copy.message) {
+    case CLOUD_NOT_SIGNED_IN_MESSAGE:
+      return notSignedIn()
+    case CLOUD_NOT_LINKED_MESSAGE:
+      return new CliError(
+        'NOT_LINKED',
+        'This folder is not linked to a Cloud vault. Run: zn-cloud link <folder> --vault <name>',
+        EXIT.refused
+      )
+    case CLOUD_OTHER_ACCOUNT_MESSAGE:
+      return new CliError(
+        'OTHER_ACCOUNT',
+        'This folder is linked to a vault on a different ZenNotes Cloud account than the ' +
+          'one signed in. Sign in with that account, or run zn-cloud unlink and link a ' +
+          'vault from this one.',
+        EXIT.refused
+      )
+    case CLOUD_VAULT_SUPERSEDED_MESSAGE:
+      return new CliError(
+        'VAULT_ENCRYPTED',
+        'This Cloud vault is now end-to-end encrypted, and zn-cloud does not open ' +
+          'encrypted vaults. The folder has been unlinked; its files are unchanged. ' +
+          'Use the ZenNotes app for this vault.',
+        EXIT.refused
+      )
+    case CLOUD_VAULT_REMOVED_MESSAGE:
+      return new CliError(
+        'VAULT_GONE',
+        'This Cloud vault no longer exists. The folder has been unlinked; its files are unchanged.',
+        EXIT.refused
+      )
+    case CLOUD_SIGN_IN_EXPIRED_MESSAGE:
+    case CLOUD_SIGN_IN_REFUSED_MESSAGE:
+      return new CliError(
+        'SIGN_IN_NOT_FINISHED',
+        'This sign-in did not go through, usually because it took longer than five ' +
+          `minutes or the approval page was used twice. Run: ${SIGN_IN_COMMAND}`,
+        EXIT.signedOut,
+        copy.detail
+      )
+  }
+
+  if (copy.kind === 'offline') {
+    return new CliError('OFFLINE', copy.message, EXIT.failed, copy.detail)
+  }
+  return new CliError('FAILED', copy.message, EXIT.failed, copy.detail)
+}
