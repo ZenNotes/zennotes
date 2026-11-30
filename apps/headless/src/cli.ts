@@ -20,10 +20,10 @@ import { forgetPendingCode, loginWithCode } from './code-login'
 import { commandHelp, mainHelp } from './commands'
 import { CliError, EXIT, SIGN_IN_COMMAND, notLinked, notSignedIn, wordError, type ExitCode } from './errors'
 import { canonicalRoot, refuseDesktopFolder, refuseOverlap, refuseSweepingRoot } from './guard'
-import type { FolderRecord } from './folders'
 import { createHost, type HeadlessHost, type HostOptions } from './host'
 import { acquireFolderLock, currentHolder, type FolderLock, type LockOptions } from './lock'
 import { loginWithBrowser, openInBrowser } from './login'
+import { MARK_PATH, readMark, removeMark, requireMark, writeMark } from './mark'
 import {
   overCapacity,
   plural,
@@ -344,6 +344,10 @@ async function status(context: Context): Promise<ExitCode> {
     folders.push({
       folder: record.root,
       missing: !(await exists(record.root)),
+      // Without its mark a folder is not synced. Said here, before a sync says it.
+      marked: await readMark(record.root).then(
+        (mark) => mark !== null && mark !== 'unreadable' && mark.vault_id === linked.vault_id
+      ),
       vault: { id: linked.vault_id, name: linked.vault_name },
       last_sync: record.last_sync,
       last_error: record.last_error,
@@ -369,6 +373,9 @@ async function status(context: Context): Promise<ExitCode> {
   for (const folder of folders) {
     lines.push('', `${folder.folder}  linked to “${folder.vault.name}”`)
     if (folder.missing) lines.push('  This folder is no longer there.')
+    else if (!folder.marked) {
+      lines.push(`  It has lost its mark (${MARK_PATH}) and will not sync. Is its disk mounted?`)
+    }
     if (folder.running) lines.push(`  zn-cloud ${folder.running.command} is running on it (process ${folder.running.pid}).`)
     lines.push(
       folder.last_sync
@@ -493,6 +500,10 @@ async function link(context: Context): Promise<ExitCode> {
           EXIT.refused
         )
       }
+      // Linked, but is this still the folder that was linked? Saying
+      // "already linked" to an empty mount point would send its owner on to
+      // sync it.
+      await requireMark(root, existing.vault_id)
       await host.folders.save(await host.folders.get(root))
       out.answer(linkAnswer(root, existing, false, true), [
         `${root} is already linked to “${existing.vault_name}”.`,
@@ -513,6 +524,8 @@ async function link(context: Context): Promise<ExitCode> {
             EXIT.refused
           )
         })
+    // From here on, this file is how a sync knows the folder is this one.
+    await writeMark(root, { vault_id: linked.vault_id, linked_at: linked.linked_at })
     await host.folders.save(await host.folders.get(root))
     out.answer(linkAnswer(root, linked, !vault, false), [
       vault
@@ -535,11 +548,16 @@ async function unlink(context: Context): Promise<ExitCode> {
   })
   return await withLock(context, root, 'unlink', async () => {
     const existing = await host.sync.linkedVault(root)
-    await host.sync.unlink(root)
+    // What was last agreed with Cloud is set aside with the link. A folder
+    // linked again is then met afresh, file by file, and nothing is deleted
+    // on one side for being absent from the other.
+    await host.sync.unlink(root, { forgetState: true })
+    await removeMark(root)
     await host.folders.remove(root)
     out.answer({ folder: root, unlinked: existing !== null }, [
       existing
-        ? `Unlinked ${root} from “${existing.vault_name}”. The files stay, here and in Cloud.`
+        ? `Unlinked ${root} from “${existing.vault_name}”. The files stay, here and in Cloud. ` +
+          'Linking it again starts it over: nothing is deleted, and files that differ wait for a decision.'
         : `${root} was not linked.`
     ])
     return EXIT.ok
@@ -652,43 +670,13 @@ async function sync(context: Context): Promise<ExitCode> {
   })
 }
 
-/**
- * A folder that held files and now holds nothing at all is far more often a
- * disk that is not mounted than a wish to delete every note. To sync, the two
- * look the same: every file is gone, so every file is deleted from Cloud and
- * then from every other device. The engine has no opinion on this (the app's
- * vault is a folder someone is looking at). A machine nobody is looking at
- * needs one, so the run stops and says which case it would be.
- */
-async function refuseVanishedFolder(context: Context, root: string, record: FolderRecord): Promise<void> {
-  let entries: string[]
-  try {
-    entries = await fs.readdir(root)
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code
-    if (code !== 'ENOENT' && code !== 'ENOTDIR') throw error
-    throw new CliError(
-      'NO_FOLDER',
-      `${root} is no longer there. If it is on a disk that is not mounted, mount it and ` +
-        'run this again. Nothing was changed in Cloud.',
-      EXIT.refused
-    )
-  }
-  if (entries.length > 0 || !record.last_sync?.had_files) return
-  if (context.parsed.options.has('allow-empty')) return
-  throw new CliError(
-    'FOLDER_EMPTY',
-    `${root} is empty, and it had files when it last synced. If it is on a disk that is ` +
-      'not mounted, mount it and run this again. Nothing was changed in Cloud. To delete ' +
-      'every file from the Cloud vault as well, run sync with --allow-empty.',
-    EXIT.refused
-  )
-}
-
 async function syncAndRecord(context: Context, root: string): Promise<SyncReport> {
   const { host } = context
   const record = await host.folders.get(root)
-  await refuseVanishedFolder(context, root, record)
+  // Asked here once, for an answer before any request is made. It is asked
+  // again before each thing the engine does in the folder (see host.ts).
+  const linked = await host.sync.linkedVault(root)
+  if (linked) await requireMark(root, linked.vault_id)
   try {
     const summary = await host.sync.sync(root)
     const settings = await host.sync.settingsConflict(root)
@@ -699,8 +687,7 @@ async function syncAndRecord(context: Context, root: string): Promise<SyncReport
         cursor: summary.cursor,
         pulled: summary.pulled,
         pushed: summary.pushed,
-        refused_paths: summary.refused_paths ?? [],
-        had_files: (await fs.readdir(root).catch(() => [])).length > 0
+        refused_paths: summary.refused_paths ?? []
       },
       last_error: null
     })

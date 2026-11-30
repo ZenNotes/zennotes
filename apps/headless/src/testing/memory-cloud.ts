@@ -53,6 +53,12 @@ export class MemoryCloud {
   private readonly tokens = new Map<string, string[] | null>()
   /** Every sync request, for tests that count them. */
   readonly requests: string[] = []
+  private readonly arranged = new Map<string, () => Promise<void>>()
+
+  /** Arrange for something to happen, once, at the moment a request of this name arrives. */
+  when(request: string, happening: () => Promise<void>): void {
+    this.arranged.set(request, happening)
+  }
 
   issueToken(options: { vaults?: string[] | null } = {}): string {
     const token = `token-${randomUUID()}`
@@ -146,7 +152,13 @@ export class MemoryCloud {
 
   /** The client the sync service asks for, bound to one device's token. */
   client(token: string): unknown {
-    const guard = (request: string, vaultId?: string): void => {
+    const guard = async (request: string, vaultId?: string): Promise<void> => {
+      // Whatever a test arranged to happen when this request arrives.
+      const happening = this.arranged.get(request)
+      if (happening) {
+        this.arranged.delete(request)
+        await happening()
+      }
       this.requests.push(request)
       if (!this.tokens.has(token)) {
         throw new CloudServiceRequestError('Unauthenticated.', 401, null)
@@ -159,7 +171,7 @@ export class MemoryCloud {
     }
     return {
       account: async () => {
-        guard('account')
+        await guard('account')
         return {
           data: {
             access: this.access(token),
@@ -174,7 +186,7 @@ export class MemoryCloud {
         }
       },
       listVaults: async () => {
-        guard('vaults')
+        await guard('vaults')
         const allowed = this.tokens.get(token) ?? null
         return {
           data: [...this.vaults.values()]
@@ -183,21 +195,21 @@ export class MemoryCloud {
         }
       },
       createVault: async (name: string) => {
-        guard('create-vault')
+        await guard('create-vault')
         if ((this.tokens.get(token) ?? null) !== null) {
           throw new CloudServiceRequestError('This device may not make vaults.', 403, 'VAULT_NOT_ALLOWED')
         }
         return { data: this.addVault(name) }
       },
       deleteVault: async () => {
-        guard('delete-vault')
+        await guard('delete-vault')
         throw new CloudServiceRequestError('Not for a command line device.', 403, 'NOT_ALLOWED_FOR_DEVICE')
       },
       manifest: async (
         vaultId: string,
         options: { includeContent?: boolean } = {}
       ): Promise<CloudSyncManifestResponse> => {
-        guard('manifest', vaultId)
+        await guard('manifest', vaultId)
         const stored = this.vault(vaultId)
         return {
           data: [...stored.items.values()]
@@ -217,7 +229,7 @@ export class MemoryCloud {
         }
       },
       changes: async (vaultId: string, after: number) => {
-        guard('changes', vaultId)
+        await guard('changes', vaultId)
         const stored = this.vault(vaultId)
         return {
           data: stored.changes.filter((change) => change.sequence > after),
@@ -226,7 +238,7 @@ export class MemoryCloud {
         }
       },
       revision: async (vaultId: string, itemId: string, revision: number): Promise<CloudSyncRevisionResponse> => {
-        guard('revision', vaultId)
+        await guard('revision', vaultId)
         const history = this.vault(vaultId).revisions.get(itemId) ?? []
         const state = history.find((entry) => entry.revision === revision)
         if (!state) throw new CloudServiceRequestError('Revision not found.', 404, null)
@@ -245,7 +257,7 @@ export class MemoryCloud {
         }
       },
       mutate: async (vaultId: string, body: CloudSyncMutationRequest): Promise<CloudSyncMutationResponse> => {
-        guard('mutate', vaultId)
+        await guard('mutate', vaultId)
         const stored = this.vault(vaultId)
         const response: CloudSyncMutationResponse = { acknowledged: [], conflicts: [], cursor: 0 }
         for (const mutation of body.mutations) {

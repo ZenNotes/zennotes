@@ -11,6 +11,7 @@ import {
 import { CLOUD_SYNC_VAULT_SETTINGS_PATH } from '@zennotes/shared-domain/cloud-sync'
 import { CredentialStore } from './credentials'
 import { FolderRecords } from './folders'
+import { behindTheMark, requireMark } from './mark'
 import { resolvePaths, type HeadlessPaths } from './paths'
 
 /**
@@ -83,7 +84,11 @@ export function createHost(options: HostOptions): HeadlessHost {
       ((url, token, clientOptions) => createCloudSyncClient(url, token, fetchImplementation, clientOptions)),
     fetchImplementation,
     now: options.now,
-    setVaultSettings: writeVaultSettings
+    setVaultSettings: writeVaultSettings,
+    // The engine reaches a folder only through this, and each time it does,
+    // the folder has to carry the mark of the vault it is linked to. A disk
+    // can stop being mounted between two steps of one run.
+    repository: (root, vaultId, base) => behindTheMark(base, () => requireMark(root, vaultId))
     // No `accountKeyStore`. Without one the service never sends the
     // encryption header and refuses an encrypted vault, which is the point:
     // opening one would put the account key, the key to every encrypted vault

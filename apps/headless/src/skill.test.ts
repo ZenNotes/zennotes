@@ -58,7 +58,7 @@ describe.skipIf(!existsSync(packaging))('the zennotes-sync skill', () => {
 
     expect(text).toContain('Never ask the user for a password, a passphrase or a token')
     expect(text).toContain('Never settle a waiting file without asking the user')
-    expect(text).toContain('Never pass `--allow-empty` unless')
+    expect(text).toContain('Do not put the mark back')
     expect(text).toContain('readable copy of the vault on this machine')
   })
 

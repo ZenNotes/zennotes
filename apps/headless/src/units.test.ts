@@ -7,6 +7,7 @@ import { parseArgs, wantsJson } from './args'
 import { COMMANDS, EXIT_CODE_HELP, commandHelp, mainHelp, usageLine } from './commands'
 import { CredentialStore } from './credentials'
 import { EXIT, wordError } from './errors'
+import { MARK_PATH, behindTheMark, readMark, requireMark, writeMark } from './mark'
 import { resolvePaths } from './paths'
 import { overCapacity, syncNotes, thisMachineCopyPath, waitingFiles } from './report'
 
@@ -94,6 +95,78 @@ describe('the token file', () => {
 
     await expect(store.set('https://zennotes.org', 'token')).rejects.toMatchObject({ code: 'EACCES' })
     await chmod(path.join(directory, 'locked'), 0o700)
+  })
+})
+
+describe('the mark a linked folder carries', () => {
+  it('is a file the sync engine never sends anywhere', async () => {
+    const { shouldSyncVaultPath } = await import('@zennotes/shared-domain/cloud-sync')
+
+    expect(shouldSyncVaultPath(MARK_PATH)).toBe(false)
+  })
+
+  it('says which vault the folder is linked to, and what it is for', async () => {
+    const root = await tempDir()
+
+    await writeMark(root, { vault_id: 'vault-1', linked_at: '2026-11-30T12:00:00.000Z' })
+
+    expect(await readMark(root)).toEqual({ vault_id: 'vault-1', linked_at: '2026-11-30T12:00:00.000Z' })
+    const raw = JSON.parse(await readFile(path.join(root, MARK_PATH), 'utf8'))
+    expect(raw.about).toContain('zn-cloud will not sync a folder without it')
+    await expect(requireMark(root, 'vault-1')).resolves.toBeUndefined()
+  })
+
+  it('refuses a folder without it, with a different one, or that is not there', async () => {
+    const empty = await tempDir()
+    const other = await tempDir()
+    await writeMark(other, { vault_id: 'vault-2', linked_at: 'x' })
+    const damaged = await tempDir()
+    await mkdir(path.join(damaged, '.zennotes'))
+    await writeFile(path.join(damaged, MARK_PATH), '{ half a ma')
+
+    await expect(requireMark(empty, 'vault-1')).rejects.toMatchObject({
+      code: 'FOLDER_NOT_MARKED',
+      message: expect.stringContaining('not mounted')
+    })
+    await expect(requireMark(other, 'vault-1')).rejects.toMatchObject({
+      code: 'FOLDER_NOT_MARKED',
+      message: expect.stringContaining('a different Cloud vault')
+    })
+    await expect(requireMark(damaged, 'vault-1')).rejects.toMatchObject({ code: 'FOLDER_NOT_MARKED' })
+    await expect(requireMark(path.join(empty, 'never-made'), 'vault-1')).rejects.toMatchObject({ code: 'NO_FOLDER' })
+    // Every one of them says how to start the folder over without losing anything.
+    await expect(requireMark(empty, 'vault-1')).rejects.toMatchObject({
+      message: expect.stringContaining('zn-cloud unlink, then zn-cloud link')
+    })
+  })
+
+  it('is asked for before each thing done in the folder, and stops it when it is gone', async () => {
+    const done: string[] = []
+    let marked = true
+    const folder = {
+      name: 'the folder',
+      scan: async () => {
+        done.push('scan')
+        return ['a', 'b']
+      },
+      apply: async (what: string) => {
+        done.push(`apply ${what}`)
+      }
+    }
+    const guarded = behindTheMark(folder, async () => {
+      if (!marked) throw new Error('no mark')
+    })
+
+    expect(await guarded.scan()).toEqual(['a', 'b'])
+    await guarded.apply('x')
+    marked = false
+
+    await expect(guarded.scan()).rejects.toThrow('no mark')
+    await expect(guarded.apply('y')).rejects.toThrow('no mark')
+    expect(done).toEqual(['scan', 'apply x'])
+    // What is not something done in the folder is passed through as it is.
+    expect(guarded.name).toBe('the folder')
+    expect((guarded as { missing?: unknown }).missing).toBeUndefined()
   })
 })
 

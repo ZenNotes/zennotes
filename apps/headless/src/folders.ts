@@ -12,12 +12,6 @@ export interface LastSync {
   pushed: number
   /** Files Cloud would not take for their path. They stay on this machine. */
   refused_paths: CloudSyncRefusedPath[]
-  /**
-   * Whether the folder held anything when this run ended. A folder that did,
-   * and is later found with nothing in it at all, is treated as a disk that
-   * is not mounted until someone says otherwise.
-   */
-  had_files?: boolean
 }
 
 /**

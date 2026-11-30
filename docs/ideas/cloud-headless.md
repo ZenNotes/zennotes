@@ -144,9 +144,10 @@ encrypting an existing vault. The token a headless device gets cannot do them an
 - **Links and sync state**: a state folder outside the vault
   (`~/.local/state/zennotes-cloud`, or `ZENNOTES_CLOUD_HOME`), laid out as the desktop
   lays out its own, keyed by a hash of the folder's real path.
-- **In the vault**: nothing new. The Connectors document said "beside the vault"; the
-  apps keep state out of the vault so that it never syncs, and this client does the
-  same.
+- **In the vault**: one small file, `.zennotes/zn-cloud.json`, which says which vault
+  the folder is linked to and never syncs (see "A folder that vanishes"). Everything
+  else stays out. The Connectors document said "beside the vault"; the apps keep state
+  out of the vault so that it never syncs, and this client does the same.
 
 As built, the state folder holds `account/` (who is signed in), `cloud-sync/` (links and
 sync state, in the desktop's layout), `locks/`, and `folders/`: one small record per
@@ -354,18 +355,44 @@ list of what is waiting reads stored state and always answers. See open decision
 
 ## A folder that vanishes
 
-Found while building, and not in the first draft of this design. A folder that held
-files and now holds nothing at all is, on a server, almost always a disk that is not
-mounted: the mount point is still there, empty. To the engine that is every file
-deleted, and it would delete the vault from Cloud and then from every other device. The
-apps do not meet this (their vault is a folder someone is looking at), so the engine
-has no opinion about it.
+Found while building, and not in the first draft of this design. To the sync engine a
+folder is whatever is at a path. On a server, what is at the path can stop being the
+folder that was linked: a disk that is not mounted leaves an empty folder where the
+notes were, and a restore can put a different folder there. To the engine either one is
+every note deleted, and it would delete them from Cloud and then from every other
+device. The apps do not meet this (their vault is a folder someone is looking at), so
+the engine has no opinion about it.
 
-The client has one. Each run notes whether the folder held anything. A later run that
-finds it completely empty stops with `FOLDER_EMPTY`, changes nothing in Cloud, and says
-both possibilities; `sync --allow-empty` is how to say the deletion is meant. A watch
-that meets it stops the same way. Deleting notes, even all of them, is an ordinary sync
-as long as anything is left in the folder (the `.zennotes` folder counts).
+The client has one. `link` leaves one small file in the folder,
+`.zennotes/zn-cloud.json`, naming the vault the folder is linked to. Before the engine
+does anything in the folder, the file has to be there and name that vault; otherwise
+the run stops with `FOLDER_NOT_MARKED` and nothing is changed anywhere. An empty mount
+point does not have the mark. A folder swapped for another does not have it. Deleting
+notes, all of them even, leaves it where it is, and that syncs as the deletion it is.
+
+Two details carry the weight:
+
+- **It is asked for at every step, not once per run.** The check sits between the
+  engine and the folder, so it runs before the scan a run plans from and before each
+  file a pull writes. A disk that goes away in the middle of a run is caught at the
+  next step, before the emptied folder is read as a deletion and before a pulled note
+  is written into what is now the mount point.
+- **The way out deletes nothing.** `unlink` sets the folder's sync state aside with the
+  link, so `link` after it meets the folder afresh: files are matched, copied across, or
+  left waiting for a decision, and nothing is deleted on one side for being absent from
+  the other. An already linked folder that has lost its mark cannot be "linked again"
+  around the refusal.
+
+The first version of this was weaker, and is worth recording because a test failure on
+Windows is what exposed it. It refused a folder that had files and was now completely
+empty, judged once before a run, with a flag to override. A folder that emptied while a
+run was in flight slipped through: that run recorded the folder as empty, and the next
+run deleted the vault. A mark that must be present at every step has no such window,
+and needs no override.
+
+The mark is the one thing the client keeps inside a vault. It lives under `.zennotes`,
+where the engine syncs only the files it knows by name, so it never leaves the machine
+it was written on.
 
 ## Conflicts without a screen
 
@@ -563,9 +590,10 @@ Each step is useful by itself and the first two need nothing from the website.
    the running watch to take the decision from the second command, which is a small
    protocol between two processes and more to get wrong. Recommended: ship as built,
    and add the handover if people run into it.
-8. **The empty-folder refusal.** Built as described under "A folder that vanishes",
-   with `--allow-empty` as the way past it. It is this document's one behavior the apps
-   do not share, so it is listed here to be agreed and not only found in the code.
+8. **The mark, and the refusal without it.** Built as described under "A folder that
+   vanishes". It is this document's one behavior the apps do not share, and the one
+   file the client keeps inside a vault, so it is listed here to be agreed and not only
+   found in the code.
 9. **What was built on a recommendation.** Decisions 1, 4 and 6 were open when steps 3
    and 4 were built, and they were built as recommended so the work could be judged
    whole: encrypted vaults unavailable, the vault restriction in, 90 days, read and

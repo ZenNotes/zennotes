@@ -85,7 +85,8 @@ export const COMMANDS: readonly CommandSpec[] = [
     notes: [
       'The folder is made if it does not exist. Nothing is copied until you run `zn-cloud sync`.',
       'A folder that already has files can be linked to a vault that already has files: identical files are matched, the rest are copied across, and files that differ wait for a decision.',
-      'Never link a folder the ZenNotes app on this machine syncs.'
+      'Never link a folder the ZenNotes app on this machine syncs.',
+      'It leaves one small file in the folder, .zennotes/zn-cloud.json, which never syncs. It is how a later sync knows the folder is still the one that was linked.'
     ]
   },
   {
@@ -93,23 +94,20 @@ export const COMMANDS: readonly CommandSpec[] = [
     arguments: [{ name: 'folder', required: true }],
     options: [],
     summary: 'Stop syncing a folder',
-    notes: ['The files stay where they are, on this machine and in Cloud.']
+    notes: [
+      'The files stay where they are, on this machine and in Cloud.',
+      'Linking the folder again starts it over: files are matched, copied or left waiting, and nothing is deleted on either side.'
+    ]
   },
   {
     name: 'sync',
     arguments: [{ name: 'folder', required: true }],
-    options: [
-      { name: 'watch', summary: 'Keep syncing until stopped' },
-      {
-        name: 'allow-empty',
-        summary: 'Sync a folder that had files and is now empty, deleting them from Cloud too'
-      }
-    ],
+    options: [{ name: 'watch', summary: 'Keep syncing until stopped' }],
     summary: 'Sync a linked folder with its Cloud vault',
     notes: [
       'Without --watch it syncs once and exits: 0 when everything is in step, 3 when files are waiting for a decision.',
       'With --watch it syncs when a file changes here or in Cloud, until it is stopped with Ctrl-C or a TERM signal.',
-      'A folder that had files and is suddenly empty is refused: that is what a disk that is not mounted looks like, and syncing it would delete the vault everywhere.',
+      'It syncs a folder only while the folder carries the mark left in it by `zn-cloud link` (.zennotes/zn-cloud.json). An empty folder left by a disk that is not mounted has no mark and is refused: syncing it would delete the vault everywhere.',
       'A synced folder is a readable copy of the vault on this machine, for as long as this machine keeps it.'
     ]
   },
@@ -161,7 +159,7 @@ export const EXIT_CODE_HELP: readonly [number, string][] = [
   [2, 'The command line was wrong'],
   [3, 'Done, and files are waiting for a decision'],
   [4, 'Not signed in'],
-  [5, 'Refused: a busy folder, a folder another client syncs, an encrypted vault']
+  [5, 'Refused: a busy folder, a folder another client syncs, a folder that lost its mark, an encrypted vault']
 ]
 
 export const ENVIRONMENT_HELP: readonly [string, string][] = [

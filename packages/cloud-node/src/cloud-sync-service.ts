@@ -43,7 +43,10 @@ import {
 } from '@zennotes/shared-domain/cloud-sync'
 import type { VaultSettings } from '@zennotes/bridge-contract/ipc'
 import type { CloudSyncApiClient } from '@zennotes/shared-domain/cloud-sync-api'
-import { pendingConflictSummaries } from '@zennotes/shared-domain/cloud-sync-coordinator'
+import {
+  pendingConflictSummaries,
+  type CloudSyncRepository
+} from '@zennotes/shared-domain/cloud-sync-coordinator'
 import { CloudServiceRequestError, type DesktopCloudSyncClientOptions } from './cloud-sync-client'
 import { publishWithStagedUploads } from '@zennotes/shared-domain/cloud-publish-uploads'
 import {
@@ -59,7 +62,11 @@ import {
   isCloudVaultSuperseded,
   sameCloudVaultLink
 } from '@zennotes/shared-domain/cloud-vault-availability'
-import { createDesktopCloudSyncCoordinator, DesktopCloudSyncStateStore } from './cloud-sync-filesystem'
+import {
+  createDesktopCloudSyncCoordinator,
+  DesktopCloudSyncStateStore,
+  type DesktopCloudSyncRepository
+} from './cloud-sync-filesystem'
 import { rewriteBackupArchive } from './cloud-backup-archive'
 import {
   CloudE2eeKeyring,
@@ -124,6 +131,13 @@ export interface DesktopCloudSyncServiceDependencies {
    * vault layer, and this service also runs where there is no app.
    */
   setVaultSettings(root: string, settings: VaultSettings): Promise<unknown>
+  /**
+   * Stands between the engine and a folder. A host that cannot take for
+   * granted that the folder is the one it linked (a disk that may not be
+   * mounted, on a machine nobody is looking at) uses it to check before the
+   * engine reads or writes anything there. The apps do not need it.
+   */
+  repository?(root: string, vaultId: string, base: DesktopCloudSyncRepository): CloudSyncRepository
   /**
    * Where this device keeps an account's unlocked encryption key. Without it
    * the service never offers end-to-end encryption and the service refuses
@@ -353,7 +367,22 @@ export class DesktopCloudSyncService {
     return await this.readLink(localRoot)
   }
 
-  async unlink(localRoot: string): Promise<void> {
+  /**
+   * Stop syncing a folder. With `forgetState` the record of what was last
+   * agreed with Cloud is set aside too, so that linking the folder again
+   * starts it over: files are matched, copied or left waiting, and nothing
+   * is deleted on either side for being absent from the other.
+   */
+  async unlink(localRoot: string, options: { forgetState?: boolean } = {}): Promise<void> {
+    if (options.forgetState) {
+      await this.exclusive(path.resolve(localRoot), async () => {
+        const link = await this.readLink(localRoot)
+        if (!link) return
+        await this.stateStore(localRoot, link).retire(link.vault_id, path.join(
+          this.dependencies.storageDirectory, 'retired-states', rootFingerprint(localRoot), fingerprint(link.base_url)
+        ))
+      })
+    }
     await this.exclusive(path.resolve(localRoot), () => fs.rm(this.linkPath(localRoot), { force: true }), this.linkUpdates)
   }
 
@@ -660,17 +689,7 @@ export class DesktopCloudSyncService {
       throw new Error(CLOUD_OTHER_ACCOUNT_MESSAGE)
     }
 
-    const coordinator = createDesktopCloudSyncCoordinator({
-      root: localRoot,
-      stateDirectory: path.join(
-        this.dependencies.storageDirectory,
-        'states',
-        rootFingerprint(localRoot),
-        fingerprint(account.base_url)
-      ),
-      vaultId: link.vault_id,
-      remote: client
-    })
+    const coordinator = (await this.coordinatorFor(localRoot, account.base_url, link.vault_id, client))
     try {
       const result = await coordinator.sync()
       return {
@@ -702,17 +721,7 @@ export class DesktopCloudSyncService {
   ): Promise<CloudSyncBootstrapConflictDetails> {
     return await this.exclusive(path.resolve(localRoot), async () => {
       const { account, client, link } = await this.linkedConnection(localRoot)
-      return await createDesktopCloudSyncCoordinator({
-        root: localRoot,
-        stateDirectory: path.join(
-          this.dependencies.storageDirectory,
-          'states',
-          rootFingerprint(localRoot),
-          fingerprint(account.base_url)
-        ),
-        vaultId: link.vault_id,
-        remote: client
-      }).getBootstrapConflict(conflict)
+      return await (await this.coordinatorFor(localRoot, account.base_url, link.vault_id, client)).getBootstrapConflict(conflict)
     })
   }
 
@@ -722,17 +731,7 @@ export class DesktopCloudSyncService {
   ): Promise<void> {
     await this.exclusive(path.resolve(localRoot), async () => {
       const { account, client, link } = await this.linkedConnection(localRoot)
-      await createDesktopCloudSyncCoordinator({
-        root: localRoot,
-        stateDirectory: path.join(
-          this.dependencies.storageDirectory,
-          'states',
-          rootFingerprint(localRoot),
-          fingerprint(account.base_url)
-        ),
-        vaultId: link.vault_id,
-        remote: client
-      }).resolveBootstrapConflict(resolution)
+      await (await this.coordinatorFor(localRoot, account.base_url, link.vault_id, client)).resolveBootstrapConflict(resolution)
     })
   }
 
@@ -742,17 +741,7 @@ export class DesktopCloudSyncService {
   ): Promise<CloudSyncPendingConflictDetails> {
     return await this.exclusive(path.resolve(localRoot), async () => {
       const { account, client, link } = await this.linkedConnection(localRoot)
-      return await createDesktopCloudSyncCoordinator({
-        root: localRoot,
-        stateDirectory: path.join(
-          this.dependencies.storageDirectory,
-          'states',
-          rootFingerprint(localRoot),
-          fingerprint(account.base_url)
-        ),
-        vaultId: link.vault_id,
-        remote: client
-      }).getConflict(conflictId)
+      return await (await this.coordinatorFor(localRoot, account.base_url, link.vault_id, client)).getConflict(conflictId)
     })
   }
 
@@ -763,17 +752,7 @@ export class DesktopCloudSyncService {
   ): Promise<void> {
     await this.exclusive(path.resolve(localRoot), async () => {
       const { account, client, link } = await this.linkedConnection(localRoot)
-      await createDesktopCloudSyncCoordinator({
-        root: localRoot,
-        stateDirectory: path.join(
-          this.dependencies.storageDirectory,
-          'states',
-          rootFingerprint(localRoot),
-          fingerprint(account.base_url)
-        ),
-        vaultId: link.vault_id,
-        remote: client
-      }).saveConflictDraft(conflictId, draftText)
+      await (await this.coordinatorFor(localRoot, account.base_url, link.vault_id, client)).saveConflictDraft(conflictId, draftText)
     })
   }
 
@@ -783,17 +762,28 @@ export class DesktopCloudSyncService {
   ): Promise<void> {
     await this.exclusive(path.resolve(localRoot), async () => {
       const { account, client, link } = await this.linkedConnection(localRoot)
-      await createDesktopCloudSyncCoordinator({
-        root: localRoot,
-        stateDirectory: path.join(
-          this.dependencies.storageDirectory,
-          'states',
-          rootFingerprint(localRoot),
-          fingerprint(account.base_url)
-        ),
-        vaultId: link.vault_id,
-        remote: client
-      }).resolveConflict(resolution)
+      await (await this.coordinatorFor(localRoot, account.base_url, link.vault_id, client)).resolveConflict(resolution)
+    })
+  }
+
+  /**
+   * The engine for one folder. Built in one place, so every use of it agrees
+   * on where the folder's state is kept and on what stands between it and
+   * the folder.
+   */
+  private async coordinatorFor(localRoot: string, baseUrl: string, vaultId: string, client: SyncClient) {
+    const between = this.dependencies.repository
+    return createDesktopCloudSyncCoordinator({
+      root: localRoot,
+      stateDirectory: path.join(
+        this.dependencies.storageDirectory,
+        'states',
+        rootFingerprint(localRoot),
+        fingerprint(baseUrl)
+      ),
+      vaultId,
+      remote: client,
+      ...(between ? { repository: (base: DesktopCloudSyncRepository) => between(localRoot, vaultId, base) } : {})
     })
   }
 

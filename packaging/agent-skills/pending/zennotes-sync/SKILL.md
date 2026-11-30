@@ -20,8 +20,9 @@ It is for ZenNotes Cloud only. A self-hosted ZenNotes server needs no sync clien
 2. Never ask the user for a password, a passphrase or a token, and never type one.
    Signing in shows a short code that the user approves in their own browser.
 3. Never settle a waiting file without asking the user. Show them both versions first.
-4. Never pass `--allow-empty` unless the user said, in so many words, to delete every
-   note in the vault.
+4. When a sync is refused because the folder lost its mark (`FOLDER_NOT_MARKED`), stop
+   and tell the user. It usually means a disk is not mounted. Do not put the mark back
+   yourself, and do not unlink and link the folder again unless the user decides to.
 5. Never point it at a folder the ZenNotes app on the same machine syncs. The client
    refuses; do not look for a way around it.
 6. End-to-end encrypted vaults cannot be opened by `zn-cloud`. That is deliberate. Tell
@@ -96,7 +97,7 @@ zn-cloud sync ~/notes --json                          # every time
 | `zn-cloud vaults` | The Cloud vaults on the account |
 | `zn-cloud link <folder> [--vault <name>] [--create]` | Link a folder to a Cloud vault |
 | `zn-cloud unlink <folder>` | Stop syncing a folder |
-| `zn-cloud sync <folder> [--watch] [--allow-empty]` | Sync a linked folder with its Cloud vault |
+| `zn-cloud sync <folder> [--watch]` | Sync a linked folder with its Cloud vault |
 | `zn-cloud conflicts <folder> [path]` | Files waiting for a decision, or both versions of one |
 | `zn-cloud resolve <folder> <path> [--keep <local\|cloud\|both>] [--as <path>] [--merged <file>] [--local-sha <sha256>] [--cloud-revision <number>]` | Settle one waiting file, then sync |
 
@@ -113,7 +114,7 @@ Every command also takes `--json` and `--no-input`, and `zn-cloud <command> --he
 | 2 | The command line was wrong |
 | 3 | Done, and files are waiting for a decision |
 | 4 | Not signed in |
-| 5 | Refused: a busy folder, a folder another client syncs, an encrypted vault |
+| 5 | Refused: a busy folder, a folder another client syncs, a folder that lost its mark, an encrypted vault |
 <!-- /generated:sync-exit-codes -->
 
 With `--json`, a failure is `{"ok": false, "error": {"code": "...", "message": "..."}}`
@@ -127,7 +128,7 @@ on standard output. The `message` is written for the user: pass it on as it is.
 | `DESKTOP_SYNCS_FOLDER`, `OFFLINE_COPY` | The ZenNotes app owns this folder. Use another folder. |
 | `VAULT_ENCRYPTED` | An end-to-end encrypted vault. Not available here; stop. |
 | `VAULT_NOT_ALLOWED` | The user did not tick this vault when approving. Only they can change that, by signing in again. |
-| `FOLDER_EMPTY`, `NO_FOLDER` | The folder vanished or emptied, as an unmounted disk does. Nothing was changed in Cloud. Tell the user; do not force it. |
+| `FOLDER_NOT_MARKED`, `NO_FOLDER` | The folder is gone, empty or not the one that was linked, as when a disk is not mounted. Nothing was changed in Cloud. Tell the user; do not force it. |
 | `OFFLINE` | No network. Nothing was lost; try again later. |
 
 ## When files are waiting for a decision

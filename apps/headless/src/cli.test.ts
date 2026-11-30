@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { rootFingerprint } from '@zennotes/cloud-node/cloud-sync-service'
 import { EXIT } from './errors'
 import { acquireFolderLock } from './lock'
+import { MARK_PATH } from './mark'
 import { Machine } from './testing/machine'
 import { MemoryCloud } from './testing/memory-cloud'
 
@@ -604,6 +605,8 @@ describe('linking a folder', () => {
     expect(result.json).toMatchObject({ unlinked: true })
     expect(await box.read('notes', 'Hello.md')).toBe('# Hello\n')
     expect(cloud.files('vault-1')).toEqual({ 'Hello.md': '# Hello\n' })
+    // The mark goes with the link.
+    expect(await box.read('notes', MARK_PATH)).toBeNull()
     expect((await box.run(['status', '--json'])).json.folders).toEqual([])
     expect((await box.run(['sync', 'notes', '--json'])).json.error.code).toBe('NOT_LINKED')
     expect((await box.run(['unlink', 'notes', '--json'])).json).toMatchObject({ unlinked: false })
@@ -660,7 +663,11 @@ describe('syncing', () => {
 
     await box.run(['sync', 'notes'])
 
-    expect(await readdir(box.folder('notes'))).toEqual(['Hello.md'])
+    // One file of its own is in the folder: the mark that says which folder
+    // this is. Links, sync state and locks are elsewhere.
+    expect((await readdir(box.folder('notes'))).sort()).toEqual(['.zennotes', 'Hello.md'])
+    expect(await readdir(path.join(box.folder('notes'), '.zennotes'))).toEqual(['zn-cloud.json'])
+    // And the mark stays on this machine.
     expect(Object.keys(cloud.files('vault-1'))).toEqual(['Hello.md'])
   })
 
@@ -707,29 +714,105 @@ describe('syncing', () => {
     expect(await box.read('notes', 'Hello.md')).toBe('# Hello\n')
   })
 
-  it('refuses a folder that had files and is suddenly empty, as an unmounted disk is', async () => {
+  /** A machine whose folder has two notes, synced. */
+  async function twoNotesSynced() {
     const cloud = new MemoryCloud()
     const box = await linked(cloud)
     await box.write('notes', 'Hello.md', '# Hello\n')
     await box.write('notes', 'Plans/Trip.md', '# Trip\n')
     await box.run(['sync', 'notes'])
+    const writes = (): number => cloud.requests.filter((request) => request === 'mutate').length
+    return { cloud, box, writes, wrote: writes() }
+  }
+
+  it('refuses the empty folder a disk that is not mounted leaves behind', async () => {
+    const { cloud, box, writes, wrote } = await twoNotesSynced()
     // The disk goes away: the mount point is still a folder, with nothing in it.
     await rm(box.folder('notes'), { recursive: true })
     await mkdir(box.folder('notes'))
+    const asked = cloud.requests.length
+
+    const refused = await box.run(['sync', 'notes', '--json'])
+    const status = await box.run(['status'])
+
+    expect(refused.code).toBe(EXIT.refused)
+    expect(refused.json.error.code).toBe('FOLDER_NOT_MARKED')
+    expect(refused.json.error.message).toContain('not mounted')
+    // Refused before anything was asked of Cloud, let alone told to it.
+    expect(cloud.requests.length).toBe(asked)
+    expect(writes()).toBe(wrote)
+    expect(Object.keys(cloud.files('vault-1'))).toEqual(['Hello.md', 'Plans/Trip.md'])
+    expect(await readdir(box.folder('notes'))).toEqual([])
+    expect(status.stdout).toContain('It has lost its mark')
+  })
+
+  it('refuses a different folder that turned up at the same path', async () => {
+    const { cloud, box, writes, wrote } = await twoNotesSynced()
+    // A restore puts some other folder where the linked one was.
+    await rm(box.folder('notes'), { recursive: true })
+    await box.write('notes', 'Something else.md', '# Not this vault\n')
 
     const refused = await box.run(['sync', 'notes', '--json'])
 
     expect(refused.code).toBe(EXIT.refused)
-    expect(refused.json.error.code).toBe('FOLDER_EMPTY')
-    expect(refused.json.error.message).toContain('not mounted')
-    expect(cloud.requests.filter((request) => request === 'mutate')).toHaveLength(1)
+    expect(refused.json.error.code).toBe('FOLDER_NOT_MARKED')
+    expect(writes()).toBe(wrote)
     expect(Object.keys(cloud.files('vault-1'))).toEqual(['Hello.md', 'Plans/Trip.md'])
+  })
 
-    // Said on purpose, it is a sync like any other.
-    const meant = await box.run(['sync', 'notes', '--allow-empty', '--json'])
-    expect(meant.code).toBe(EXIT.ok)
-    expect(meant.json.pushed).toBe(2)
-    expect(cloud.files('vault-1')).toEqual({})
+  it('refuses a folder that carries the mark of another vault', async () => {
+    const { cloud, box, writes, wrote } = await twoNotesSynced()
+    await box.write('notes', MARK_PATH, JSON.stringify({ vault_id: 'some-other-vault', linked_at: 'x' }))
+
+    const refused = await box.run(['sync', 'notes', '--json'])
+
+    expect(refused.code).toBe(EXIT.refused)
+    expect(refused.json.error.code).toBe('FOLDER_NOT_MARKED')
+    expect(refused.json.error.message).toContain('a different Cloud vault')
+    expect(writes()).toBe(wrote)
+    expect(Object.keys(cloud.files('vault-1'))).toEqual(['Hello.md', 'Plans/Trip.md'])
+  })
+
+  it('deletes nothing, and writes nothing, when the disk goes away in the middle of a run', async () => {
+    const { cloud, box, writes, wrote } = await twoNotesSynced()
+    cloud.writeFromElsewhere('vault-1', 'FromPhone.md', '# From a phone\n')
+    // The run has started and is asking Cloud what changed when it happens.
+    cloud.when('changes', async () => {
+      await rm(box.folder('notes'), { recursive: true })
+      await mkdir(box.folder('notes'))
+    })
+
+    const refused = await box.run(['sync', 'notes', '--json'])
+
+    expect(refused.code).toBe(EXIT.refused)
+    expect(refused.json.error.code).toBe('FOLDER_NOT_MARKED')
+    // The folder the engine was about to read as "every note deleted" was
+    // never read, and the note that arrived was not written into what is,
+    // on a real machine, the empty mount point.
+    expect(writes()).toBe(wrote)
+    expect(Object.keys(cloud.files('vault-1')).sort()).toEqual(['FromPhone.md', 'Hello.md', 'Plans/Trip.md'])
+    expect(await readdir(box.folder('notes'))).toEqual([])
+  })
+
+  it('starts a folder over, losing nothing, with unlink and link', async () => {
+    const { cloud, box, writes, wrote } = await twoNotesSynced()
+    await rm(box.folder('notes'), { recursive: true })
+    await mkdir(box.folder('notes'))
+    expect((await box.run(['sync', 'notes', '--json'])).json.error.code).toBe('FOLDER_NOT_MARKED')
+    // Linking it again by itself is no way round: it is linked already, and
+    // still is not the folder that was linked.
+    const again = await box.run(['link', 'notes', '--vault', 'Work', '--json'])
+    expect(again.json.error.code).toBe('FOLDER_NOT_MARKED')
+
+    await box.run(['unlink', 'notes'])
+    await box.run(['link', 'notes', '--vault', 'Work'])
+    const result = await box.run(['sync', 'notes', '--json'])
+
+    // The empty folder is filled from Cloud. Nothing was deleted to match it.
+    expect(result.code).toBe(EXIT.ok)
+    expect(result.json).toMatchObject({ pulled: 2, pushed: 0 })
+    expect(writes()).toBe(wrote)
+    expect(await box.read('notes', 'Plans/Trip.md')).toBe('# Trip\n')
   })
 
   it('says so when the folder itself is gone, and changes nothing in Cloud', async () => {
@@ -844,7 +927,7 @@ describe('files waiting for a decision', () => {
     // The file that had nothing to do with it went up.
     expect(cloud.files('vault-1')['Other.md']).toBe('# Other\n')
     // And no conflict copy appeared.
-    expect((await readdir(second.folder('notes'))).sort()).toEqual(['Other.md', 'Trip.md'])
+    expect((await readdir(second.folder('notes'))).sort()).toEqual(['.zennotes', 'Other.md', 'Trip.md'])
   })
 
   it('lists what is waiting, in words and in JSON, without a request', async () => {
@@ -1189,6 +1272,8 @@ describe('sync --watch', () => {
   })
 
   it('stops, deleting nothing from Cloud, when its folder turns up empty', async () => {
+    // Whichever moment of a run the folder empties at, the mark is asked for
+    // before the next thing done in the folder, so no timing has to be hit.
     const cloud = new MemoryCloud()
     const box = await linked(cloud)
     await box.write('notes', 'Hello.md', '# Hello\n')
@@ -1202,15 +1287,17 @@ describe('sync --watch', () => {
     // The watch is up and has made a run of its own.
     await until(() => asks() > before)
 
-    // The disk under a running watch goes away.
-    await rm(box.folder('notes'), { recursive: true })
-    await mkdir(box.folder('notes'))
+    // The disk under a running watch goes away: everything that was in the
+    // folder is gone from it, the mark first.
+    const gone = { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }
+    await rm(path.join(box.folder('notes'), '.zennotes'), gone)
+    await rm(path.join(box.folder('notes'), 'Hello.md'), gone)
     const result = await running
 
     expect(result.code).toBe(EXIT.refused)
     expect(JSON.parse(result.stdout.split('\n').at(-1)!)).toMatchObject({
       event: 'stopped',
-      error: { code: 'FOLDER_EMPTY' }
+      error: { code: 'FOLDER_NOT_MARKED' }
     })
     expect(cloud.files('vault-1')).toEqual({ 'Hello.md': '# Hello\n' })
   })

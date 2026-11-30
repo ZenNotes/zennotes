@@ -161,8 +161,10 @@ It holds only what a command line adds to `packages/cloud-node`:
   skill all read (`src/commands.ts`)
 - where things are kept: the token in a file only its owner can read, links and
   sync state in a state folder outside any vault
-- one sync client per folder: a lock, a refusal for a folder the desktop app on
-  the same machine syncs, and a refusal for a folder that suddenly looks empty
+- one sync client per folder: a lock, and a refusal for a folder the desktop app
+  on the same machine syncs
+- a mark left in each linked folder, without which nothing in the folder is read
+  or written: an empty folder left by a disk that is not mounted has none
 - sync once or `--watch`, the list of files waiting for a decision, and
   `resolve`
 - answers as text or `--json`, and exit codes a script can branch on
