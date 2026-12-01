@@ -47,7 +47,7 @@ Then install ZenNotes from the plugin list in Codex.
 ### Antigravity
 
 ```sh
-agy plugin install https://github.com/ZenNotes/agent-skills
+agy plugin install https://github.com/ZenNotes/agent-skills/plugins/zennotes
 ```
 
 ### Gemini CLI
@@ -59,8 +59,16 @@ gemini extensions install https://github.com/ZenNotes/agent-skills
 ### Hermes Agent
 
 ```sh
-hermes plugins install https://github.com/ZenNotes/agent-skills
+hermes plugins install ZenNotes/agent-skills/plugins/zennotes
+hermes plugins enable zennotes
 ```
+
+Hermes installs a plugin switched off, which is what the second line is for.
+
+### Kiro
+
+In the IDE, choose Add Custom Power, then import from a repository URL, and give it the
+plugin's folder: `https://github.com/ZenNotes/agent-skills/tree/main/plugins/zennotes`.
 
 ### Copilot, OpenCode, Cursor and other agents
 

@@ -9,6 +9,9 @@ plugin, `zennotes`, with a manifest for each agent ecosystem. The design is in
 `aur/`, `homebrew/` and `nix/` beside it, this folder is the source of truth and
 publishing is a separate push: editing here publishes nothing.
 
+[LISTINGS.md](LISTINGS.md) is the order and the drafted answers for submitting the
+plugin to each agent's directory. It is not part of the public repository.
+
 ## What is generated and what is written
 
 A skill restates things the code already defines, and a hand-written copy would drift.

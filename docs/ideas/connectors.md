@@ -329,17 +329,32 @@ the time. The repository going public is the first of them.
 |---|---|---|
 | Claude Code, Claude | `claude plugin marketplace add ZenNotes/agent-skills` | Submit at claude.ai/directory/manage. Any paid plan; automated scan, then a person reviews a new listing |
 | Codex, ChatGPT | `codex plugin marketplace add ZenNotes/agent-skills` | ZIP upload at platform.openai.com/plugins. Identity verification; desktop only, because the skills need a local executor |
-| Cursor | Local folder, or a team marketplace import | cursor.com/marketplace/publish, reviewed by Cursor |
-| Grok Bot | Not verified | Obsidian's page says it is published through the Cursor Marketplace. How the Grok Bot page is created is not verified |
-| Hermes | `hermes plugins install <git url>`, with a warning | A PR adding `plugin-catalog/zennotes.yaml`, pinned to a commit, to NousResearch/hermes-agent |
+| Cursor | Local folder, or a team marketplace import (off by default on Enterprise) | cursor.com/marketplace/publish, reviewed by hand, as is every update |
+| Grok Bot | Not verified | The same submission: the form has a Grok Bot box beside Cursor's. Nothing from xAI says what ticking it does |
+| Hermes | `hermes plugins install ZenNotes/agent-skills/plugins/zennotes`, then `hermes plugins enable zennotes` | A PR adding `plugin-catalog/zennotes.yaml`, pinned to a commit, to NousResearch/hermes-agent |
 | Gemini CLI | `gemini extensions install <repo>` from the latest release | Add the `gemini-cli-extension` topic; a crawler lists it |
-| Antigravity | `agy plugin install <github url>` | A partner intake form |
-| Kiro | Import by repository URL in the IDE | No submission process found |
+| Antigravity | `agy plugin install <github url of the plugin's folder>` | A partner intake form |
+| Kiro | Import the plugin's folder by URL in the IDE | A form at kiro.dev/powers/submit |
 | Copilot, OpenCode, others | `npx skills add <github url>` | skills.sh indexes from installs; nothing to submit |
 
 Order: Claude first, then Cursor (which appears to carry Grok Bot), then Hermes, then
 OpenAI, then the rest as they open. The website page lists an agent only once its row
 works.
+
+Read again on 2026-12-01, each vendor's rules against the files in
+`packaging/agent-skills/repo`. The bundle met what Cursor, Hermes, Gemini, Antigravity,
+Kiro and the `skills` installer ask for, and passed `claude plugin validate`,
+`hermes plugins validate` and `gemini extensions validate` on this machine. What it
+lacked and now has: the fields Claude's directory builds a listing from (icon, display
+name, and the documentation, support and privacy links), which were only in the OpenAI
+block; no `review` block for OpenAI, which a skills-only plugin leaves out; a script
+that packs the OpenAI upload with the one manifest written for it; a release workflow
+that refuses a tag that is not the version; and install lines for Hermes, Antigravity
+and Kiro that name the plugin's folder, since the repository's root holds no manifest
+for them. One thing is outside the bundle: `zennotes.org/privacy` reads as the iPhone
+app's policy and names no publisher, which OpenAI's check of the links would fail.
+Each submission, with its answers drafted, is in
+[packaging/agent-skills/LISTINGS.md](../../packaging/agent-skills/LISTINGS.md).
 
 ## Phase 4: agents on a vendor's computer
 

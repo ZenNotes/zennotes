@@ -15,6 +15,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Gemini compares the installed version with the release's tag. A tag
+      # that is not the manifest's version exactly (v0.1.0 for 0.1.0) reads
+      # as an update that never finishes installing.
+      - name: The tag is the manifest's version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="$(sed -nE 's/^[[:space:]]*"version": "([^"]+)".*/\1/p' plugins/zennotes/gemini-extension.json | head -n 1)"
+          if [ "$TAG" != "$version" ]; then
+            echo "The release is tagged $TAG and gemini-extension.json says $version. Tag the release $version, with no v." >&2
+            exit 1
+          fi
       - name: Build the archive
         run: ./scripts/package-gemini.sh dist/zennotes-gemini.tar.gz
       - name: Attach it to the release

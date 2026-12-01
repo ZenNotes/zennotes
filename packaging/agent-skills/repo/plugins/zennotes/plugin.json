@@ -33,17 +33,6 @@
         "logoDark": "./assets/icon.png",
         "composerIconDark": "./assets/icon.png"
       },
-      "review": {
-        "commerce": false,
-        "prompts": [
-          "Search my selected vault for project notes and summarise their open tasks, with links to the notes.",
-          "Create a meeting note in my selected vault with decisions, action items as tasks with due dates, and links to related notes.",
-          "Add a task that repeats every weekday with a reminder the morning it is due.",
-          "Add a row to my Reading list database and give it a record page.",
-          "Draft a workflow that archives project notes whose status is done, and tell me how to switch it on.",
-          "Rename a note in my selected vault and keep the links to it working."
-        ]
-      },
       "publication": {
         "countries": [],
         "release_notes": "First release: six skills for the vault layout, ZenNotes Markdown, tasks, databases, workflows and the zn command line."

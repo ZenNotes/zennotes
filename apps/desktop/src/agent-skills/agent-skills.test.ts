@@ -507,4 +507,80 @@ describe('the plugin manifests', () => {
   it('ship no bin directory, which Claude refuses outside Claude Code', () => {
     expect(existsSync(path.join(PLUGIN_DIR, 'bin'))).toBe(false)
   })
+
+  // What each directory asked for on 2026-12-01, when its rules were read again.
+
+  it('give Claude’s directory what it builds a listing from', () => {
+    const manifest = load('plugins/zennotes/.claude-plugin/plugin.json')
+    // Without these the listing has no icon and shows the lowercase name.
+    expect(manifest.displayName).toBe('ZenNotes')
+    expect(manifest.icon).toBe('./assets/icon.png')
+    expect(existsSync(path.join(PLUGIN_DIR, manifest.icon as string))).toBe(true)
+    for (const key of ['documentationUrl', 'supportUrl', 'privacyPolicyUrl']) {
+      expect(manifest[key], key).toMatch(/^https:\/\//)
+    }
+    // A link to a page that does not exist fails a review. There is no terms page.
+    expect(manifest.termsOfServiceUrl).toBeUndefined()
+    // The directory reads them from plugin.json only: in a marketplace entry they are unknown fields.
+    const entry = (load('.claude-plugin/marketplace.json').plugins as Array<Record<string, unknown>>)[0]
+    for (const key of ['icon', 'documentationUrl', 'supportUrl', 'privacyPolicyUrl', 'displayName']) {
+      expect(entry[key], key).toBeUndefined()
+    }
+  })
+
+  it('give OpenAI a skills-only plugin within its limits', () => {
+    const manifest = load('plugins/zennotes/plugin.json')
+    const openai = (manifest.extensions as Record<string, Record<string, unknown>>)['com.openai']
+    // The skills run a local command line and edit local files.
+    expect(openai.requires_local_executor).toBe(true)
+    // A skills-only plugin leaves `review` out.
+    expect(openai.review).toBeUndefined()
+    const face = openai.interface as Record<string, unknown>
+    expect((face.displayName as string).length).toBeLessThanOrEqual(30)
+    expect((face.shortDescription as string).length).toBeLessThanOrEqual(30)
+    expect((face.longDescription as string).length).toBeLessThanOrEqual(4000)
+    expect((face.developerName as string).length).toBeLessThanOrEqual(80)
+    const prompts = face.defaultPrompt as string[]
+    expect(prompts.length).toBeLessThanOrEqual(3)
+    for (const prompt of prompts) {
+      expect(prompt.length, prompt).toBeLessThanOrEqual(128)
+      expect(prompt).not.toContain('\n')
+    }
+    for (const key of ['logo', 'composerIcon', 'logoDark', 'composerIconDark']) {
+      const file = face[key] as string
+      expect(file.startsWith('./'), key).toBe(true)
+      expect(existsSync(path.join(PLUGIN_DIR, file)), key).toBe(true)
+    }
+    for (const key of ['websiteURL', 'supportURL', 'privacyPolicyURL']) {
+      expect(face[key], key).toMatch(/^https:\/\//)
+    }
+    expect(face.termsOfServiceURL).toBeUndefined()
+    expect((manifest.description as string).length).toBeLessThanOrEqual(1024)
+  })
+
+  it('packs for OpenAI the one manifest written for it, and for Gemini a manifest at the root', () => {
+    const openai = read(path.join(REPO_DIR, 'scripts/package-openai.sh'))
+    // The upload does not say which manifest it reads when a folder holds several.
+    expect(openai).toContain('plugin.json LICENSE README.md skills assets')
+    for (const other of ['.claude-plugin', '.cursor-plugin', '.antigravity-plugin', 'gemini-extension.json']) {
+      expect(openai, other).not.toContain(other)
+    }
+    const gemini = read(path.join(REPO_DIR, 'scripts/package-gemini.sh'))
+    expect(gemini).toContain('gemini-extension.json LICENSE skills')
+    // Gemini reads the release's tag as the version: the workflow refuses a tag that is not it.
+    const workflow = read(path.join(REPO_DIR, '.github/workflows/gemini-release.yml'))
+    expect(workflow).toContain('The tag is the manifest')
+    expect(workflow).toContain('gemini-extension.json')
+  })
+
+  it('tells each agent to install from where its plugin really is', () => {
+    const readme = read(path.join(REPO_DIR, 'README.md'))
+    // Hermes and Antigravity take the plugin's folder: the repository's root holds no manifest for them.
+    expect(readme).toContain('hermes plugins install ZenNotes/agent-skills/plugins/zennotes')
+    expect(readme).toContain('hermes plugins enable zennotes')
+    expect(readme).toContain('agy plugin install https://github.com/ZenNotes/agent-skills/plugins/zennotes')
+    expect(readme).toContain('https://github.com/ZenNotes/agent-skills/tree/main/plugins/zennotes')
+    expect(readme).toContain('claude plugin marketplace add ZenNotes/agent-skills')
+    expect(readme).toContain('codex plugin marketplace add ZenNotes/agent-skills')
+  })
 })
