@@ -118,6 +118,24 @@ export function wordError(error: unknown): CliError {
   // The browser sign-in, refused where its code is exchanged. By then an
   // account is known, and it is that account the answer is about.
   if (serviceCode === 'HEADLESS_UNAVAILABLE') return notAvailableYet('account', copy.detail)
+  // Refusals about the account, not this machine or this run: the same command
+  // gets the same answer until the account changes, so they end as refused,
+  // under the service's own code, and not as a failure worth another try. The
+  // detail is the status and code: the service's sentence is the message.
+  if (
+    serviceCode === 'FEATURE_NOT_ENTITLED' ||
+    serviceCode === 'ACCOUNT_SUSPENDED' ||
+    serviceCode === 'CLOUD_ACCESS_NOT_ENABLED'
+  ) {
+    return new CliError(
+      serviceCode,
+      serviceCode === 'ACCOUNT_SUSPENDED'
+        ? 'This ZenNotes Cloud account is suspended, so it cannot sync. The files on this machine are untouched.'
+        : copy.message,
+      EXIT.refused,
+      copy.detail?.split(' · ').slice(0, 2).join(' · ') ?? null
+    )
+  }
   if (serviceCode === 'NOT_ALLOWED_FOR_DEVICE') {
     return new CliError(
       'NOT_ALLOWED_FOR_DEVICE',

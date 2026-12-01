@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { CloudServiceRequestError } from '@zennotes/cloud-node/cloud-sync-client'
 import { rootFingerprint } from '@zennotes/cloud-node/cloud-sync-service'
 import { EXIT } from './errors'
 import { claimRequest, leaveRequest, takeAnswer, waitingRequests, type HandoverWork } from './handover'
@@ -1033,6 +1034,33 @@ describe('syncing', () => {
     expect((await second.run(['sync', 'notes', '--json'])).json).toMatchObject({ pushed: 1 })
     expect((await first.run(['sync', 'notes', '--json'])).json).toMatchObject({ pulled: 1, pushed: 0 })
     expect(await first.read('notes', 'Hello.md')).toBe('# Hello\n\nFrom the second machine.\n')
+  })
+
+  it('ends as refused, not failed, when the account’s plan has no sync', async () => {
+    const cloud = new MemoryCloud()
+    const box = await linked(cloud)
+    await box.write('notes', 'Hello.md', '# Hello\n')
+    const noPlan = async (): Promise<void> => {
+      throw new CloudServiceRequestError('Sync is not part of your plan.', 403, 'FEATURE_NOT_ENTITLED', {
+        feature: 'sync'
+      })
+    }
+
+    // Found against production: the vault list of an account with no sync.
+    cloud.when('vaults', noPlan)
+    const list = await box.run(['vaults', '--json'])
+    expect(list.code).toBe(EXIT.refused)
+    expect(list.last.error).toMatchObject({ code: 'FEATURE_NOT_ENTITLED', detail: 'HTTP 403 · FEATURE_NOT_ENTITLED' })
+    expect(list.last.error.message).toContain('Billing on zennotes.org')
+
+    cloud.when('manifest', noPlan)
+    cloud.when('changes', noPlan)
+    const run = await box.run(['sync', 'notes', '--json'])
+    expect(run.code).toBe(EXIT.refused)
+    expect(run.last.error.code).toBe('FEATURE_NOT_ENTITLED')
+    // Nothing went up, and the file is where it was.
+    expect(cloud.files('vault-1')).toEqual({})
+    expect(await box.read('notes', 'Hello.md')).toBe('# Hello\n')
   })
 
   it('says so in words, and keeps what happened for status', async () => {

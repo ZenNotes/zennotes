@@ -14,6 +14,26 @@ read from the code on that date (this repository at 2.95.0, and the website's `m
 "Open decisions" at the end are Adib's to make; one of them, encrypted vaults, was
 already open in the Connectors document.
 
+Update, 2026-12-01. Both pull requests here and ZenNotes/website#151 are merged, and the
+website runs it in production with `CLOUD_HEADLESS` at `internal`. That day the client
+met the real service for the first time, from a Mac and from a clean Node 22 container
+on Linux, on an account made for the purpose. What ran and passed: signing in by code;
+`link --create`; a 30 MB file up, then down on both machines with the same checksum
+(the download path against real object storage, which no local run had covered); a
+conflict, and settling it with `--merged` through a running watch; the watch pushing
+and pulling; a rename and a deletion; a read-only device pulling, pushing nothing and
+listing what stays local; deletions held after the device was allowed to write, then
+sent with `--send-deletions`; a device limited to one vault refused the other, and
+refused `--create`; a vault deleted from the dashboard, which unlinked the folder and
+kept its files; and signing out, which removed the device. What it found is recorded
+where it applies: the refusal of a sign-in while the feature is off (under "Sign-in for
+a machine with no browser"), and an account that may not sync, which ended as a plain
+failure and now ends as refused under the service's code (`FEATURE_NOT_ENTITLED`,
+`ACCOUNT_SUSPENDED`, `CLOUD_ACCESS_NOT_ENABLED`). Seen and left: `status` says "The
+last run failed" after a refusal; a device made read only reads as able to write in
+`status` until its first refused write; two connection timeouts in about 150 calls,
+which `link` does not retry. Nothing is published yet.
+
 ## The problem
 
 A vault in ZenNotes Cloud can be reached by the desktop app and the two phone apps, and

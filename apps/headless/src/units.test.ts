@@ -423,6 +423,28 @@ describe('wording an error for a command line', () => {
     expect(read.message).not.toContain('again to try again')
   })
 
+  it('ends a refusal about the account as refused, under the service’s code, said once', () => {
+    const service = (code: string, text: string, details: Record<string, unknown> | null = null): Error =>
+      Object.assign(new Error(text), { name: 'CloudServiceRequestError', status: 403, code, details })
+
+    // Found against production: an account whose plan has no sync.
+    const plan = wordError(service('FEATURE_NOT_ENTITLED', 'Sync is not part of your plan.', { feature: 'sync' }))
+    expect(plan).toMatchObject({ code: 'FEATURE_NOT_ENTITLED', exit: EXIT.refused })
+    expect(plan.message).toContain('Billing on zennotes.org')
+    // The sentence is the message; the detail does not say it a second time.
+    expect(plan.detail).toBe('HTTP 403 · FEATURE_NOT_ENTITLED')
+
+    const suspended = wordError(service('ACCOUNT_SUSPENDED', 'This account is suspended.'))
+    expect(suspended).toMatchObject({ code: 'ACCOUNT_SUSPENDED', exit: EXIT.refused })
+    expect(suspended.message).toContain('suspended')
+    // Nothing to press here, and no issue tracker for an account matter.
+    expect(suspended.message).not.toContain('Report')
+
+    const uninvited = wordError(service('CLOUD_ACCESS_NOT_ENABLED', 'Invite only.'))
+    expect(uninvited).toMatchObject({ code: 'CLOUD_ACCESS_NOT_ENABLED', exit: EXIT.refused })
+    expect(uninvited.message).toContain('invite-only')
+  })
+
   it('tells no network from a sign-in that ended', () => {
     const offline = wordError(new TypeError('fetch failed'))
     const signedOut = wordError(
