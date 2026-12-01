@@ -1,0 +1,163 @@
+{
+  "about": "Where a note in the trash came from, so Restore puts it back there. The record is .zennotes/trash-origins.json, {\"version\": 1, \"origins\": {<trash path>: \"archive\" | \"quick\"}}. Every program that moves notes in and out of the trash runs these cases: the desktop app, its command line and MCP server, the shared vault code (web, phones), the self-hosted server and zn. Source of truth: ZenNotes/zennotes packages/shared-domain/src/trash-origins.ts.",
+  "path": ".zennotes/trash-origins.json",
+  "parse": [
+    { "name": "no file", "text": null, "origins": {} },
+    { "name": "empty file", "text": "", "origins": {} },
+    { "name": "not JSON", "text": "{not json", "origins": {} },
+    { "name": "an array", "text": "[]", "origins": {} },
+    { "name": "no version", "text": "{\"origins\":{\"trash/a.md\":\"archive\"}}", "origins": {} },
+    { "name": "a later version", "text": "{\"version\":2,\"origins\":{\"trash/a.md\":\"archive\"}}", "origins": {} },
+    { "name": "origins not an object", "text": "{\"version\":1,\"origins\":[\"trash/a.md\"]}", "origins": {} },
+    {
+      "name": "only archive and quick are kept",
+      "text": "{\"version\":1,\"origins\":{\"trash/a.md\":\"archive\",\"trash/b.md\":\"quick\",\"trash/c.md\":\"inbox\",\"trash/d.md\":\"trash\",\"trash/e.md\":7,\"\":\"archive\"}}",
+      "origins": { "trash/a.md": "archive", "trash/b.md": "quick" }
+    },
+    {
+      "name": "other keys are ignored",
+      "text": "{\"version\":1,\"written\":\"2026-12-01\",\"origins\":{\"trash/Work/Plan.md\":\"archive\"}}",
+      "origins": { "trash/Work/Plan.md": "archive" }
+    }
+  ],
+  "serialize": [
+    { "name": "empty", "origins": {}, "text": "{\n  \"version\": 1,\n  \"origins\": {}\n}\n" },
+    {
+      "name": "sorted by path",
+      "origins": { "trash/b.md": "quick", "trash/Work/a.md": "archive" },
+      "text": "{\n  \"version\": 1,\n  \"origins\": {\n    \"trash/Work/a.md\": \"archive\",\n    \"trash/b.md\": \"quick\"\n  }\n}\n"
+    }
+  ],
+  "record": [
+    { "name": "from the Archive", "origins": {}, "trashPath": "trash/Work/Plan.md", "from": "archive", "after": { "trash/Work/Plan.md": "archive" } },
+    { "name": "from the Quick Notes", "origins": {}, "trashPath": "trash/Idea.md", "from": "quick", "after": { "trash/Idea.md": "quick" } },
+    { "name": "from the notes area writes nothing", "origins": {}, "trashPath": "trash/Plan.md", "from": "inbox", "after": {} },
+    {
+      "name": "from the notes area clears a stale entry at that path",
+      "origins": { "trash/Plan.md": "archive", "trash/Other.md": "quick" },
+      "trashPath": "trash/Plan.md",
+      "from": "inbox",
+      "after": { "trash/Other.md": "quick" }
+    },
+    {
+      "name": "a later trash at the same path wins",
+      "origins": { "trash/Plan.md": "quick" },
+      "trashPath": "trash/Plan.md",
+      "from": "archive",
+      "after": { "trash/Plan.md": "archive" }
+    }
+  ],
+  "restore": [
+    { "name": "back to the Archive", "origins": { "trash/Work/Plan.md": "archive" }, "trashPath": "trash/Work/Plan.md", "target": "archive", "after": {} },
+    { "name": "back to the Quick Notes", "origins": { "trash/Idea.md": "quick" }, "trashPath": "trash/Idea.md", "target": "quick", "after": {} },
+    { "name": "no entry: the notes area", "origins": { "trash/Other.md": "archive" }, "trashPath": "trash/Plan.md", "target": "inbox", "after": { "trash/Other.md": "archive" } },
+    { "name": "paths are exact, case included", "origins": { "trash/plan.md": "archive" }, "trashPath": "trash/Plan.md", "target": "inbox", "after": { "trash/plan.md": "archive" } }
+  ],
+  "forget": [
+    { "name": "deleted for good", "origins": { "trash/a.md": "archive", "trash/b.md": "quick" }, "trashPath": "trash/a.md", "after": { "trash/b.md": "quick" } },
+    { "name": "nothing to forget", "origins": { "trash/b.md": "quick" }, "trashPath": "trash/a.md", "after": { "trash/b.md": "quick" } }
+  ],
+  "forgetUnder": [
+    {
+      "name": "the trash emptied",
+      "origins": { "trash/a.md": "archive", "trash/Work/b.md": "quick" },
+      "dir": "trash",
+      "after": {}
+    },
+    {
+      "name": "a folder in the trash deleted, and only that folder",
+      "origins": { "trash/Work/a.md": "archive", "trash/Workshop/b.md": "quick", "trash/c.md": "archive" },
+      "dir": "trash/Work",
+      "after": { "trash/Workshop/b.md": "quick", "trash/c.md": "archive" }
+    },
+    {
+      "name": "a remapped trash folder",
+      "origins": { "Bin/a.md": "archive", "trash/b.md": "quick" },
+      "dir": "Bin",
+      "after": { "trash/b.md": "quick" }
+    }
+  ],
+  "move": [
+    {
+      "name": "a note renamed in the trash keeps its origin",
+      "origins": { "trash/Work/Plan.md": "archive" },
+      "from": "trash/Work/Plan.md",
+      "fromFolder": "trash",
+      "to": "trash/Work/Plan B.md",
+      "toFolder": "trash",
+      "after": { "trash/Work/Plan B.md": "archive" }
+    },
+    {
+      "name": "a folder renamed in the trash takes what is under it, and only that",
+      "origins": { "trash/Work/a.md": "archive", "trash/Work/Sub/b.md": "quick", "trash/Workshop/c.md": "archive" },
+      "from": "trash/Work",
+      "fromFolder": "trash",
+      "to": "trash/Jobs",
+      "toFolder": "trash",
+      "after": { "trash/Jobs/a.md": "archive", "trash/Jobs/Sub/b.md": "quick", "trash/Workshop/c.md": "archive" }
+    },
+    {
+      "name": "moved in the trash onto a stale entry",
+      "origins": { "trash/b.md": "quick" },
+      "from": "trash/Work/b.md",
+      "fromFolder": "trash",
+      "to": "trash/b.md",
+      "toFolder": "trash",
+      "after": {}
+    },
+    {
+      "name": "a note with no entry renamed in the trash",
+      "origins": { "trash/other.md": "archive" },
+      "from": "trash/a.md",
+      "fromFolder": "trash",
+      "to": "trash/b.md",
+      "toFolder": "trash",
+      "after": { "trash/other.md": "archive" }
+    },
+    {
+      "name": "moved into the trash from the Archive",
+      "origins": {},
+      "from": "archive/Work/Plan.md",
+      "fromFolder": "archive",
+      "to": "trash/Plan.md",
+      "toFolder": "trash",
+      "after": { "trash/Plan.md": "archive" }
+    },
+    {
+      "name": "moved into the trash from the notes area clears a stale entry",
+      "origins": { "trash/Plan.md": "quick" },
+      "from": "Plan.md",
+      "fromFolder": "inbox",
+      "to": "trash/Plan.md",
+      "toFolder": "trash",
+      "after": {}
+    },
+    {
+      "name": "moved out of the trash by Move",
+      "origins": { "trash/Plan.md": "archive", "trash/b.md": "quick" },
+      "from": "trash/Plan.md",
+      "fromFolder": "trash",
+      "to": "Projects/Plan.md",
+      "toFolder": "inbox",
+      "after": { "trash/b.md": "quick" }
+    },
+    {
+      "name": "archived from the trash",
+      "origins": { "trash/Plan.md": "quick" },
+      "from": "trash/Plan.md",
+      "fromFolder": "trash",
+      "to": "archive/Plan.md",
+      "toFolder": "archive",
+      "after": {}
+    },
+    {
+      "name": "a move that never touches the trash",
+      "origins": { "trash/Plan.md": "archive" },
+      "from": "Plan.md",
+      "fromFolder": "inbox",
+      "to": "archive/Plan.md",
+      "toFolder": "archive",
+      "after": { "trash/Plan.md": "archive" }
+    }
+  ]
+}

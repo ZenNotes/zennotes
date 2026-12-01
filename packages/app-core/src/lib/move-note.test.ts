@@ -136,6 +136,28 @@ describe('buildMoveNotePrompt', () => {
     expect(buildMoveNotePrompt(note('archive/X.md', 'archive'), FOLDERS, rootVault).initialValue).toBe('archive')
   })
 
+  it('never offers a database folder, from wherever Move is opened', () => {
+    // Found on the Android walk: Move to… listed a database's `.base` folder.
+    const withDatabase = [
+      ...FOLDERS,
+      folder('inbox', 'Reading list.base'),
+      folder('inbox', 'Reading list.base/records'),
+      folder('inbox', 'Projects/Clients.base'),
+      folder('archive', 'Old/Books.base')
+    ]
+    const prompt = buildMoveNotePrompt(note('inbox/One.md'), withDatabase, inboxVault)
+    const offered = prompt.suggestions?.map((row) => row.value) ?? []
+    expect(offered.some((value) => value.toLowerCase().includes('.base'))).toBe(false)
+    // A plain folder that holds a database is still a place a note can go.
+    expect(offered).toContain('Work')
+    // Typed by hand, it is refused with the reason.
+    expect(validateMoveNoteTarget('Reading list.base', inboxVault)).toMatch(/Database record folders/)
+    expect(validateMoveNoteTarget('Reading list.base/records', inboxVault)).toMatch(/Database record folders/)
+    expect(validateMoveNoteTarget('archive/Old/Books.base', inboxVault)).toMatch(/Database record folders/)
+    expect(prompt.validate?.('Projects/Clients.base')).toMatch(/Database record folders/)
+    expect(validateMoveNoteTarget('Projects', inboxVault)).toBeNull()
+  })
+
   it('validates through the same rules the prompt shows', () => {
     const prompt = buildMoveNotePrompt(note('inbox/One.md'), FOLDERS, inboxVault)
     expect(prompt.validate?.('')).toBeNull()

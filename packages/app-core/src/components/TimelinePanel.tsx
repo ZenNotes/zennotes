@@ -669,6 +669,10 @@ export function TimelinePanel({
           title={TASK_FILTER_HINT}
           aria-label="Filter the timeline"
           className="mt-2 w-full rounded-md border border-paper-300/60 bg-paper-200/40 px-2 py-1 text-xs outline-none placeholder:text-ink-400 focus:border-accent/60"
+          // A filter is terms (where: is:open, #tag), not a sentence: a phone
+          // keyboard must not capitalize or correct them.
+          autoCapitalize="none"
+          autoCorrect="off"
           spellCheck={false}
           autoComplete="off"
         />

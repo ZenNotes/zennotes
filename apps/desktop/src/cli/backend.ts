@@ -59,6 +59,7 @@ import {
   replaceInBody,
   replaceInNote,
   restoreDeletedAsset,
+  restoreDestination,
   restoreFromTrash,
   scanAllTasks,
   scanTasksForPath,
@@ -202,6 +203,10 @@ export interface VaultBackend {
   unarchiveNote(rel: string): Promise<NoteMeta>
   moveToTrash(rel: string): Promise<NoteMeta>
   restoreFromTrash(rel: string): Promise<NoteMeta>
+  /** The folder restoreFromTrash would put a trashed note back in: the one it
+   *  was trashed from, as the vault's trash origins record says. null where
+   *  that record is out of reach, on a server. */
+  restoreDestination(rel: string): Promise<NoteFolder | null>
   duplicateNote(rel: string): Promise<NoteMeta>
   deleteNote(rel: string): Promise<void>
   emptyTrash(): Promise<void>
@@ -383,6 +388,7 @@ class LocalBackend implements VaultBackend {
   unarchiveNote = (rel: string): Promise<NoteMeta> => unarchiveNote(this.root, rel)
   moveToTrash = (rel: string): Promise<NoteMeta> => moveToTrash(this.root, rel)
   restoreFromTrash = (rel: string): Promise<NoteMeta> => restoreFromTrash(this.root, rel)
+  restoreDestination = (rel: string): Promise<NoteFolder | null> => restoreDestination(this.root, rel)
   duplicateNote = (rel: string): Promise<NoteMeta> => duplicateNote(this.root, rel)
   deleteNote = (rel: string): Promise<void> => deleteNote(this.root, rel)
   emptyTrash = (): Promise<void> => emptyTrash(this.root)
@@ -557,6 +563,8 @@ class RemoteBackend implements VaultBackend {
   unarchiveNote = (rel: string): Promise<NoteMeta> => this.client.unarchiveNote(rel)
   moveToTrash = (rel: string): Promise<NoteMeta> => this.client.moveToTrash(rel)
   restoreFromTrash = (rel: string): Promise<NoteMeta> => this.client.restoreFromTrash(rel)
+  // The server keeps its trash origins record in its own .zennotes folder.
+  restoreDestination = async (): Promise<NoteFolder | null> => null
   duplicateNote = (rel: string): Promise<NoteMeta> => this.client.duplicateNote(rel)
   deleteNote = (rel: string): Promise<void> => this.client.deleteNote(rel)
   emptyTrash = (): Promise<void> => this.client.emptyTrash()

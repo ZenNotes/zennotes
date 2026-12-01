@@ -1011,27 +1011,46 @@ export class ScopedBackend implements VaultBackend {
     return await this.answerRefusal(() => this.inner.moveToTrash(meta.path))
   }
 
-  /** A note brought back to the inbox must land where the client can see it:
-   *  the same subpath under the inbox bucket. The check folds case and accents,
+  /** A note brought back must land where the client can see it: the same
+   *  subpath under the folder it goes back to. The check folds case and accents,
    *  but the restore keeps the note's own spelling. Where they differ, the note
    *  would land somewhere other than what was checked: `archive/Pröjects` beside
    *  `Projects`, or a link beside a real folder. */
-  private async restoreTarget(rel: string): Promise<NoteMeta> {
+  private async restoreTarget(rel: string, folder: (meta: NoteMeta) => Promise<NoteFolder>): Promise<NoteMeta> {
     const meta = await this.noteFor(rel, 'write')
     const v = await this.load()
     const sub = folderSubpathOf(meta.path, meta.folder, v.primaryAtRoot, v.paths)
-    if ((await v.destination('inbox', sub)) !== sub) throw v.createRefusal()
+    if ((await v.destination(await folder(meta), sub)) !== sub) throw v.createRefusal()
     return meta
   }
 
   unarchiveNote = async (rel: string): Promise<NoteMeta> => {
-    const meta = await this.restoreTarget(rel)
+    const meta = await this.restoreTarget(rel, async () => 'inbox')
     return await this.answerRefusal(() => this.inner.unarchiveNote(meta.path))
   }
 
+  /** A trashed note goes back to the folder it was trashed from, which the
+   *  trash origins record says: the Archive or Quick Notes as well as the notes
+   *  area. On this machine that record is read first. A server keeps it to
+   *  itself, so there the restore is checked where it landed, and a note that
+   *  landed where the client may not write goes back to the trash. */
   restoreFromTrash = async (rel: string): Promise<NoteMeta> => {
-    const meta = await this.restoreTarget(rel)
-    return await this.answerRefusal(() => this.inner.restoreFromTrash(meta.path))
+    const target: { known: NoteFolder | null } = { known: null }
+    const meta = await this.restoreTarget(rel, async (note) => {
+      target.known = await this.inner.restoreDestination(note.path)
+      return target.known ?? 'inbox'
+    })
+    const restored = await this.answerRefusal(() => this.inner.restoreFromTrash(meta.path))
+    if (target.known == null && restored.folder !== 'inbox' && !(await this.load()).visible(restored.path)) {
+      await this.inner.moveToTrash(restored.path)
+      throw (await this.load()).createRefusal()
+    }
+    return restored
+  }
+
+  restoreDestination = async (rel: string): Promise<NoteFolder | null> => {
+    const meta = await this.noteFor(rel, 'read')
+    return await this.inner.restoreDestination(meta.path)
   }
 
   /** An allow entry can name one note, and its copy would land outside it. */

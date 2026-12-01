@@ -32,6 +32,8 @@ const fixtures = [
   ['task-subtasks.json', 'server', 'vault'],
   ['self-hosted-http.json', 'server', 'httpserver'],
   ['mcp-scope.json', 'tui', 'mcp'],
+  ['trash-origins.cases.json', 'server', 'vault'],
+  ['trash-origins.cases.json', 'tui', 'vault'],
   ['mcp-instructions.md', 'tui', 'mcp']
 ]
 const checked = []

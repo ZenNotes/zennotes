@@ -3,6 +3,7 @@ import { isTasksViewActive, useStore, type KanbanCardSort, type TasksListOrder, 
 import {
   filterTasksForDisplay,
   inferDailyTaskDueDates,
+  isCalendarTask,
   toIsoDateLocal,
   type VaultTask
 } from '@shared/tasks'
@@ -20,7 +21,7 @@ import {
 import { forwardTaskWithPicker } from '../lib/forward-task'
 import { TasksRow } from './TasksRow'
 import { TasksCalendar } from './TasksCalendar'
-import { TasksKanban, parseWipLimitInput, type KanbanControl } from './TasksKanban'
+import { TasksKanban, parseWipLimitInput, type BoardCount, type KanbanControl } from './TasksKanban'
 import { TasksKeysButton, TasksViewOptions, tasksToolbarOwnsKey } from './TasksToolbar'
 import { laneFieldLabel, parseLanesArg } from '../lib/kanban-lanes'
 import { kanbanColumnColorLabel, parseKanbanColumnColor } from '../lib/kanban-column-colors'
@@ -183,6 +184,21 @@ export function TasksView(): JSX.Element {
   const setTasksListOrder = useStore((s) => s.setTasksListOrder)
   const viewMode = useStore((s) => s.tasksViewMode)
   const setViewMode = useStore((s) => s.setTasksViewMode)
+  // The header's count says what the view on screen shows. The three views do
+  // not show the same tasks: the calendar leaves out finished and cancelled
+  // ones, and the board has no column for a forwarded or cancelled task and
+  // folds subtasks into their cards. One count for all three read "1 of 23"
+  // over a board with no card on it.
+  const [boardCount, setBoardCount] = useState<BoardCount | null>(null)
+  const viewCount = useMemo((): BoardCount => {
+    if (viewMode === 'calendar') {
+      const onCalendar = (task: VaultTask): boolean => isCalendarTask(task, todayIso)
+      return { shown: filteredTasks.filter(onCalendar).length, total: shownTasks.filter(onCalendar).length }
+    }
+    // Until the board has reported (its first render), count as the list does.
+    if (viewMode === 'kanban' && boardCount) return boardCount
+    return { shown: filteredTasks.length, total: shownTasks.length }
+  }, [viewMode, filteredTasks, shownTasks, todayIso, boardCount])
   // With daily notes on, the calendar's `a` adds a task to the selected day
   // (its key sheet's "add to day"), so New task leaves `a` to it there.
   const calendarAddsToDay = viewMode === 'calendar' && vaultSettings.dailyNotes.enabled
@@ -1439,10 +1455,11 @@ export function TasksView(): JSX.Element {
       >
         <CheckSquareIcon width={18} height={18} className="shrink-0" />
         <h1 className="shrink-0 text-sm font-semibold">Tasks</h1>
-        <span className="ml-2 shrink-0 whitespace-nowrap rounded bg-paper-300/60 px-1.5 py-0.5 text-xs text-current/60">
-          {filter.trim()
-            ? `${filteredTasks.length} of ${shownTasks.length}`
-            : `${shownTasks.length} total`}
+        <span
+          data-tasks-count
+          className="ml-2 shrink-0 whitespace-nowrap rounded bg-paper-300/60 px-1.5 py-0.5 text-xs text-current/60"
+        >
+          {filter.trim() ? `${viewCount.shown} of ${viewCount.total}` : `${viewCount.total} total`}
         </span>
         {loading && <span className="shrink-0 text-xs text-current/50">scanning…</span>}
 
@@ -1478,6 +1495,13 @@ export function TasksView(): JSX.Element {
             type="text"
             placeholder={vimMode ? 'Filter…  /  to focus' : 'Filter…'}
             title={TASK_FILTER_HINT}
+            // A filter is terms (where: is:open, #tag), not a sentence: a
+            // phone keyboard must not capitalize or correct them. Found on
+            // the iPhone candidate, where the box read "Where:".
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            autoComplete="off"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             onKeyDown={(e) => {
@@ -1752,6 +1776,7 @@ export function TasksView(): JSX.Element {
 
       {viewMode === 'calendar' && (
         <TasksCalendar
+          filtering={isNarrowingFilter(filter)}
           tasks={filteredTasks}
           today={today}
           onOpenTask={(task) => void openTaskAt(task)}
@@ -1776,6 +1801,7 @@ export function TasksView(): JSX.Element {
           onOpenTask={(task) => void openTaskAt(task)}
           onToggleTask={(task) => void toggleTaskFromList(task)}
           controlRef={kanbanControlRef}
+          onCountChange={setBoardCount}
         />
       )}
 

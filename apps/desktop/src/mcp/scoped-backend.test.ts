@@ -203,3 +203,61 @@ describe('scope flags on the command line', () => {
     )
   })
 })
+
+// A trashed note goes back to the folder it was trashed from (the trash
+// origins record), so a scope is checked against that folder, not the notes
+// area. Found on the 2.96.0 Android candidate walk.
+describe('a scoped restore from the trash', () => {
+  const trashFrom = async (from: string): Promise<string> =>
+    (await createBackend({ kind: 'local', root }).moveToTrash(from)).path
+  const exists = (rel: string): Promise<boolean> =>
+    fsp.access(path.join(root, rel)).then(
+      () => true,
+      () => false
+    )
+  const onServer = (): VaultBackend =>
+    ({ ...serverBacked(), restoreDestination: async () => null }) as VaultBackend
+
+  beforeEach(async () => {
+    await fsp.mkdir(path.join(root, 'archive/Projects'), { recursive: true })
+    await fsp.writeFile(path.join(root, 'archive/Projects/Old.md'), '# Old\n')
+  })
+
+  it('is refused on this machine when the note would go back to a folder outside the scope', async () => {
+    const trashed = await trashFrom('archive/Projects/Old.md')
+    const scope = newMcpScope({ access: 'write', allow: ['Projects', 'trash'] })
+    const backend = createBackend({ kind: 'local', root })
+    await expect(callTool('restore_from_trash', { path: trashed }, backend, scope)).rejects.toThrow(
+      'This assistant can create and move notes only inside: Projects, trash.'
+    )
+    expect(await exists(trashed)).toBe(true)
+    expect(await exists('archive/Projects/Old.md')).toBe(false)
+  })
+
+  it('goes back to the Archive when the scope allows it', async () => {
+    const trashed = await trashFrom('archive/Projects/Old.md')
+    const scope = newMcpScope({ access: 'write', allow: ['archive', 'trash'] })
+    const backend = createBackend({ kind: 'local', root })
+    await expect(callTool('restore_from_trash', { path: trashed }, backend, scope)).resolves.toMatchObject({
+      path: 'archive/Projects/Old.md'
+    })
+  })
+
+  it('on a server, puts a note that landed outside the scope back in the trash', async () => {
+    const trashed = await trashFrom('archive/Projects/Old.md')
+    const scope = newMcpScope({ access: 'write', allow: ['Projects', 'trash'] })
+    await expect(callTool('restore_from_trash', { path: trashed }, onServer(), scope)).rejects.toThrow(
+      'This assistant can create and move notes only inside: Projects, trash.'
+    )
+    expect(await exists(trashed)).toBe(true)
+    expect(await exists('archive/Projects/Old.md')).toBe(false)
+  })
+
+  it('on a server, keeps a note that went back to the notes area', async () => {
+    const trashed = await trashFrom('Projects/Plan.md')
+    const scope = newMcpScope({ access: 'write', allow: ['Projects', 'trash'] })
+    await expect(callTool('restore_from_trash', { path: trashed }, onServer(), scope)).resolves.toMatchObject({
+      path: 'Projects/Plan.md'
+    })
+  })
+})

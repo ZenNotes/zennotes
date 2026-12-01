@@ -152,6 +152,20 @@ interface Props {
   /** Filled while the board is mounted, for the Tasks ex line's `:wip` and
    *  `:color`. */
   controlRef?: React.MutableRefObject<KanbanControl | null>
+  /** Told how many cards the board shows, and how many it would show with no
+   *  filter, for the Tasks header's count. The board alone knows: a forwarded
+   *  or cancelled task has no column, and a subtask rides in its card. */
+  onCountChange?: (count: BoardCount) => void
+}
+
+/** What the board shows: cards on it now, and cards with no filter. */
+export interface BoardCount {
+  shown: number
+  total: number
+}
+
+function cardsOn(columns: readonly { tasks: readonly unknown[] }[]): number {
+  return columns.reduce((sum, column) => sum + column.tasks.length, 0)
 }
 
 /** What the Tasks view's ex line asks of the board, which alone knows the
@@ -1078,7 +1092,8 @@ export function TasksKanban({
   today,
   onOpenTask,
   onToggleTask,
-  controlRef
+  controlRef,
+  onCountChange
 }: Props): JSX.Element {
   const todayIso = useMemo(() => toIsoDateLocal(today), [today])
   const groupBy = useStore((s) => s.kanbanGroupBy)
@@ -1335,6 +1350,15 @@ export function TasksKanban({
     const hidden = hideEmptyCards(narrowed, today)
     return { columns: hidden.columns, hiddenEmpty: hidden.hidden }
   }, [fullColumns, filterQuery, folded.subtasksByCard, hideEmptyTasks, noteTags, today])
+  // The count the Tasks header shows over the board: its cards, filtered and
+  // not, both after empty cards leave (#1026), as the columns do.
+  const boardCount = useMemo((): BoardCount => {
+    const unfiltered = hideEmptyTasks ? hideEmptyCards(fullColumns, today).columns : fullColumns
+    return { shown: cardsOn(columns), total: cardsOn(unfiltered) }
+  }, [columns, fullColumns, hideEmptyTasks, today])
+  useEffect(() => {
+    onCountChange?.(boardCount)
+  }, [boardCount, onCountChange])
   const wipLoads = useMemo(
     () => columnWipLoads(fullColumns, hideEmptyTasks),
     [fullColumns, hideEmptyTasks]

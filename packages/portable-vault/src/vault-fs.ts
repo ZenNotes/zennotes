@@ -31,6 +31,16 @@ import { normalizeHarperVaultState } from '@zennotes/shared-domain/harper-settin
 import { normalizeNoteComments } from '@zennotes/shared-domain/note-comments'
 import { AGENT_EDITS_DIR, agentEditSidecarPath } from '@zennotes/shared-domain/agent-edits'
 import {
+  TRASH_ORIGINS_PATH,
+  followMove,
+  forgetTrashed,
+  forgetTrashedUnder,
+  parseTrashOrigins,
+  restoreTarget,
+  serializeTrashOrigins,
+  type TrashOrigins
+} from '@zennotes/shared-domain/trash-origins'
+import {
   isPathExcludedFromTasks,
   normalizeTasksExcludedFolders,
   normalizeTasksIncludedFolders,
@@ -1016,6 +1026,7 @@ export class PortableVault<F extends PortableVaultFiles = PortableVaultFiles> {
     // Snapshot for inbound wikilink rewriting before the rename lands.
     const preNotes = await this.listNotes()
     await this.relocateNote(rel, target)
+    await this.followTrashMove(rel, folder, target, folder)
     emitVaultChange({ kind: 'unlink', path: rel, folder, scope: 'content' })
     emitVaultChange({ kind: 'add', path: target, folder, scope: 'content' })
     await this.updateInboundWikilinks(preNotes, rel, trimmed)
@@ -1081,16 +1092,51 @@ export class PortableVault<F extends PortableVaultFiles = PortableVaultFiles> {
     const finalTitle = await this.uniqueTitle(destDir, baseTitle, ext)
     const destRel = joinPath(destDir, `${finalTitle}${ext}`)
     await this.relocateNote(rel, destRel)
+    await this.followTrashMove(rel, sourceFolder, destRel, target)
     emitVaultChange({ kind: 'unlink', path: rel, folder: sourceFolder, scope: 'content' })
     emitVaultChange({ kind: 'add', path: destRel, folder: target, scope: 'content' })
     return await this.metaForPath(destRel)
   }
 
+  // Where a trashed note came from, so Restore puts it back there (see
+  // shared-domain/trash-origins). The record is a convenience: failing to
+  // read or write it never fails the move it describes.
+  private async readTrashOrigins(): Promise<TrashOrigins> {
+    try {
+      return parseTrashOrigins(await this.fs.readTextOrNull(TRASH_ORIGINS_PATH))
+    } catch (error) {
+      console.warn('[zen] trash origins unreadable', error)
+      return {}
+    }
+  }
+
+  private async updateTrashOrigins(change: (origins: TrashOrigins) => TrashOrigins): Promise<void> {
+    try {
+      const origins = await this.readTrashOrigins()
+      const next = change(origins)
+      if (next === origins) return
+      // Written the way this vault writes its other records (workspace.json):
+      // each host's writeText already replaces a file whole, and a rename
+      // over an existing file is not one every host allows.
+      await this.fs.mkdir(INTERNAL_VAULT_DIR)
+      await this.fs.writeText(TRASH_ORIGINS_PATH, serializeTrashOrigins(next))
+    } catch (error) {
+      console.warn('[zen] trash origins not written', error)
+    }
+  }
+
+  /** A note moved into, out of or within the trash, by any means. */
+  private async followTrashMove(from: string, fromFolder: string, to: string, toFolder: string): Promise<void> {
+    if (fromFolder !== 'trash' && toFolder !== 'trash') return
+    await this.updateTrashOrigins((origins) => followMove(origins, from, fromFolder, to, toFolder))
+  }
+
   moveToTrash(relPath: string): Promise<NoteMeta> {
     return this.moveBetweenFolders(relPath, 'trash')
   }
-  restoreFromTrash(relPath: string): Promise<NoteMeta> {
-    return this.moveBetweenFolders(relPath, 'inbox')
+  async restoreFromTrash(relPath: string): Promise<NoteMeta> {
+    const rel = resolveSafeRel(relPath)
+    return await this.moveBetweenFolders(rel, restoreTarget(await this.readTrashOrigins(), rel))
   }
   archiveNote(relPath: string): Promise<NoteMeta> {
     return this.moveBetweenFolders(relPath, 'archive')
@@ -1111,6 +1157,7 @@ export class PortableVault<F extends PortableVaultFiles = PortableVaultFiles> {
     for (const key of [...this.metaCache.keys()]) {
       if (key.startsWith(`${trashDir}/`)) this.invalidateMeta(key)
     }
+    await this.updateTrashOrigins((origins) => forgetTrashedUnder(origins, trashDir))
     emitVaultChange({ kind: 'unlink', path: trashDir, folder: 'trash', scope: 'folder' })
   }
 
@@ -1119,6 +1166,7 @@ export class PortableVault<F extends PortableVaultFiles = PortableVaultFiles> {
     const folder = (await this.folderOf(rel)) ?? 'trash'
     await this.detachContent(rel, this.commentsPathFor(rel), this.metadataPathFor(rel), this.agentEditPathFor(rel))
     this.invalidateMeta(rel)
+    if (folder === 'trash') await this.updateTrashOrigins((origins) => forgetTrashed(origins, rel))
     emitVaultChange({ kind: 'unlink', path: rel, folder, scope: 'content' })
   }
 
@@ -1160,6 +1208,7 @@ export class PortableVault<F extends PortableVaultFiles = PortableVaultFiles> {
     )
     if (destRel === rel) return await this.metaForPath(rel)
     await this.relocateNote(rel, destRel)
+    await this.followTrashMove(rel, sourceFolder, destRel, targetFolder)
     emitVaultChange({ kind: 'unlink', path: rel, folder: sourceFolder, scope: 'content' })
     emitVaultChange({ kind: 'add', path: destRel, folder: targetFolder, scope: 'content' })
     return await this.metaForPath(destRel)
@@ -1248,6 +1297,7 @@ export class PortableVault<F extends PortableVaultFiles = PortableVaultFiles> {
     for (const key of [...this.metaCache.keys()]) {
       if (key.startsWith(`${oldRel}/`)) this.invalidateMeta(key)
     }
+    await this.followTrashMove(oldRel, folder, newRel, folder)
     emitVaultChange({ kind: 'unlink', path: oldRel, folder, scope: 'folder' })
     emitVaultChange({ kind: 'add', path: newRel, folder, scope: 'folder' })
     return newClean
@@ -1267,6 +1317,7 @@ export class PortableVault<F extends PortableVaultFiles = PortableVaultFiles> {
     for (const key of [...this.metaCache.keys()]) {
       if (key.startsWith(`${rel}/`)) this.invalidateMeta(key)
     }
+    if (folder === 'trash') await this.updateTrashOrigins((origins) => forgetTrashedUnder(origins, rel))
     emitVaultChange({ kind: 'unlink', path: rel, folder, scope: 'folder' })
   }
 

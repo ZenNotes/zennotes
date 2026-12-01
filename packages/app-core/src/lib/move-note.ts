@@ -130,6 +130,10 @@ export function validateMoveNoteTarget(
   ) {
     return `Notes move within ${vocabulary.rootPhrase} or into archive/…; Quick Notes and the Trash have their own actions.`
   }
+  // A database's folder holds its records, each written by the database (a
+  // `.base` folder and everything under it): a note moved in would read as a
+  // malformed record. Every caller asks this, so none can offer one.
+  if (formDirContaining(target.subpath)) return 'Database record folders are not move destinations.'
   return null
 }
 
@@ -151,6 +155,9 @@ function buildMoveNoteSuggestions(
   for (const folder of folders) {
     const sub = normalizeMoveTarget(folder.subpath)
     if (!sub) continue
+    // Not a place a note goes (see validateMoveNoteTarget). Five of the seven
+    // ways to open Move… passed every folder; this is where they all meet.
+    if (formDirContaining(sub)) continue
     if (folder.folder === 'inbox' && roots.includes('inbox') && !notesArea.has(sub)) {
       notesArea.set(sub, { value: sub, detail: parentDetail(sub, vocabulary.rootLabel) })
     } else if (folder.folder === 'archive' && roots.includes('archive')) {

@@ -2,6 +2,8 @@ import { readNoteCreatedAt, prepareNoteCreation, removeNoteCreation, startNoteCr
 import { noteCommentsPath, noteCommentsRoot, relocateFolderTrees, relocateNote } from '../main/note-sidecars'
 import { agentEditFolderPath, removeAgentEditRecord } from '../main/agent-edit-files'
 import { fileIdentity, isSameFile } from '../main/same-file'
+import { readTrashOrigins, updateTrashOrigins } from '../main/trash-origins-file'
+import { followMove, forgetTrashed, forgetTrashedUnder, restoreTarget } from '@shared/trash-origins'
 import { atomicWriteTarget, isAtomicWriteTempPath, renameWithRetry, writeFileAtomic } from '@zennotes/cloud-node/atomic-write'
 import { readSavedServerToken as readZnSavedServerToken } from '../main/remote/zn-credentials'
 /**
@@ -1873,7 +1875,12 @@ export async function renameNote(root: string, rel: string, nextTitle: string): 
     await relocateNote(root, toPosix(path.relative(root, abs)), target, async () => {})
   }
   await syncTitleHeading(abs, target, trimmed)
-  return await readMeta(root, target, folder)
+  const meta = await readMeta(root, target, folder)
+  if (folder === 'trash') {
+    const from = toPosix(path.relative(root, abs))
+    await updateTrashOrigins(root, (origins) => followMove(origins, from, folder, meta.path, folder))
+  }
+  return meta
 }
 
 /**
@@ -1922,20 +1929,44 @@ async function moveBetweenFolders(
   rel: string,
   target: NoteFolder
 ): Promise<NoteMeta> {
-  const { abs } = await resolveNote(root, rel)
+  const { abs, folder } = await resolveNote(root, rel)
   const filename = path.basename(abs)
   const destDir = await bucketDir(root, target, await folderSubpathOf(root, abs))
   await fs.mkdir(destDir, { recursive: true })
   const baseTitle = path.basename(filename, path.extname(filename))
   const finalTitle = await uniqueTitle(destDir, baseTitle)
   const destAbs = path.join(destDir, `${finalTitle}.md`)
-  await relocateNote(root, toPosix(path.relative(root, abs)), destAbs, async () => {})
-  return await readMeta(root, destAbs, target)
+  const from = toPosix(path.relative(root, abs))
+  await relocateNote(root, from, destAbs, async () => {})
+  const meta = await readMeta(root, destAbs, target)
+  await followTrashMove(root, from, folder, meta.path, target)
+  return meta
+}
+
+/**
+ * Where a trashed note came from, so Restore puts it back there, and a note
+ * leaving the trash takes its entry with it. The same record as the desktop
+ * app's (shared-domain/trash-origins), through the same file helpers.
+ */
+async function followTrashMove(
+  root: string,
+  from: string,
+  fromFolder: NoteFolder,
+  to: string,
+  toFolder: NoteFolder
+): Promise<void> {
+  if (fromFolder !== 'trash' && toFolder !== 'trash') return
+  await updateTrashOrigins(root, (origins) => followMove(origins, from, fromFolder, to, toFolder))
 }
 
 export const moveToTrash = (root: string, rel: string) => moveBetweenFolders(root, rel, 'trash')
-export const restoreFromTrash = (root: string, rel: string) =>
-  moveBetweenFolders(root, rel, 'inbox')
+/** The folder restoreFromTrash puts a trashed note back in. */
+export async function restoreDestination(root: string, rel: string): Promise<NoteFolder> {
+  return restoreTarget(await readTrashOrigins(root), toPosix(rel))
+}
+export async function restoreFromTrash(root: string, rel: string): Promise<NoteMeta> {
+  return await moveBetweenFolders(root, rel, await restoreDestination(root, rel))
+}
 export const archiveNote = (root: string, rel: string) => moveBetweenFolders(root, rel, 'archive')
 export const unarchiveNote = (root: string, rel: string) =>
   moveBetweenFolders(root, rel, 'inbox')
@@ -1955,8 +1986,11 @@ export async function moveNote(
   const baseTitle = path.basename(filename, ext)
   const finalTitle = await uniqueTitle(destDir, baseTitle)
   const destAbs = path.join(destDir, `${finalTitle}${ext}`)
-  await relocateNote(root, toPosix(path.relative(root, oldAbs)), destAbs, async () => {})
-  return await readMeta(root, destAbs, targetFolder)
+  const from = toPosix(path.relative(root, oldAbs))
+  await relocateNote(root, from, destAbs, async () => {})
+  const meta = await readMeta(root, destAbs, targetFolder)
+  await followTrashMove(root, from, folder, meta.path, targetFolder)
+  return meta
 }
 
 export async function duplicateNote(root: string, rel: string): Promise<NoteMeta> {
@@ -1981,6 +2015,8 @@ export async function deleteNote(root: string, rel: string): Promise<void> {
   await fs.rm(noteCommentsPath(root, notePath), { force: true })
   await removeNoteCreation(root, notePath)
   await removeAgentEditRecord(root, notePath)
+  // A note deleted for good from the trash takes its entry with it.
+  await updateTrashOrigins(root, (origins) => forgetTrashed(origins, notePath))
 }
 
 export async function emptyTrash(root: string): Promise<void> {
@@ -1992,6 +2028,7 @@ export async function emptyTrash(root: string): Promise<void> {
     await fs.rm(await resolveSafe(noteCommentsRoot(root), trashRel), { recursive: true, force: true })
     await removeNoteCreation(root, trashRel, true)
     await removeAgentEditRecord(root, trashRel, true)
+    await updateTrashOrigins(root, (origins) => forgetTrashedUnder(origins, trashRel))
   } catch {
     /* no trash dir */
   }
@@ -2157,6 +2194,7 @@ export async function renameFolder(
         newRel
       )
   )
+  await followTrashMove(root, oldRel, topFolder, newRel, topFolder)
   return newClean
 }
 
@@ -2176,6 +2214,7 @@ export async function deleteFolder(
   await fs.rm(await resolveSafe(noteCommentsRoot(root), rel), { recursive: true, force: true })
   await removeNoteCreation(root, rel, true)
   await removeAgentEditRecord(root, rel, true)
+  if (topFolder === 'trash') await updateTrashOrigins(root, (origins) => forgetTrashedUnder(origins, rel))
 }
 
 /* ---------- Text search ---------------------------------------------- */

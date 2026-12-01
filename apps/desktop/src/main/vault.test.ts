@@ -1710,6 +1710,100 @@ describe('archive / trash round-trips', () => {
     expect(restored.path).toBe('inbox/demo/Tables.md')
   })
 
+  // Found on the Android candidate walk (2.96.0): a note trashed from the
+  // Archive came back in the notes area. The record lives in .zennotes.
+  const originsOf = async (root: string): Promise<unknown> =>
+    JSON.parse(await readFile(path.join(root, '.zennotes', 'trash-origins.json'), 'utf8').catch(() => 'null'))
+
+  it('puts a note trashed from the Archive back in the Archive, subfolder and all', async () => {
+    const { root } = await makeVaultWithNestedNote()
+    const archived = await archiveNote(root, 'inbox/demo/Tables.md')
+
+    const trashed = await moveToTrash(root, archived.path)
+    expect(trashed.path).toBe('trash/demo/Tables.md')
+    expect(await originsOf(root)).toEqual({ version: 1, origins: { 'trash/demo/Tables.md': 'archive' } })
+
+    const restored = await restoreFromTrash(root, trashed.path)
+    expect(restored.path).toBe('archive/demo/Tables.md')
+    await expect(readFile(path.join(root, 'archive', 'demo', 'Tables.md'), 'utf8')).resolves.toBe('# Tables\n')
+    expect(await originsOf(root)).toEqual({ version: 1, origins: {} })
+  })
+
+  it('puts a Quick Note back in the Quick Notes, and writes nothing for the notes area', async () => {
+    const root = await makeTempDir('zennotes-trash-origins-')
+    await ensureVaultLayout(root)
+    await mkdir(path.join(root, 'quick'), { recursive: true })
+    await writeFile(path.join(root, 'quick', 'Idea.md'), '# Idea\n', 'utf8')
+    await writeFile(path.join(root, 'inbox', 'Plan.md'), '# Plan\n', 'utf8')
+
+    const plan = await moveToTrash(root, 'inbox/Plan.md')
+    expect(await originsOf(root)).toBeNull()
+    expect((await restoreFromTrash(root, plan.path)).path).toBe('inbox/Plan.md')
+
+    const idea = await moveToTrash(root, 'quick/Idea.md')
+    expect((await restoreFromTrash(root, idea.path)).path).toBe('quick/Idea.md')
+  })
+
+  it('drops the entries of notes deleted for good, of a trash folder deleted, and of an emptied trash', async () => {
+    const root = await makeTempDir('zennotes-trash-origins-delete-')
+    await ensureVaultLayout(root)
+    for (const name of ['One', 'Two', 'Three']) {
+      await mkdir(path.join(root, 'archive', 'Work'), { recursive: true })
+      await writeFile(path.join(root, 'archive', 'Work', `${name}.md`), `# ${name}\n`, 'utf8')
+    }
+    await writeFile(path.join(root, 'archive', 'Loose.md'), '# Loose\n', 'utf8')
+    const one = await moveToTrash(root, 'archive/Work/One.md')
+    await moveToTrash(root, 'archive/Work/Two.md')
+    await moveToTrash(root, 'archive/Work/Three.md')
+    const loose = await moveToTrash(root, 'archive/Loose.md')
+
+    await deleteNote(root, one.path)
+    expect(Object.keys(((await originsOf(root)) as { origins: object }).origins).sort()).toEqual([
+      'trash/Loose.md',
+      'trash/Work/Three.md',
+      'trash/Work/Two.md'
+    ])
+    await deleteFolder(root, 'trash', 'Work')
+    expect(((await originsOf(root)) as { origins: object }).origins).toEqual({ [loose.path]: 'archive' })
+    await emptyTrash(root)
+    expect(await originsOf(root)).toEqual({ version: 1, origins: {} })
+  })
+
+  it('restores to the notes area when the record is unreadable', async () => {
+    const { root } = await makeVaultWithNestedNote()
+    const archived = await archiveNote(root, 'inbox/demo/Tables.md')
+    const trashed = await moveToTrash(root, archived.path)
+    await writeFile(path.join(root, '.zennotes', 'trash-origins.json'), '{ not json', 'utf8')
+    expect((await restoreFromTrash(root, trashed.path)).path).toBe('inbox/demo/Tables.md')
+  })
+
+  // The shared table's `move` section, on disk.
+  it('keeps the origin through a rename, a folder rename and a move inside the trash', async () => {
+    const { root } = await makeVaultWithNestedNote()
+    const archived = await archiveNote(root, 'inbox/demo/Tables.md')
+    const trashed = await moveToTrash(root, archived.path)
+    const renamed = await renameNote(root, trashed.path, 'Final')
+    expect(await originsOf(root)).toEqual({ version: 1, origins: { [renamed.path]: 'archive' } })
+    await renameFolder(root, 'trash', 'demo', 'Jobs')
+    expect(await originsOf(root)).toEqual({ version: 1, origins: { 'trash/Jobs/Final.md': 'archive' } })
+    const moved = await moveNote(root, 'trash/Jobs/Final.md', 'trash', '')
+    expect((await restoreFromTrash(root, moved.path)).path).toBe('archive/Final.md')
+    expect(await originsOf(root)).toEqual({ version: 1, origins: {} })
+  })
+
+  it('records a Move into the trash, and forgets a Move or Archive out of it', async () => {
+    const { root } = await makeVaultWithNestedNote()
+    const archived = await archiveNote(root, 'inbox/demo/Tables.md')
+    const moved = await moveNote(root, archived.path, 'trash', 'Old')
+    expect(await originsOf(root)).toEqual({ version: 1, origins: { [moved.path]: 'archive' } })
+    await moveNote(root, moved.path, 'inbox', '')
+    expect(await originsOf(root)).toEqual({ version: 1, origins: {} })
+    const again = await moveToTrash(root, (await archiveNote(root, 'inbox/Tables.md')).path)
+    expect(await originsOf(root)).toEqual({ version: 1, origins: { [again.path]: 'archive' } })
+    await archiveNote(root, again.path)
+    expect(await originsOf(root)).toEqual({ version: 1, origins: {} })
+  })
+
   it('top-level notes keep round-tripping at the top level', async () => {
     const root = await makeTempDir('zennotes-folder-moves-top-')
     await ensureVaultLayout(root)

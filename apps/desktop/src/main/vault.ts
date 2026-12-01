@@ -16,6 +16,8 @@ import { recordMainPerf } from './perf'
 import { resolveCommandViaLoginShell } from './login-shell-path'
 import { isEphemeralRoot } from './ephemeral-vaults'
 import { isAtomicWriteTempPath, renameWithRetry, writeFileAtomic } from '@zennotes/cloud-node/atomic-write'
+import { followMove, forgetTrashed, forgetTrashedUnder, restoreTarget } from '@shared/trash-origins'
+import { readTrashOrigins, updateTrashOrigins } from './trash-origins-file'
 import { fileIdentity, isSameFile } from './same-file'
 
 export { renameWithRetry }
@@ -3755,6 +3757,9 @@ export async function renameNote(
   invalidateNoteMetaCache(root, rel)
   invalidateNoteMetaCache(root, meta.path)
   invalidateVaultTextSearchCache(root)
+  if (folder === 'trash') {
+    await updateTrashOrigins(root, (origins) => followMove(origins, toPosix(rel), folder, meta.path, folder))
+  }
   if (willRename) {
     await updateInboundWikilinks(root, notesBefore, rel, meta.title)
   }
@@ -3816,6 +3821,7 @@ async function moveBetweenFolders(
 ): Promise<NoteMeta> {
   const abs = resolveSafe(root, rel)
   const filename = path.basename(abs)
+  const from = (await folderOf(root, abs)) ?? 'inbox'
   // Mirror the source subfolder in the destination: archiving
   // inbox/demo/X.md lands at archive/demo/X.md, so unarchiving (or
   // restoring from trash) returns it to demo/ instead of the top level.
@@ -3831,6 +3837,11 @@ async function moveBetweenFolders(
   invalidateNoteMetaCache(root, rel)
   invalidateNoteMetaCache(root, meta.path)
   invalidateVaultTextSearchCache(root)
+  // Where a trashed note came from, so Restore puts it back there; a note
+  // leaving the trash takes its entry with it (shared-domain/trash-origins).
+  if (from === 'trash' || target === 'trash') {
+    await updateTrashOrigins(root, (origins) => followMove(origins, toPosix(rel), from, meta.path, target))
+  }
   return meta
 }
 
@@ -3867,8 +3878,9 @@ export async function trashNoteToSystem(root: string, rel: string): Promise<Note
   return meta
 }
 
-export function restoreFromTrash(root: string, rel: string): Promise<NoteMeta> {
-  return moveBetweenFolders(root, rel, 'inbox')
+export async function restoreFromTrash(root: string, rel: string): Promise<NoteMeta> {
+  const target = restoreTarget(await readTrashOrigins(root), toPosix(rel))
+  return await moveBetweenFolders(root, rel, target)
 }
 
 export function archiveNote(root: string, rel: string): Promise<NoteMeta> {
@@ -3892,6 +3904,7 @@ export async function emptyTrash(root: string): Promise<void> {
   ], async () => {})
   await fs.rm(temporary, { recursive: true, force: true }).catch(error => console.warn('Trash cleanup pending', error))
   await removeAgentEditRecord(root, trashRel, true).catch((error) => console.warn('Agent edit cleanup pending', error))
+  await updateTrashOrigins(root, (origins) => forgetTrashedUnder(origins, trashRel))
   invalidateNoteMetaCache(root)
   invalidateVaultTextSearchCache(root)
 }
@@ -3924,6 +3937,8 @@ export async function deleteNote(root: string, rel: string): Promise<void> {
   await removeAgentEditRecord(root, toPosix(path.relative(root, abs))).catch((error) =>
     console.warn('Agent edit cleanup pending', error)
   )
+  // A note deleted for good from the trash takes its entry with it.
+  await updateTrashOrigins(root, (origins) => forgetTrashed(origins, toPosix(path.relative(root, abs))))
   invalidateNoteMetaCache(root, rel)
   invalidateVaultTextSearchCache(root)
 }
@@ -4243,6 +4258,9 @@ export async function renameFolder(
     templates: rewriteTemplateFolderForRename(settings.templates, oldRel, newRel)
   }
   await renameFolderTrees(root, oldRel, newRel, () => setVaultSettings(root, nextSettings))
+  if (topFolder === 'trash') {
+    await updateTrashOrigins(root, (origins) => followMove(origins, oldRel, 'trash', newRel, 'trash'))
+  }
   return newClean
 }
 
@@ -4293,6 +4311,9 @@ export async function deleteFolder(
   await removeAgentEditRecord(root, toPosix(path.relative(root, abs)), true).catch((error) =>
     console.warn('Agent edit cleanup pending', error)
   )
+  if (topFolder === 'trash') {
+    await updateTrashOrigins(root, (origins) => forgetTrashedUnder(origins, toPosix(path.relative(root, abs))))
+  }
   invalidateNoteMetaCache(root)
   invalidateVaultTextSearchCache(root)
 }
@@ -4538,6 +4559,7 @@ export async function moveNote(
     return await readMeta(root, oldAbs, folder)
   }
 
+  const from = (await folderOf(root, oldAbs)) ?? 'inbox'
   await fs.mkdir(destDir, { recursive: true })
   const finalName = await uniqueFilename(destDir, filename)
   const destAbs = path.join(destDir, finalName)
@@ -4548,6 +4570,9 @@ export async function moveNote(
   invalidateNoteMetaCache(root, oldRel)
   invalidateNoteMetaCache(root, meta.path)
   invalidateVaultTextSearchCache(root)
+  if (from === 'trash' || targetFolder === 'trash') {
+    await updateTrashOrigins(root, (origins) => followMove(origins, toPosix(oldRel), from, meta.path, targetFolder))
+  }
   return meta
 }
 

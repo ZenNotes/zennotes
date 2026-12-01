@@ -632,6 +632,14 @@ export function inferDailyTaskDueDates(
   return changed ? out : tasks
 }
 
+/** Whether the Tasks calendar shows `task` at all, on a day or in its
+ *  "without a date" strip: the rule `bucketTasksByDay` buckets by, for a
+ *  caller that counts what the calendar shows. */
+export function isCalendarTask(task: VaultTask, todayIso: string): boolean {
+  if (!isTaskOpen(task)) return false
+  return !(task.forwarded && !taskDay(task, todayIso))
+}
+
 /** Bucket tasks by the day they sit on (`taskDay`): a planned day first, the
  *  deadline otherwise, today for a planned day that was missed. Done (checked)
  *  and cancelled tasks are skipped (see `isTaskOpen`); waiting tasks are kept
@@ -645,9 +653,8 @@ export function inferDailyTaskDueDates(
 export function bucketTasksByDay(tasks: VaultTask[], todayIso: string): Map<string, VaultTask[]> {
   const map = new Map<string, VaultTask[]>()
   for (const task of tasks) {
-    if (!isTaskOpen(task)) continue
+    if (!isCalendarTask(task, todayIso)) continue
     const day = taskDay(task, todayIso)
-    if (task.forwarded && !day) continue
     const key = day ?? 'unscheduled'
     const list = map.get(key)
     if (list) list.push(task)

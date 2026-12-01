@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { forwardTaskSubtreeAtIndex, setTaskForwardedAtIndex, TASK_LINE_RE } from './tasklists'
 import {
   bucketTasksByDay,
+  isCalendarTask,
   groupTasks,
   inferDailyTaskDueDates,
   parseTasksFromBody,
@@ -184,5 +185,24 @@ describe('forwarded records on dated surfaces (#610)', () => {
     const tasks = parseTasksFromBody('- [>] gone [[X]]\n- [ ] still here', dayCtx('2026-08-15'))
     const buckets = bucketTasksByDay(tasks, TODAY)
     expect(buckets.get('unscheduled')?.map((t) => t.content)).toEqual(['still here'])
+  })
+
+  it('names what the calendar shows, the rule it buckets by, for a count of it', () => {
+    const tasks = parseTasksFromBody(
+      [
+        '- [ ] open, no date',
+        '- [ ] open, dated due:2026-08-20',
+        '- [x] done due:2026-08-20',
+        '- [-] cancelled due:2026-08-20',
+        '- [>] forwarded, no date [[X]]',
+        '- [>] forwarded, dated due:2026-08-21 [[X]]'
+      ].join('\n'),
+      ctx
+    )
+    const shown = tasks.filter((task) => isCalendarTask(task, TODAY)).map((task) => task.content)
+    expect(shown).toEqual(['open, no date', 'open, dated', 'forwarded, dated [[X]]'])
+    // The same tasks, and only those, are in the buckets.
+    const bucketed = [...bucketTasksByDay(tasks, TODAY).values()].flat().map((task) => task.content)
+    expect(bucketed.sort()).toEqual([...shown].sort())
   })
 })

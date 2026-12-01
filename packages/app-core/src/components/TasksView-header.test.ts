@@ -76,6 +76,16 @@ describe('the Tasks header', () => {
     expect(filter().classList.contains('min-w-24')).toBe(true)
   })
 
+  it('keeps a phone keyboard from capitalizing or correcting the filter', () => {
+    mount(false)
+    const box = filter()
+    // The iPhone candidate's box read "Where:" after the first key.
+    expect(box.getAttribute('autocapitalize')).toBe('none')
+    expect(box.getAttribute('autocorrect')).toBe('off')
+    expect(box.getAttribute('spellcheck')).toBe('false')
+    expect(box.getAttribute('autocomplete')).toBe('off')
+  })
+
   it('wraps rather than pushing its buttons off a narrow pane', () => {
     mount(false, true)
     const header = host.querySelector<HTMLElement>('[data-tasks-header]')!

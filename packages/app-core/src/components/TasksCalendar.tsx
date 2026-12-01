@@ -60,6 +60,9 @@ interface Props {
   dailyNotesEnabled: boolean
   /** Empty tasks left off the calendar, for the View menu's "3 hidden". (#1026) */
   hiddenEmpty?: number
+  /** The Tasks filter is narrowing `tasks`: an empty day may only be empty of
+   *  matches, and says so instead of telling how to schedule a task. */
+  filtering?: boolean
 }
 
 /** Canonical Sun..Sat labels; rotated to the user's `calendarWeekStart` at
@@ -120,7 +123,8 @@ export function TasksCalendar({
   onPlanTask,
   onAddTask,
   dailyNotesEnabled,
-  hiddenEmpty = 0
+  hiddenEmpty = 0,
+  filtering = false
 }: Props): JSX.Element {
   const monthAnchorIso = useStore((s) => s.tasksCalendarMonthAnchor)
   const keyCursor = useKeyboardCursor()
@@ -842,8 +846,13 @@ export function TasksCalendar({
           </form>
         )}
         {selectedTasks.length === 0 ? (
-          <div className="rounded-md border border-dashed border-paper-300/60 px-3 py-4 text-center text-xs text-current/50">
-            {dailyNotesEnabled ? (
+          <div
+            data-calendar-day-empty
+            className="rounded-md border border-dashed border-paper-300/60 px-3 py-4 text-center text-xs text-current/50"
+          >
+            {filtering ? (
+              'Nothing on this day matches the filter.'
+            ) : dailyNotesEnabled ? (
               'Nothing scheduled for this day yet.'
             ) : (
               <>
