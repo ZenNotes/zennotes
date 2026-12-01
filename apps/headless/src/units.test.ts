@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { CloudSyncRunSummary } from '@zennotes/bridge-contract/cloud-sync'
+import { CLOUD_SIGN_IN_REFUSED_MESSAGE, encodeCloudErrorMessage } from '@zennotes/shared-domain/cloud-error-copy'
 import { parseArgs, wantsJson } from './args'
 import { COMMANDS, EXIT_CODE_HELP, commandHelp, mainHelp, usageLine } from './commands'
 import { CredentialStore } from './credentials'
@@ -443,6 +444,49 @@ describe('wording an error for a command line', () => {
     const uninvited = wordError(service('CLOUD_ACCESS_NOT_ENABLED', 'Invite only.'))
     expect(uninvited).toMatchObject({ code: 'CLOUD_ACCESS_NOT_ENABLED', exit: EXIT.refused })
     expect(uninvited.message).toContain('invite-only')
+  })
+
+  it('says the account is why when a browser sign-in is refused for it, not that it took too long', () => {
+    // As the sign-in throws it when the exchange is refused: worded already
+    // for the app, with the service's code beside it.
+    const atTheExchange = (code: string, sentence: string): Error =>
+      Object.assign(
+        new Error(
+          encodeCloudErrorMessage({
+            message: CLOUD_SIGN_IN_REFUSED_MESSAGE,
+            detail: `HTTP 403 · ${sentence}`,
+            kind: 'other'
+          })
+        ),
+        { code }
+      )
+
+    const plan = wordError(atTheExchange('FEATURE_NOT_ENTITLED', 'Sync is not part of your plan.'))
+    expect(plan).toMatchObject({
+      code: 'FEATURE_NOT_ENTITLED',
+      exit: EXIT.refused,
+      detail: 'HTTP 403 · FEATURE_NOT_ENTITLED'
+    })
+    expect(plan.message).toContain('Billing on zennotes.org')
+    expect(plan.message).not.toContain('five minutes')
+    expect(plan.message).not.toContain('Connect ZenNotes Cloud')
+
+    const uninvited = wordError(atTheExchange('CLOUD_ACCESS_NOT_ENABLED', 'Invite only.'))
+    expect(uninvited).toMatchObject({ code: 'CLOUD_ACCESS_NOT_ENABLED', exit: EXIT.refused })
+    expect(uninvited.message).toContain('invite-only')
+    expect(uninvited.message).not.toContain('five minutes')
+
+    // A refusal with no code is still a sign-in that did not go through.
+    const plain = wordError(
+      new Error(
+        encodeCloudErrorMessage({
+          message: CLOUD_SIGN_IN_REFUSED_MESSAGE,
+          detail: 'HTTP 422 · Invalid or expired code.',
+          kind: 'other'
+        })
+      )
+    )
+    expect(plain).toMatchObject({ code: 'SIGN_IN_NOT_FINISHED', exit: EXIT.signedOut })
   })
 
   it('tells no network from a sign-in that ended', () => {

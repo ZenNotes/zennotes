@@ -127,13 +127,28 @@ export function wordError(error: unknown): CliError {
     serviceCode === 'ACCOUNT_SUSPENDED' ||
     serviceCode === 'CLOUD_ACCESS_NOT_ENABLED'
   ) {
+    // Refused where a browser sign-in's code is exchanged, the error arrives
+    // worded already, as a sign-in that took too long. The account is why,
+    // and it is said here as it is said for any other request.
+    const said =
+      copy.message === CLOUD_SIGN_IN_REFUSED_MESSAGE
+        ? describeCloudError(
+            Object.assign(new Error(''), {
+              name: 'CloudServiceRequestError',
+              status: 403,
+              code: serviceCode,
+              details: { feature: 'sync' }
+            })
+          ).message
+        : copy.message
+    const status = /^HTTP \d+/.exec(copy.detail ?? '')?.[0]
     return new CliError(
       serviceCode,
       serviceCode === 'ACCOUNT_SUSPENDED'
         ? 'This ZenNotes Cloud account is suspended, so it cannot sync. The files on this machine are untouched.'
-        : copy.message,
+        : said,
       EXIT.refused,
-      copy.detail?.split(' · ').slice(0, 2).join(' · ') ?? null
+      status ? `${status} · ${serviceCode}` : null
     )
   }
   if (serviceCode === 'NOT_ALLOWED_FOR_DEVICE') {
