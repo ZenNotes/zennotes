@@ -2209,6 +2209,52 @@ describe('the command line itself', () => {
     expect(await readdir(box.home)).toEqual(['desktop-data'])
   })
 
+  it('breaks its sentences between words on a terminal, and never touches JSON', async () => {
+    const cloud = new MemoryCloud()
+    const box = await linked(cloud)
+    await box.write('notes', 'Hello.md', '# Hello\n')
+    cloud.restrict(box.token!, [])
+
+    const plain = await box.run(['sync', 'notes'])
+    const narrow = await box.run(['sync', 'notes'], { columns: 50 })
+    const json = await box.run(['sync', 'notes', '--json'], { columns: 50 })
+
+    // Not a terminal: one sentence, one line.
+    expect(plain.stderr.split('\n')[0]!.length).toBeGreaterThan(50)
+    // A terminal fifty wide: the same words, on lines that fit.
+    for (const line of narrow.stderr.split('\n')) expect(line.length).toBeLessThanOrEqual(50)
+    expect(narrow.stderr.replace(/\n/g, ' ')).toBe(plain.stderr.replace(/\n/g, ' '))
+    expect(narrow.code).toBe(plain.code)
+    // What a program reads is not text to fit anywhere.
+    expect(json.json.error.message).toBe(plain.stderr.split('\n')[0]!.replace(/^zn-cloud: /, ''))
+    expect(json.stdout).toBe((await box.run(['sync', 'notes', '--json'])).stdout)
+  })
+
+  it('tries once more when the connection to the service never opened', async () => {
+    const box = await machine(new MemoryCloud())
+    const real = box.deps().fetchImplementation!
+    let refusals = 1
+    let asked = 0
+    const flaky = (async (input: string | URL | Request, init?: RequestInit) => {
+      asked += 1
+      if (refusals > 0) {
+        refusals -= 1
+        // What Node's fetch throws when no connection is made within ten seconds.
+        throw Object.assign(new TypeError('fetch failed'), {
+          cause: Object.assign(new Error('Connect Timeout Error'), { code: 'UND_ERR_CONNECT_TIMEOUT' })
+        })
+      }
+      return real(input, init)
+    }) as typeof fetch
+
+    const result = await box.run(['login', '--json'], { fetchImplementation: flaky })
+
+    // Seen against production on a first request. The sign-in went on as if nothing had happened.
+    expect(result.code, result.stderr).toBe(EXIT.ok)
+    expect(box.codes.starts).toBe(1)
+    expect(asked).toBeGreaterThanOrEqual(2)
+  })
+
   it('prints errors as JSON on standard output when asked for JSON', async () => {
     const box = await machine(new MemoryCloud())
 

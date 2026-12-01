@@ -11,6 +11,7 @@ import {
 } from '@zennotes/cloud-node/cloud-sync-service'
 import { CLOUD_SYNC_VAULT_SETTINGS_PATH } from '@zennotes/shared-domain/cloud-sync'
 import { AccessRecord, isReadOnly } from './access'
+import { retryUnopenedConnection } from './connect-retry'
 import { CredentialStore } from './credentials'
 import { FolderRecords } from './folders'
 import { behindTheMark, requireMark } from './mark'
@@ -31,6 +32,8 @@ export interface HeadlessHost {
   access: AccessRecord
   auth: CloudAuthManager
   sync: DesktopCloudSyncService
+  /** The fetch every request to the service goes through, a sign-in's included. */
+  fetch: typeof fetch
 }
 
 export interface HostOptions {
@@ -51,7 +54,8 @@ export function createHost(options: HostOptions): HeadlessHost {
   const paths = resolvePaths({ env, home: options.home })
   const credentials = new CredentialStore(paths.tokenFile)
   const access = new AccessRecord(paths.accountDir)
-  const fetchImplementation = options.fetchImplementation ?? fetch
+  // One more try for a connection that never opened: see connect-retry.ts.
+  const fetchImplementation = retryUnopenedConnection(options.fetchImplementation ?? fetch)
 
   // The variable the desktop's development builds read. Set, it points this
   // client at a local copy of the website; unset, there is one service.
@@ -109,7 +113,16 @@ export function createHost(options: HostOptions): HeadlessHost {
     // the account has, on a machine the user may not own.
   })
 
-  return { paths, baseUrl, credentials, folders: new FolderRecords(paths.foldersDir), access, auth, sync }
+  return {
+    paths,
+    baseUrl,
+    credentials,
+    folders: new FolderRecords(paths.foldersDir),
+    access,
+    auth,
+    sync,
+    fetch: fetchImplementation
+  }
 }
 
 /**

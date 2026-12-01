@@ -34,10 +34,15 @@ from tests and not run against production again: `status` called a refusal a run
 failed, and it now says "was refused" and says held deletions once; and a device made
 read only that had nothing to send was never refused, so it never learned, and
 `status` went on saying it could change notes. A sync now asks what the device may do
-before it starts, once a run and every ten minutes under a watch. Seen and left: two
-connection timeouts in about 150 calls, which `link` does not retry, and a sign-in
-that picks up a pending code even with under a minute left on it. Nothing is published
-yet.
+before it starts, once a run and every ten minutes under a watch. Two requests in about
+150 ended because the connection to the service was never made within ten seconds, both
+in `link --create`, on a network that answered the next request in under one; every
+request now gets one more try in that case and only that case, since nothing was sent
+(`connect-retry.ts`). And the client's long sentences, each printed as one line, were
+folded by the terminal in the middle of words: on a terminal they are now broken
+between words, a command is never broken, and output that is piped or read by a
+program is left exactly as it was (`wrap.ts`). Seen and left: a sign-in that picks up
+a pending code even with under a minute left on it. Nothing is published yet.
 
 ## The problem
 

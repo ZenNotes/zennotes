@@ -58,6 +58,7 @@ import {
   type WaitingFile
 } from './report'
 import { watchFolder, type WatchOptions } from './watch'
+import { terminalWidth, wrapForTerminal } from './wrap'
 
 export const VERSION: string = packageJson.version
 
@@ -69,6 +70,11 @@ export interface CliDeps {
   hostname?: string
   stdout?: (line: string) => void
   stderr?: (line: string) => void
+  /**
+   * The terminal's width, for a test. Left out, each stream is asked: text is
+   * broken between words on a terminal, and left alone anywhere else.
+   */
+  columns?: number
   fetchImplementation?: typeof fetch
   /** Opens the sign-in address in a browser. Resolves false when it could not. */
   openBrowser?: (url: string) => Promise<boolean>
@@ -117,24 +123,31 @@ class Output {
   constructor(
     readonly json: boolean,
     private readonly out: (line: string) => void,
-    private readonly err: (line: string) => void
+    private readonly err: (line: string) => void,
+    /** The width each stream's text is broken to, or null to leave it: see wrap.ts. */
+    private readonly widths: { out: number | null; err: number | null } = { out: null, err: null }
   ) {}
 
   /** The answer: the data in JSON mode, the lines otherwise. */
   answer(data: Record<string, unknown>, lines: readonly string[]): void {
     if (this.json) this.out(JSON.stringify({ ok: true, ...data }, null, this.stream ? undefined : 2))
-    else if (lines.length > 0) this.out(lines.join('\n'))
+    else if (lines.length > 0) this.out(wrapForTerminal(lines.join('\n'), this.widths.out))
   }
 
   /** One entry of a stream: a JSON object on its own line, or a line of text. */
   event(data: Record<string, unknown>, lines: readonly string[]): void {
     if (this.json) this.out(JSON.stringify(data))
-    else if (lines.length > 0) this.out(lines.join('\n'))
+    else if (lines.length > 0) this.out(wrapForTerminal(lines.join('\n'), this.widths.out))
+  }
+
+  /** Help: text for a person whatever was asked for, so never JSON. */
+  help(text: string): void {
+    this.out(wrapForTerminal(text, this.widths.out))
   }
 
   /** Words for a person watching. Never on standard output: that carries the answer. */
   progress(line: string): void {
-    this.err(line)
+    this.err(wrapForTerminal(line, this.widths.err))
   }
 
   failure(error: CliError): void {
@@ -148,8 +161,8 @@ class Output {
       )
       return
     }
-    this.err(`zn-cloud: ${error.message}`)
-    if (error.detail) this.err(`Details: ${error.detail}`)
+    this.err(wrapForTerminal(`zn-cloud: ${error.message}`, this.widths.err))
+    if (error.detail) this.err(wrapForTerminal(`Details: ${error.detail}`, this.widths.err))
   }
 }
 
@@ -157,7 +170,11 @@ export async function run(argv: readonly string[], deps: CliDeps = {}): Promise<
   const out = new Output(
     wantsJson(argv),
     deps.stdout ?? ((line) => void process.stdout.write(`${line}\n`)),
-    deps.stderr ?? ((line) => void process.stderr.write(`${line}\n`))
+    deps.stderr ?? ((line) => void process.stderr.write(`${line}\n`)),
+    {
+      out: deps.columns ?? (deps.stdout ? null : terminalWidth(process.stdout)),
+      err: deps.columns ?? (deps.stderr ? null : terminalWidth(process.stderr))
+    }
   )
   try {
     const parsed = parseArgs(argv)
@@ -167,9 +184,7 @@ export async function run(argv: readonly string[], deps: CliDeps = {}): Promise<
     }
     if (parsed.command === null || parsed.help) {
       // Help is for a person, in either mode.
-      ;(deps.stdout ?? ((line) => void process.stdout.write(`${line}\n`)))(
-        parsed.command ? commandHelp(parsed.command) : mainHelp(VERSION)
-      )
+      out.help(parsed.command ? commandHelp(parsed.command) : mainHelp(VERSION))
       return EXIT.ok
     }
 
@@ -259,7 +274,7 @@ async function login(context: Context): Promise<ExitCode> {
   } else {
     account = await loginWithCode({
       host,
-      fetchImplementation: context.deps.fetchImplementation ?? fetch,
+      fetchImplementation: host.fetch,
       deviceName: `zn-cloud on ${context.deps.hostname ?? (os.hostname() || 'this machine')}`,
       version: VERSION,
       stop: context.stop,
