@@ -141,6 +141,7 @@ on standard output. The `message` is written for the user: pass it on as it is.
 | `error.code` | What to do |
 | --- | --- |
 | `NOT_SIGNED_IN`, `SIGNED_OUT` | Sign in again, with the user. |
+| `NOT_AVAILABLE_YET` | ZenNotes Cloud does not sign in command line devices yet, or not for this account. Nothing on this machine fixes it, and no other way of signing in works. Tell the user and stop. |
 | `NOT_LINKED` | Link the folder first. |
 | `FOLDER_BUSY` | Another `zn-cloud` run has the folder. Wait for it, or stop it. |
 | `DESKTOP_SYNCS_FOLDER`, `OFFLINE_COPY` | The ZenNotes app owns this folder. Use another folder. |

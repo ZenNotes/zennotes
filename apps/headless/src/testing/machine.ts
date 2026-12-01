@@ -27,12 +27,19 @@ export class Machine {
   /** Whether the person at the browser approves. */
   approves = true
   /**
+   * The website refusing a command line device where the browser sign-in's
+   * code is exchanged: the feature went off, or is not on for this account.
+   */
+  commandLineRefused = false
+  /**
    * The website's side of signing in with a code, and the person approving it
    * on another device. A test sets what happens; the counters say what the
    * client did.
    */
   readonly codes = {
     available: true,
+    /** False for a website from before this client: the route is not there at all. */
+    known: true,
     /** Asks answered "not yet" before the outcome. */
     pendingPolls: 1,
     outcome: 'approve' as 'approve' | 'deny' | 'expire',
@@ -111,6 +118,12 @@ export class Machine {
           Response.json({ error: { code, message: code } }, { status })
         if (url.pathname === '/api/v1/app/exchange' && init?.method === 'POST') {
           if (!this.approves) return Response.json({ message: 'This code has expired.' }, { status: 422 })
+          if (this.commandLineRefused) {
+            return Response.json(
+              { error: { code: 'HEADLESS_UNAVAILABLE', message: 'Not available yet.' } },
+              { status: 403 }
+            )
+          }
           this.token = this.cloud.issueToken()
           const body = JSON.parse(String(init.body)) as { device_name: string; platform: string }
           return Response.json({
@@ -121,6 +134,7 @@ export class Machine {
           })
         }
         if (url.pathname === '/api/v1/app/device/start' && init?.method === 'POST') {
+          if (!this.codes.known) return Response.json({ message: 'Not Found' }, { status: 404 })
           if (!this.codes.available) return refuse('HEADLESS_UNAVAILABLE', 404)
           this.codes.starts += 1
           this.codes.named = JSON.parse(String(init.body))

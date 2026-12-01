@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import type { CloudAccount } from '@zennotes/bridge-contract/cloud-sync'
 import { CLOUD_SIGN_IN_UNEXPECTED_MESSAGE } from '@zennotes/shared-domain/cloud-error-copy'
-import { CliError, EXIT, wordError } from './errors'
+import { CliError, EXIT, notAvailableYet, wordError } from './errors'
 import type { HeadlessHost } from './host'
 
 /** What the person signing in has to be shown. */
@@ -175,12 +175,19 @@ async function start(options: CodeLoginOptions, now: () => Date): Promise<Pendin
   }
   const payload = await readJson(response)
 
+  // Off for everyone: no account is known at this point. The browser sign-in
+  // is behind the same switch, so there is no other command to point at.
+  if (errorCode(payload) === 'HEADLESS_UNAVAILABLE') {
+    throw notAvailableYet('everyone', `HTTP ${response.status} · HEADLESS_UNAVAILABLE`)
+  }
   if (response.status === 404) {
+    // Not a ZenNotes Cloud that has heard of this client. One that old would
+    // refuse the browser sign-in of a command line device as well.
     throw new CliError(
       'CODE_SIGN_IN_UNAVAILABLE',
-      'Signing in with a code is not available on this ZenNotes Cloud yet. ' +
-        'On a machine that has a browser, run: zn-cloud login --browser',
-      EXIT.refused
+      `The ZenNotes Cloud at ${host.baseUrl} has no sign-in for command line devices, so zn-cloud cannot be used with it.`,
+      EXIT.refused,
+      'HTTP 404'
     )
   }
   if (response.status === 429) {

@@ -206,13 +206,17 @@ export class CloudAuthManager {
           ),
         );
       }
-      throw new Error(
+      const refused = new Error(
         encodeCloudErrorMessage({
           message: CLOUD_SIGN_IN_REFUSED_MESSAGE,
           detail: `HTTP ${response.status} · ${refusal.message ?? "no message"}`,
           kind: "other",
         }),
       );
+      // The sentence above is the app's, and it is what the app shows. A host
+      // that words its own refusals (the command line) reads which one it was.
+      if (refusal.code) Object.assign(refused, { code: refusal.code });
+      throw refused;
     }
     return await this.keep(pending.base_url, payload);
   }

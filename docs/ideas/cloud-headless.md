@@ -225,7 +225,12 @@ answers 200 with
 
 The user code is eight letters from `BCDFGHJKLMNPQRSTVWXZ`, shown as two groups of
 four. Typed back, case and the hyphen do not matter. With the feature off the route
-answers 404 `HEADLESS_UNAVAILABLE`.
+answers 404 `HEADLESS_UNAVAILABLE`. The client then says that ZenNotes Cloud does not
+sign in command line devices yet (`NOT_AVAILABLE_YET`, exit 5) and names no other way
+in: the browser sign-in of a command line device is behind the same switch, and a
+refusal there (403 `HEADLESS_UNAVAILABLE` at the exchange) gets the same answer, said
+of the account. Found against production on 2026-12-01, where the first wording sent
+people to `login --browser`.
 
 **Poll.** `POST /api/v1/app/device/token` with `{ "device_code": "..." }`, no sign-in.
 Until the user decides it answers 400 with one of four codes: `AUTHORIZATION_PENDING`

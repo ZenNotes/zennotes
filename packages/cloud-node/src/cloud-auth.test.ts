@@ -182,6 +182,44 @@ describe("CloudAuthManager", () => {
     expect(await manager.status()).toEqual({ state: "disconnected", account: null });
   });
 
+  it("says which refusal it was, for a host that words its own, without changing what the app shows", async () => {
+    const { manager, fetchImplementation } = await setup();
+    await manager.connect("https://zennotes.org");
+    fetchImplementation.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          error: { code: "HEADLESS_UNAVAILABLE", message: "Not available yet." },
+        }),
+        { status: 403, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    const failure = (await manager
+      .complete({ code: "OneTimeCode", state: "fixed-state" })
+      .catch((error: unknown) => error)) as Error & { code?: string };
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure.code).toBe("HEADLESS_UNAVAILABLE");
+    expect(describeCloudError(failure)).toEqual({
+      message: expect.stringMatching(/^This sign-in didn't go through/),
+      detail: "HTTP 403 · Not available yet.",
+      kind: "other",
+    });
+
+    // A refusal with no code carries none.
+    await manager.connect("https://zennotes.org");
+    fetchImplementation.mockResolvedValueOnce(
+      new Response(JSON.stringify({ message: "Invalid or expired code." }), {
+        status: 422,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    const plain = (await manager
+      .complete({ code: "OneTimeCode", state: "fixed-state" })
+      .catch((error: unknown) => error)) as Error;
+    expect(plain).toBeInstanceOf(Error);
+    expect("code" in plain).toBe(false);
+  });
+
   it("asks to connect again when Cloud is busy or unreachable during sign-in, never promising a retry", async () => {
     const { manager, fetchImplementation } = await setup();
     await manager.connect("https://zennotes.org");

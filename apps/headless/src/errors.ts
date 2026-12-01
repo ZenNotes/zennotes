@@ -63,6 +63,23 @@ export function notLinked(folder: string): CliError {
   )
 }
 
+/**
+ * The service knows command line devices and is not signing them in: the
+ * feature is off, or is on for some accounts and not this one. No other way
+ * of signing in gets round it, so this names none.
+ */
+export function notAvailableYet(scope: 'everyone' | 'account', detail: string | null = null): CliError {
+  return new CliError(
+    'NOT_AVAILABLE_YET',
+    (scope === 'account'
+      ? 'ZenNotes Cloud does not sign in command line devices for this account yet'
+      : 'ZenNotes Cloud does not sign in command line devices yet') +
+      ', so zn-cloud cannot be used for now. Nothing is wrong on this machine.',
+    EXIT.refused,
+    detail
+  )
+}
+
 /** Where the owner of a device changes what it may sync and do. */
 export const CONNECTED_APPS = 'Connected apps on zennotes.org'
 
@@ -98,6 +115,9 @@ export function wordError(error: unknown): CliError {
       copy.detail
     )
   }
+  // The browser sign-in, refused where its code is exchanged. By then an
+  // account is known, and it is that account the answer is about.
+  if (serviceCode === 'HEADLESS_UNAVAILABLE') return notAvailableYet('account', copy.detail)
   if (serviceCode === 'NOT_ALLOWED_FOR_DEVICE') {
     return new CliError(
       'NOT_ALLOWED_FOR_DEVICE',

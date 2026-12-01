@@ -335,15 +335,55 @@ describe('signing in with a code, on a machine with no browser', () => {
     expect(second.stderr).toContain('Still waiting for the code BCDF-GHJK')
   })
 
-  it('says to use a browser when the service has no code sign-in', async () => {
+  it('says command line devices are not signed in yet, and sends nobody to a sign-in that is refused too', async () => {
     const box = await machine(new MemoryCloud())
     box.codes.available = false
 
     const result = await box.run(['login', '--json'])
 
     expect(result.code).toBe(EXIT.refused)
+    expect(result.last.error.code).toBe('NOT_AVAILABLE_YET')
+    expect(result.last.error.message).toContain('does not sign in command line devices yet')
+    expect(result.last.error.message).toContain('Nothing is wrong on this machine')
+    // The browser sign-in is behind the same switch.
+    expect(result.last.error.message).not.toContain('--browser')
+    expect(result.stderr).not.toContain('--browser')
+    // Nothing was started, so nothing is left to pick up.
+    expect(box.codes.starts).toBe(0)
+    expect(box.codes.polls).toBe(0)
+    expect((await box.run(['status', '--json'])).json.signed_in).toBe(false)
+
+    const spoken = await box.run(['login'])
+    expect(spoken.code).toBe(EXIT.refused)
+    expect(spoken.stderr).toContain('does not sign in command line devices yet')
+    expect(spoken.stderr).not.toContain('--browser')
+  })
+
+  it('says so when the address is a ZenNotes Cloud from before this client', async () => {
+    const box = await machine(new MemoryCloud())
+    box.codes.known = false
+
+    const result = await box.run(['login', '--json'])
+
+    expect(result.code).toBe(EXIT.refused)
     expect(result.last.error.code).toBe('CODE_SIGN_IN_UNAVAILABLE')
-    expect(result.last.error.message).toContain('zn-cloud login --browser')
+    expect(result.last.error.message).toContain('has no sign-in for command line devices')
+    expect(result.last.error.message).not.toContain('--browser')
+  })
+
+  it('says the same when the browser sign-in is refused for this account', async () => {
+    const box = await machine(new MemoryCloud())
+    box.commandLineRefused = true
+
+    const result = await box.run(['login', '--browser', '--json'])
+
+    expect(result.code).toBe(EXIT.refused)
+    expect(result.last.error.code).toBe('NOT_AVAILABLE_YET')
+    expect(result.last.error.message).toContain('for this account yet')
+    // Not the sentence for a sign-in that took too long, which says to run it again.
+    expect(result.last.error.message).not.toContain('--browser')
+    expect((await box.run(['status', '--json'])).json.signed_in).toBe(false)
+    expect(await box.read('config', 'cloud.json')).toBeNull()
   })
 
   it('will not send anyone to an address that is not the service', async () => {
