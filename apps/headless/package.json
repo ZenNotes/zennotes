@@ -1,7 +1,7 @@
 {
   "name": "@zennotes/headless",
   "private": true,
-  "version": "2.95.0",
+  "version": "2.96.0",
   "description": "zn-cloud: sync a ZenNotes Cloud vault from a command line, with no app.",
   "type": "module",
   "scripts": {
