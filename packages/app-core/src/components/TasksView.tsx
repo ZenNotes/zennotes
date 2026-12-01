@@ -12,7 +12,8 @@ import {
   computeTasksRender,
   filterTasks,
   isOverdue,
-  noteTagsByPath
+  noteTagsByPath,
+  taskFilterBoxWidth
 } from '../lib/tasks-filter'
 import { forwardTaskWithPicker } from '../lib/forward-task'
 import { TasksRow } from './TasksRow'
@@ -1480,7 +1481,10 @@ export function TasksView(): JSX.Element {
                 e.currentTarget.blur()
               }
             }}
-            className="w-56 min-w-24 shrink rounded-md border border-paper-300/60 bg-paper-200/60 px-2 py-1 text-xs outline-none focus:border-paper-400/70"
+            // As wide as what it holds, between 14rem and 30rem. It still
+            // gives up its width first on a narrow pane (shrink, max-w-full).
+            style={{ width: taskFilterBoxWidth(filter) }}
+            className="min-w-24 max-w-full shrink rounded-md border border-paper-300/60 bg-paper-200/60 px-2 py-1 text-xs outline-none focus:border-paper-400/70"
           />
           <button
             type="button"

@@ -16,6 +16,17 @@ export function noteTagsByPath(notes: readonly Pick<NoteMeta, 'path' | 'tags'>[]
 export const TASK_FILTER_HINT =
   'Text, #tag, !high or @key:value. To combine terms: where: #tag is:open due:today'
 
+/** How wide the Tasks filter box is for what it holds. At rest it is the 14rem
+ *  it always was. A query longer than that widens it, up to 30rem: a `where:`
+ *  query is several terms long, and in a box that stayed 14rem its start
+ *  scrolled out of view while the rest was typed. `ch` is the width of a digit,
+ *  a little more than a letter of running text, and the 2rem is the box's
+ *  padding and room for the caret. The box still shrinks first on a narrow
+ *  pane: this is the width it asks for, not one it holds out for. */
+export function taskFilterBoxWidth(query: string): string {
+  return `clamp(14rem, calc(${query.length}ch + 2rem), 30rem)`
+}
+
 /** Simple substring filter across content, note title, tags, fields, and
  *  priority. Tags match with the leading `#` so `#proj` narrows the way it
  *  reads in a note. `@key:value` fields are stripped from the display content,

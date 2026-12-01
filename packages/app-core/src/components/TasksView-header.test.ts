@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TASKS_TAB_PATH } from '@shared/tasks'
 import { makeLeaf } from '../lib/pane-layout'
+import { taskFilterBoxWidth } from '../lib/tasks-filter'
 import { useStore } from '../store'
 import { TasksView } from './TasksView'
 
@@ -51,6 +52,22 @@ describe('the Tasks header', () => {
     useStore.setState(originalState, true)
     mount(true)
     expect(filter().placeholder).toBe('Filter…  /  to focus')
+  })
+
+  it('gives the filter the width of what it holds, and lets it shrink first', () => {
+    // At rest, and for a short query, the 14rem it always was.
+    expect(taskFilterBoxWidth('')).toBe('clamp(14rem, calc(0ch + 2rem), 30rem)')
+    // A `where:` query asks for its own length, and never for more than 30rem.
+    const query = 'where: due:overdue priority:high -#someday'
+    expect(taskFilterBoxWidth(query)).toBe(`clamp(14rem, calc(${query.length}ch + 2rem), 30rem)`)
+
+    mount(false)
+    // No fixed width class left to fight the computed one, and the box is
+    // still the first thing to give way on a narrow pane.
+    expect(filter().classList.contains('w-56')).toBe(false)
+    expect(filter().classList.contains('shrink')).toBe(true)
+    expect(filter().classList.contains('max-w-full')).toBe(true)
+    expect(filter().classList.contains('min-w-24')).toBe(true)
   })
 
   it('wraps rather than pushing its buttons off a narrow pane', () => {
