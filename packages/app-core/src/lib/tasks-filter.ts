@@ -22,7 +22,15 @@ export const TASK_FILTER_HINT =
  *  scrolled out of view while the rest was typed. `ch` is the width of a digit,
  *  a little more than a letter of running text, and the 2rem is the box's
  *  padding and room for the caret. The box still shrinks first on a narrow
- *  pane: this is the width it asks for, not one it holds out for. */
+ *  pane: this is the width it asks for, not one it holds out for.
+ *
+ *  The view hands this to the box as a CSS variable that a class reads
+ *  (`TASK_FILTER_WIDTH_VAR`), never as an inline width. The phone shells give
+ *  the same box its full row with a rule of their own, and an inline width
+ *  would beat that rule: the box would shrink to 14rem on a phone and the
+ *  header would change height with every few characters typed. */
+export const TASK_FILTER_WIDTH_VAR = '--tasks-filter-width'
+
 export function taskFilterBoxWidth(query: string): string {
   return `clamp(14rem, calc(${query.length}ch + 2rem), 30rem)`
 }
@@ -93,10 +101,22 @@ function filterableTags(
   return bodyTags?.length ? [...task.tags, ...bodyTags] : task.tags
 }
 
+export type TaskGroupKey =
+  | 'today'
+  | 'upcoming'
+  | 'undated'
+  | 'waiting'
+  | 'forwarded'
+  | 'done'
+  | 'cancelled'
+
+/** Which groups of the Tasks list are folded: a header and no rows. */
+export type TaskGroupFolds = Record<TaskGroupKey, boolean>
+
 export interface FlattenedTaskRow {
   kind: 'header' | 'task'
-  /** Group the row belongs to — drives the collapse state for 'task' rows. */
-  group: 'today' | 'upcoming' | 'undated' | 'waiting' | 'forwarded' | 'done' | 'cancelled'
+  /** The group the row belongs to: it decides whether a task row is folded away. */
+  group: TaskGroupKey
   /** Only set when kind === 'task'. */
   task?: VaultTask
   /** Only set when kind === 'header'. */
@@ -105,19 +125,57 @@ export interface FlattenedTaskRow {
   overdueCount?: number
 }
 
+/** Whether `query` narrows the list at all. A bare `where:` has no terms yet:
+ *  it is someone about to type one, and the list should not move for it. */
+export function isNarrowingFilter(query: string): boolean {
+  if (!query.trim()) return false
+  const terms = parseTaskWhere(query)
+  return terms === null || terms.length > 0
+}
+
+/** The most matches a group may hold and still be opened by a filter (see
+ *  `foldsUnderFilter`). The list draws every row it shows, and a vault can
+ *  have thousands of finished tasks: the first letter of a filter must not
+ *  draw them all. Past this the group stays folded, with its count on the
+ *  header, one click from open. */
+export const FILTER_OPENS_UP_TO = 200
+
+/**
+ * Which groups are folded while `query` is the filter.
+ *
+ * Done, Forwarded and Cancelled start folded because, unfiltered, they are
+ * usually noise. Under a filter they are the answer as often as not: `#proj`
+ * read "3 of 12" over two rows, with the third match folded away in Done. So
+ * a group nobody chose to fold opens while a filter has matches in it. A
+ * group the user folded or opened themselves (`chosen`) stays as they left
+ * it, filter or no filter, and so does any group whose fold is not the
+ * list's own starting one.
+ */
+export function foldsUnderFilter(
+  folds: TaskGroupFolds,
+  chosen: ReadonlySet<TaskGroupKey>,
+  groups: VaultTaskGroups,
+  query: string
+): TaskGroupFolds {
+  if (!isNarrowingFilter(query)) return folds
+  const next = { ...folds }
+  for (const key of Object.keys(folds) as TaskGroupKey[]) {
+    if (!folds[key] || chosen.has(key)) continue
+    const matches = groups[key].length
+    if (matches > 0 && matches <= FILTER_OPENS_UP_TO) next[key] = false
+  }
+  return next
+}
+
 /** Flatten grouped tasks into a linear list for cursor navigation. Collapsed
- *  groups still show a header but no task rows. */
+ *  groups still show a header but no task rows. Today keeps its header when
+ *  it is empty, as the place the day's tasks will appear; under a filter
+ *  (`filtering`) an empty Today is only a header over nothing, and is left out
+ *  like every other empty group. */
 export function flattenRows(
   groups: VaultTaskGroups,
-  collapsed: {
-    today: boolean
-    upcoming: boolean
-    undated: boolean
-    waiting: boolean
-    forwarded: boolean
-    done: boolean
-    cancelled: boolean
-  }
+  collapsed: TaskGroupFolds,
+  filtering = false
 ): FlattenedTaskRow[] {
   const rows: FlattenedTaskRow[] = []
   const push = (
@@ -125,7 +183,7 @@ export function flattenRows(
     tasks: VaultTask[],
     extras?: Partial<FlattenedTaskRow>
   ): void => {
-    if (tasks.length === 0 && group !== 'today') return
+    if (tasks.length === 0 && (group !== 'today' || filtering)) return
     rows.push({
       kind: 'header',
       group,
@@ -149,9 +207,11 @@ export interface TasksRender {
   rows: FlattenedTaskRow[]
   groups: VaultTaskGroups
   filtered: VaultTask[]
+  /** The folds the rows were built with: `collapsed`, or what a filter made of it. */
+  folds: TaskGroupFolds
 }
 
-/** Order tasks by their note's line order — grouped by note (path), then by
+/** Order tasks by their note's line order: grouped by note (path), then by
  *  task index within the note. The note's markdown is the single source of
  *  truth for task order, so reordering lines in a note (or from the Tasks list)
  *  is reflected here directly. */
@@ -212,23 +272,20 @@ export function computeTasksRender(
   tasks: VaultTask[],
   filter: string,
   today: Date,
-  collapsed: {
-    today: boolean
-    upcoming: boolean
-    undated: boolean
-    waiting: boolean
-    forwarded: boolean
-    done: boolean
-    cancelled: boolean
-  },
+  collapsed: TaskGroupFolds,
   order: 'note' | 'priority' = 'note',
-  noteTags?: NoteTagsByPath | null
+  noteTags?: NoteTagsByPath | null,
+  /** The groups whose fold the user set themselves. Given, a filter opens the
+   *  other folded groups that hold matches (`foldsUnderFilter`); left out, the
+   *  folds are used as they are. */
+  chosenFolds?: ReadonlySet<TaskGroupKey>
 ): TasksRender {
   const filtered = filterTasks(tasks, filter, noteTags, today)
   const grouped = groupTasks(filtered, today)
   const groups = order === 'priority' ? applyPriorityOrder(grouped) : applyFileOrder(grouped)
-  const rows = flattenRows(groups, collapsed)
-  return { rows, groups, filtered }
+  const folds = chosenFolds ? foldsUnderFilter(collapsed, chosenFolds, groups, filter) : collapsed
+  const rows = flattenRows(groups, folds, isNarrowingFilter(filter))
+  return { rows, groups, filtered, folds }
 }
 
 export { isOverdue }

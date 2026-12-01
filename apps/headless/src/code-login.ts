@@ -30,6 +30,15 @@ export interface CodeLoginOptions {
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
 }
 
+/**
+ * How much life a pending code needs for a new run to pick it up. Opening a
+ * page, typing eight letters and choosing vaults takes about a minute. A run
+ * that showed a code with seconds left on it only ran out and said so: seen
+ * against production, where a second run picked up a code with under a
+ * minute to live. Shorter than this, a new code is asked for.
+ */
+const RESUME_NEEDS_MS = 60_000
+
 /** A sign-in that has been started and not yet answered. */
 interface PendingCode {
   base_url: string
@@ -69,7 +78,7 @@ export async function loginWithCode(options: CodeLoginOptions): Promise<CloudAcc
   if (
     !pending ||
     pending.base_url !== host.baseUrl ||
-    Date.parse(pending.expires_at) - now().getTime() < 5_000
+    Date.parse(pending.expires_at) - now().getTime() < RESUME_NEEDS_MS
   ) {
     pending = await start(options, now)
     await writePending(file, pending)

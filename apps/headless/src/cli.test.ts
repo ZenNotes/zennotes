@@ -336,6 +336,51 @@ describe('signing in with a code, on a machine with no browser', () => {
     expect(second.stderr).toContain('Still waiting for the code BCDF-GHJK')
   })
 
+  it('asks for a new code when the one it has is about to run out', async () => {
+    const box = await machine(new MemoryCloud())
+    box.codes.pendingPolls = 3
+    const stop = new AbortController()
+    const stopped = {
+      stop: stop.signal,
+      timings: {
+        lock: { settleMs: 0 },
+        sleep: async () => {
+          stop.abort()
+          throw new Error('stopped')
+        }
+      }
+    }
+    await box.run(['login', '--json'], stopped)
+    expect(box.codes.starts).toBe(1)
+
+    // Nine and a half minutes later the code has thirty seconds left: nobody
+    // opens a page, types eight letters and approves in that.
+    const later = (): Date => new Date(Date.now() + 570_000)
+    const again = await box.run(['login', '--json'], { now: later })
+
+    expect(box.codes.starts).toBe(2)
+    expect(again.json[0]).toMatchObject({ event: 'code', resumed: false })
+    expect(again.code).toBe(EXIT.ok)
+
+    // With two minutes left it is still the same code, as before.
+    const fresh = await machine(new MemoryCloud())
+    fresh.codes.pendingPolls = 3
+    const stopAgain = new AbortController()
+    await fresh.run(['login', '--json'], {
+      stop: stopAgain.signal,
+      timings: {
+        lock: { settleMs: 0 },
+        sleep: async () => {
+          stopAgain.abort()
+          throw new Error('stopped')
+        }
+      }
+    })
+    const twoLeft = await fresh.run(['login', '--json'], { now: () => new Date(Date.now() + 480_000) })
+    expect(fresh.codes.starts).toBe(1)
+    expect(twoLeft.json[0]).toMatchObject({ event: 'code', resumed: true })
+  })
+
   it('says command line devices are not signed in yet, and sends nobody to a sign-in that is refused too', async () => {
     const box = await machine(new MemoryCloud())
     box.codes.available = false

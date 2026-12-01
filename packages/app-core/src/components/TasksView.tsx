@@ -9,8 +9,10 @@ import {
 import { buildDailyNoteDateByPath } from '../lib/vault-layout'
 import {
   TASK_FILTER_HINT,
+  TASK_FILTER_WIDTH_VAR,
   computeTasksRender,
   filterTasks,
+  isNarrowingFilter,
   isOverdue,
   noteTagsByPath,
   taskFilterBoxWidth
@@ -200,6 +202,9 @@ export function TasksView(): JSX.Element {
     done: true,
     cancelled: true
   })
+  // The groups whose fold the user set with their own click. A filter opens a
+  // folded group that holds matches, unless it is one of these.
+  const [chosenFolds, setChosenFolds] = useState<ReadonlySet<GroupKey>>(() => new Set())
 
   // Keep a just-toggled task in its pre-toggle group for TASK_LINGER_MS so it
   // doesn't vanish into (collapsed) Done before you can undo. `groupChecked` is
@@ -293,7 +298,7 @@ export function TasksView(): JSX.Element {
   const render = useMemo(() => {
     const linger = lingerRef.current
     if (linger.size === 0) {
-      return computeTasksRender(shownTasks, filter, today, collapsed, listOrder, noteTags)
+      return computeTasksRender(shownTasks, filter, today, collapsed, listOrder, noteTags, chosenFolds)
     }
     // Group lingering tasks by their PRE-toggle checked state so a just-checked
     // task stays in its current group instead of jumping straight to Done.
@@ -301,7 +306,7 @@ export function TasksView(): JSX.Element {
       const l = linger.get(taskKeys.get(t.id) ?? t.id)
       return l ? { ...t, checked: l.groupChecked } : t
     })
-    const r = computeTasksRender(source, filter, today, collapsed, listOrder, noteTags)
+    const r = computeTasksRender(source, filter, today, collapsed, listOrder, noteTags, chosenFolds)
     // Render the real task so the checkbox reflects the actual (new) state while
     // the row lingers in place.
     const byId = new Map(shownTasks.map((t) => [t.id, t]))
@@ -310,7 +315,11 @@ export function TasksView(): JSX.Element {
     )
     return { ...r, rows }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shownTasks, filter, today, collapsed, lingerVersion, listOrder, noteTags, taskKeys])
+  }, [shownTasks, filter, today, collapsed, chosenFolds, lingerVersion, listOrder, noteTags, taskKeys])
+  // What a header click turns around is the fold on screen, which under a
+  // filter is not always the stored one.
+  const foldsRef = useRef(render.folds)
+  foldsRef.current = render.folds
 
   // Index-into-rows map for just the 'task' rows (what the cursor navigates).
   const taskRowIndices = useMemo(() => {
@@ -781,7 +790,9 @@ export function TasksView(): JSX.Element {
   )
 
   const toggleGroup = useCallback((g: GroupKey) => {
-    setCollapsed((prev) => ({ ...prev, [g]: !prev[g] }))
+    const folded = foldsRef.current[g]
+    setChosenFolds((prev) => (prev.has(g) ? prev : new Set(prev).add(g)))
+    setCollapsed((prev) => ({ ...prev, [g]: !folded }))
   }, [])
 
   const runExCommand = useCallback(
@@ -1483,8 +1494,11 @@ export function TasksView(): JSX.Element {
             }}
             // As wide as what it holds, between 14rem and 30rem. It still
             // gives up its width first on a narrow pane (shrink, max-w-full).
-            style={{ width: taskFilterBoxWidth(filter) }}
-            className="min-w-24 max-w-full shrink rounded-md border border-paper-300/60 bg-paper-200/60 px-2 py-1 text-xs outline-none focus:border-paper-400/70"
+            // The width is a variable that a class reads, not an inline
+            // width: the phone shells size this box with a rule of their
+            // own, which an inline width would beat (see taskFilterBoxWidth).
+            style={{ [TASK_FILTER_WIDTH_VAR]: taskFilterBoxWidth(filter) } as React.CSSProperties}
+            className="w-[var(--tasks-filter-width)] min-w-24 max-w-full shrink rounded-md border border-paper-300/60 bg-paper-200/60 px-2 py-1 text-xs outline-none focus:border-paper-400/70"
           />
           <button
             type="button"
@@ -1663,7 +1677,12 @@ export function TasksView(): JSX.Element {
 
       {viewMode === 'list' && (
         <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
-          {render.rows.length === 0 && !loading && (
+          {render.rows.length === 0 && !loading && isNarrowingFilter(filter) && (
+            <div data-tasks-no-match className="px-6 py-10 text-center text-sm text-current/50">
+              No tasks match this filter.
+            </div>
+          )}
+          {render.rows.length === 0 && !loading && !isNarrowingFilter(filter) && (
             <div className="px-6 py-10 text-center text-sm text-current/50">
               No tasks found. Add <code className="rounded bg-paper-300/60 px-1">- [ ] …</code> lines in any note to see them here.
             </div>
@@ -1671,7 +1690,7 @@ export function TasksView(): JSX.Element {
           {render.rows.map((row, idx) => {
             if (row.kind === 'header') {
               const key = row.group
-              const isCollapsed = collapsed[key]
+              const isCollapsed = render.folds[key]
               return (
                 <div key={`hdr-${key}`} className="mt-3 first:mt-1">
                   <button

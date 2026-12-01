@@ -1,11 +1,17 @@
 import { describe, it, expect } from 'vitest'
 import { parseTaskFile, type VaultTask, type VaultTaskGroups } from '@shared/tasks'
 import {
+  FILTER_OPENS_UP_TO,
   applyFileOrder,
   applyPriorityOrder,
   computeTasksRender,
   filterTasks,
-  noteTagsByPath
+  flattenRows,
+  foldsUnderFilter,
+  isNarrowingFilter,
+  noteTagsByPath,
+  type TaskGroupFolds,
+  type TaskGroupKey
 } from './tasks-filter'
 
 function task(sourcePath: string, taskIndex: number, overrides?: Partial<VaultTask>): VaultTask {
@@ -222,6 +228,103 @@ describe('filterTasks: where: terms', () => {
     it('stay out of it without the note tags', () => {
       expect(filterTasks([fileTask], 'where: #errands')).toEqual([])
     })
+  })
+})
+
+describe('the list under a filter', () => {
+  // How the Tasks list starts: the three groups that are usually noise are folded.
+  const asItStarts: TaskGroupFolds = {
+    today: false,
+    upcoming: false,
+    undated: false,
+    waiting: false,
+    forwarded: true,
+    done: true,
+    cancelled: true
+  }
+  const nobody = new Set<TaskGroupKey>()
+  const today = new Date(2026, 11, 1)
+  const open = task('Launch.md', 0, { content: 'Write the plan', tags: ['proj'] })
+  const other = task('Launch.md', 1, { content: 'Book the room' })
+  const finished = task('Launch.md', 2, { content: 'Set up staging', tags: ['proj'], checked: true })
+  const all = [open, other, finished]
+  const shown = (render: { rows: { kind: string; task?: VaultTask }[] }): string[] =>
+    render.rows.filter((row) => row.kind === 'task').map((row) => row.task!.content)
+
+  it('tells a filter that narrows from an empty box and from a bare where:', () => {
+    expect(isNarrowingFilter('')).toBe(false)
+    expect(isNarrowingFilter('   ')).toBe(false)
+    // Someone about to type a term: nothing is narrowed yet, so nothing moves.
+    expect(isNarrowingFilter('where:')).toBe(false)
+    expect(isNarrowingFilter('where:   ')).toBe(false)
+    expect(isNarrowingFilter('where: is:open')).toBe(true)
+    expect(isNarrowingFilter('#proj')).toBe(true)
+  })
+
+  it('shows a match that sits in a folded group, where it read "2 of 3" over one row', () => {
+    const unfiltered = computeTasksRender(all, '', today, asItStarts, 'note', null, nobody)
+    // Unfiltered, Done is folded as always: a header and no rows.
+    expect(shown(unfiltered)).toEqual(['Write the plan', 'Book the room'])
+    expect(unfiltered.folds.done).toBe(true)
+
+    const filtered = computeTasksRender(all, '#proj', today, asItStarts, 'note', null, nobody)
+    expect(filtered.filtered).toHaveLength(2)
+    // Both matches are on screen, the finished one included.
+    expect(shown(filtered)).toEqual(['Write the plan', 'Set up staging'])
+    expect(filtered.folds.done).toBe(false)
+    // The stored folds are not touched: clear the filter and Done is folded again.
+    expect(asItStarts.done).toBe(true)
+  })
+
+  it('leaves a group as the user set it, filter or no filter', () => {
+    const groupsOf = computeTasksRender(all, '#proj', today, asItStarts, 'note', null, nobody).groups
+    // Folded by their own click while filtering: it stays folded.
+    const chose = new Set<TaskGroupKey>(['done'])
+    expect(foldsUnderFilter(asItStarts, chose, groupsOf, '#proj').done).toBe(true)
+    expect(shown(computeTasksRender(all, '#proj', today, asItStarts, 'note', null, chose))).toEqual([
+      'Write the plan'
+    ])
+    // Opened by their own click: open with no filter too, which is the stored fold.
+    const opened = { ...asItStarts, done: false }
+    expect(foldsUnderFilter(opened, chose, groupsOf, '').done).toBe(false)
+    // A caller that names no chosen groups (the Home view) gets the folds as they are.
+    expect(computeTasksRender(all, '#proj', today, asItStarts).folds).toBe(asItStarts)
+  })
+
+  it('opens nothing for a bare where:, for a group with no match, or for one too large to draw', () => {
+    const groupsOf = computeTasksRender(all, '', today, asItStarts).groups
+    expect(foldsUnderFilter(asItStarts, nobody, groupsOf, 'where:')).toBe(asItStarts)
+    // Cancelled holds nothing: it stays folded, and has no header anyway.
+    expect(foldsUnderFilter(asItStarts, nobody, groupsOf, 'plan').cancelled).toBe(true)
+
+    const many = Array.from({ length: FILTER_OPENS_UP_TO + 1 }, (_, index) =>
+      task('Archive.md', index, { content: `old ${index}`, checked: true })
+    )
+    const crowded = computeTasksRender(many, 'old', today, asItStarts, 'note', null, nobody)
+    // Every row the list shows is drawn: thousands of finished tasks stay behind their header.
+    expect(crowded.folds.done).toBe(true)
+    expect(shown(crowded)).toEqual([])
+    expect(crowded.rows).toEqual([{ kind: 'header', group: 'done', count: FILTER_OPENS_UP_TO + 1 }])
+    const justFits = computeTasksRender(many.slice(1), 'old', today, asItStarts, 'note', null, nobody)
+    expect(justFits.folds.done).toBe(false)
+    expect(shown(justFits)).toHaveLength(FILTER_OPENS_UP_TO)
+  })
+
+  it('keeps the empty Today header unfiltered, and drops it under a filter', () => {
+    const empty = groups([])
+    const open0 = { ...asItStarts, forwarded: false, done: false, cancelled: false }
+    // Unfiltered, Today is the place the day's tasks will appear, even at 0.
+    expect(flattenRows(empty, open0)).toEqual([{ kind: 'header', group: 'today', count: 0, overdueCount: 0 }])
+    // Under a filter it is a header over nothing.
+    expect(flattenRows(empty, open0, true)).toEqual([])
+
+    const undatedOnly = computeTasksRender([other], 'room', today, asItStarts, 'note', null, nobody)
+    expect(undatedOnly.rows.map((row) => row.group)).toEqual(['undated', 'undated'])
+    const nothing = computeTasksRender(all, 'no such task', today, asItStarts, 'note', null, nobody)
+    expect(nothing.rows).toEqual([])
+    // A bare where: narrows nothing, so the list is as it is unfiltered.
+    const bare = computeTasksRender([other], 'where:', today, asItStarts, 'note', null, nobody)
+    expect(bare.rows.map((row) => row.group)).toEqual(['today', 'undated', 'undated'])
   })
 })
 
