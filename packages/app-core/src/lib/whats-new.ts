@@ -40,6 +40,23 @@ export const CLOUD_ANNOUNCEMENT = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: '2.96.0',
+    highlights: [
+      {
+        title: 'Connect an AI agent to your vault',
+        body: 'Settings, Connectors installs the ZenNotes skills for Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot, Hermes Agent and OpenCode with one click, and brings them up to date when ZenNotes updates. They teach an agent the vault’s layout, ZenNotes Markdown, tasks, databases, workflows and the zn command line. :connectors opens the page, and MCP is on it too.'
+      },
+      {
+        title: 'Combine conditions in the Tasks filter',
+        body: 'Start the filter with where: and every term has to match, as in where: #proj/test is:open due:today. A term can be a word, #tag, note:, due:, priority:, status:, folder:, is: or any @key:value field, and a leading - turns it around. A where: filter saved in zn tui now works here too.'
+      },
+      {
+        title: 'Sync a Cloud vault where there is no app',
+        body: 'zn-cloud is a new command line that keeps a ZenNotes Cloud vault in a folder on a server or a cloud machine. Install it with npm install -g zn-cloud, sign in with a code you approve in a browser, and choose there which vaults that machine may sync and whether it may change them.'
+      }
+    ]
+  },
+  {
     version: '2.95.0',
     highlights: [
       {
