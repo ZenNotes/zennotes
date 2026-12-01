@@ -29,10 +29,15 @@ kept its files; and signing out, which removed the device. What it found is reco
 where it applies: the refusal of a sign-in while the feature is off (under "Sign-in for
 a machine with no browser"), and an account that may not sync, which ended as a plain
 failure and now ends as refused under the service's code (`FEATURE_NOT_ENTITLED`,
-`ACCOUNT_SUSPENDED`, `CLOUD_ACCESS_NOT_ENABLED`). Seen and left: `status` says "The
-last run failed" after a refusal; a device made read only reads as able to write in
-`status` until its first refused write; two connection timeouts in about 150 calls,
-which `link` does not retry. Nothing is published yet.
+`ACCOUNT_SUSPENDED`, `CLOUD_ACCESS_NOT_ENABLED`). Two more were fixed after the run,
+from tests and not run against production again: `status` called a refusal a run that
+failed, and it now says "was refused" and says held deletions once; and a device made
+read only that had nothing to send was never refused, so it never learned, and
+`status` went on saying it could change notes. A sync now asks what the device may do
+before it starts, once a run and every ten minutes under a watch. Seen and left: two
+connection timeouts in about 150 calls, which `link` does not retry, and a sign-in
+that picks up a pending code even with under a minute left on it. Nothing is published
+yet.
 
 ## The problem
 

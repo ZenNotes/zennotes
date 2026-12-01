@@ -24,8 +24,12 @@ export interface FolderRecord {
   version: 1
   root: string
   last_sync: LastSync | null
-  /** The last run's failure, cleared by the next run that works. */
-  last_error: { at: string; code: string; message: string } | null
+  /**
+   * How the last run ended when it did not work, cleared by the next run that
+   * does. `exit` tells a refusal from a failure; a record from before it was
+   * kept has none.
+   */
+  last_error: { at: string; code: string; message: string; exit?: number } | null
   /**
    * Files deleted in this folder while the device could only read. They are
    * not sent to Cloud by the first run that could send them: see

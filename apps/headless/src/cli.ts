@@ -416,7 +416,13 @@ async function status(context: Context): Promise<ExitCode> {
           'not sent to Cloud unless you ask (zn-cloud sync --send-deletions).'
       )
     }
-    if (folder.last_error) lines.push(`  The last run failed: ${folder.last_error.message.split('\n')[0]}`)
+    // Deletions that are held are said in the line above, with what to run.
+    const saidAbove = folder.last_error?.code === 'DELETIONS_HELD' && folder.held_deletions.length > 0
+    if (folder.last_error && !saidAbove) {
+      // A refusal is an answer, not a failure: the same run gets it again.
+      const how = folder.last_error.exit === EXIT.refused ? 'was refused' : 'failed'
+      lines.push(`  The last run ${how}: ${folder.last_error.message.split('\n')[0]}`)
+    }
     if (folder.waiting.length > 0) {
       lines.push(
         `  ${plural(folder.waiting.length, 'file is', 'files are')} waiting for a decision. ` +
@@ -805,6 +811,33 @@ async function askIfStillReadOnly(host: HeadlessHost): Promise<void> {
   if (isReadOnly(await host.access.read())) await rememberAccess(host)
 }
 
+/** How long a run that stays up trusts what it was last told this device may do. */
+const ACCESS_ASK_EVERY_MS = 10 * 60_000
+
+/**
+ * Before a sync, learn what this device may do now.
+ *
+ * What a device may do is changed on the website, and the client used to
+ * hear of it only by being refused. A device made read only that had nothing
+ * to send was never refused: it went on pulling, and `status` went on saying
+ * it could change notes. Found against production on 2026-12-01. So a sync
+ * asks first: every run does once, and a watch again every ten minutes. A
+ * device recorded as read only asks every time, as before, or it would go on
+ * only pulling after it was allowed to write.
+ *
+ * One small request. No answer leaves the record as it was, and the sync
+ * goes on to say what is wrong with the connection itself.
+ */
+async function askWhatThisDeviceMay(context: Context): Promise<void> {
+  const { host } = context
+  const now = context.now().getTime()
+  const asked = host.access.askedAt
+  const recent = asked !== null && now - asked >= 0 && now - asked < ACCESS_ASK_EVERY_MS
+  if (recent && !isReadOnly(await host.access.read())) return
+  await rememberAccess(host)
+  host.access.askedAt = now
+}
+
 /**
  * Files deleted on a device while it could only read are not deleted in
  * Cloud by the first run that could do it.
@@ -855,7 +888,7 @@ async function syncAndRecord(
   const linked = await host.sync.linkedVault(root)
   if (linked) await requireMark(root, linked.vault_id)
   try {
-    await askIfStillReadOnly(host)
+    await askWhatThisDeviceMay(context)
     if (!isReadOnly(await host.access.read())) {
       await refuseHeldDeletions(root, record, options.sendDeletions === true)
     }
@@ -896,7 +929,12 @@ async function syncAndRecord(
       await host.folders
         .save({
           ...record,
-          last_error: { at: context.now().toISOString(), code: worded.code, message: worded.message }
+          last_error: {
+            at: context.now().toISOString(),
+            code: worded.code,
+            message: worded.message,
+            exit: worded.exit
+          }
         })
         .catch(() => undefined)
     } else {

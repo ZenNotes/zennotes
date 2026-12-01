@@ -643,6 +643,62 @@ describe('a read-only device', () => {
     expect(status.json.access.abilities).toEqual(['sync:read'])
   })
 
+  it('learns it was made read only from a run that had nothing to send', async () => {
+    const cloud = new MemoryCloud()
+    const writer = await linked(cloud, 'box')
+    await writer.write('notes', 'Trip.md', '# Trip\n')
+    await writer.run(['sync', 'notes'])
+    const other = await linked(cloud, 'second')
+    await other.run(['sync', 'notes'])
+    // Changed on the website. Nothing here is waiting to go up, so no write
+    // is refused, and being refused was the only way this machine learned it.
+    cloud.setReadOnly(other.token!, true)
+    await writer.write('notes', 'New.md', '# New\n')
+    await writer.run(['sync', 'notes'])
+
+    const run = await other.run(['sync', 'notes', '--json'])
+    const status = await other.run(['status'])
+
+    expect(run.code, run.stderr).toBe(EXIT.ok)
+    expect(run.json).toMatchObject({ pulled: 1, pushed: 0, read_only: true })
+    expect(status.stdout).toContain('It is read only')
+    expect(status.stdout).not.toContain('This device may sync')
+  })
+
+  it('asks what the device may do once for a watch, not before every run of it', async () => {
+    const cloud = new MemoryCloud()
+    const box = await linked(cloud)
+    await box.write('notes', 'Hello.md', '# Hello\n')
+    const stop = new AbortController()
+    const asked = (): number => cloud.requests.filter((request) => request === 'account').length
+    const before = asked()
+
+    const runs = (): number => cloud.requests.filter((request) => request === 'changes').length
+    const start = runs()
+
+    const watching = box.run(['sync', 'notes', '--watch', '--json'], {
+      stop: stop.signal,
+      timings: {
+        loginGraceMs: 0,
+        lock: { settleMs: 0 },
+        watch: {
+          debounceMs: 20,
+          intervalMs: 50,
+          remoteCheckMs: 0,
+          lockCheckMs: 20,
+          retryDelaysMs: [30],
+          watchFolder: () => ({ close: () => undefined })
+        }
+      }
+    })
+    await until(() => runs() >= start + 4)
+    stop.abort()
+    await watching
+
+    // Several runs, one question: a watch asks again only after ten minutes.
+    expect(asked() - before).toBe(1)
+  })
+
   /** A reader that deleted Hello.md, edited Trip.md and added Mine.md, then was allowed to write. */
   async function deletedThenAllowed() {
     const made = await readerAndWriter()
@@ -677,6 +733,8 @@ describe('a read-only device', () => {
     expect(cloud.files('vault-1')).toMatchObject({ 'Hello.md': '# Hello\n', 'Trip.md': '# Trip\n\nLeave at 8.\n' })
     expect(cloud.files('vault-1')['Mine.md']).toBeUndefined()
     expect(status.stdout).toContain('1 file deleted here while this device was read only')
+    // Said once, with what to run, and not a second time as a run that failed.
+    expect(status.stdout).not.toContain('The last run')
   })
 
   it('sends them when it is told to, and is an ordinary device from then on', async () => {
@@ -1105,6 +1163,25 @@ describe('syncing', () => {
     expect(result.json.error.code).toBe('SIGNED_OUT')
     expect(result.json.error.message).toContain('Run: zn-cloud login')
     expect((await box.run(['status', '--json'])).json.folders[0].last_error.code).toBe('SIGNED_OUT')
+    expect((await box.run(['status'])).stdout).toContain('The last run failed: ZenNotes Cloud no longer accepts')
+  })
+
+  it('calls a refusal a refusal in status, not a failure', async () => {
+    const cloud = new MemoryCloud()
+    const box = await linked(cloud)
+    await box.write('notes', 'Hello.md', '# Hello\n')
+    await box.run(['sync', 'notes'])
+    // Limited on the website to vaults that do not include this one.
+    cloud.restrict(box.token!, [])
+
+    const run = await box.run(['sync', 'notes', '--json'])
+    const status = await box.run(['status'])
+    const record = (await box.run(['status', '--json'])).json.folders[0].last_error
+
+    expect(run.code).toBe(EXIT.refused)
+    expect(status.stdout).toContain('The last run was refused: This device may not sync that vault')
+    expect(status.stdout).not.toContain('The last run failed')
+    expect(record).toMatchObject({ code: 'VAULT_NOT_ALLOWED', exit: EXIT.refused })
   })
 
   it('unlinks a folder whose vault was deleted, and leaves its files', async () => {

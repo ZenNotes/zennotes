@@ -48,6 +48,12 @@ export function isReadOnly(access: DeviceAccess | null): boolean {
 /** Kept beside the account record, so `status` can say it with no request. */
 export class AccessRecord {
   private readonly file: string
+  /**
+   * When this process last asked the service, in milliseconds. A run that
+   * has not asked yet asks; one that stays up for hours asks again now and
+   * then. Never written down: every new process starts by asking.
+   */
+  askedAt: number | null = null
 
   constructor(accountDir: string) {
     this.file = path.join(accountDir, 'access.json')
