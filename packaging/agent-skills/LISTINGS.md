@@ -6,7 +6,20 @@ files in `repo/`. Rules change: read the linked page once more before submitting
 say here what changed.
 
 Every submission is an act on one of Adib's accounts and is his to make or to hand over.
-Nothing in this file has been submitted.
+
+## Status, 2026-12-02
+
+| Directory | State |
+| --- | --- |
+| Repository | `ZenNotes/agent-skills` public, release `0.1.0` with `zennotes-gemini.tar.gz`, topic `gemini-cli-extension` |
+| Gemini CLI | Listed by topic; the archive passes `gemini extensions validate` |
+| Hermes | Pull request NousResearch/hermes-agent#162984, pinned at the `0.1.0` commit, `hermes plugins validate` passed |
+| Cursor | Application submitted on cursor.com/marketplace/publish, contact adib@lumarylabs.com |
+| Grok and Grok Bot | Submitted on grok.com/marketplace/submit-a-plugin after three eval cases passed in the Grok CLI |
+| Antigravity | `agy plugin validate --strict` passes once Antigravity reads the shared `plugin.json` (0.1.1); form not sent |
+| Claude | Validated (7 checks); waits for the privacy page that names Lumary Labs LLC |
+| Kiro | Waits for the privacy page and the README's privacy and support links (0.1.1) |
+| OpenAI | Business verification for Lumary Labs LLC in review; no upload yet |
 
 ## Before any of them
 

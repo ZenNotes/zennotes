@@ -26,3 +26,7 @@ needs the ZenNotes desktop app to be running.
 
 A skill sends nothing anywhere by itself. Whatever notes an agent reads become part of
 its conversation, under that agent's privacy policy.
+
+Privacy policy: [zennotes.org/privacy](https://zennotes.org/privacy). Support:
+[ZenNotes/zennotes issues](https://github.com/ZenNotes/zennotes/issues) or
+[adib@lumarylabs.com](mailto:adib@lumarylabs.com).

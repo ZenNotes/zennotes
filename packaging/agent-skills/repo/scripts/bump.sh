@@ -15,7 +15,6 @@ files=(
   "plugins/zennotes/plugin.json"
   "plugins/zennotes/.claude-plugin/plugin.json"
   "plugins/zennotes/.cursor-plugin/plugin.json"
-  "plugins/zennotes/.antigravity-plugin/plugin.json"
   "plugins/zennotes/gemini-extension.json"
   ".claude-plugin/marketplace.json"
 )

@@ -1,6 +1,6 @@
 {
   "name": "zennotes",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Work in a ZenNotes vault: write notes, tasks, databases and workflows the way the app reads them, and drive the vault with the zn command line.",
   "author": {
     "name": "ZenNotes"

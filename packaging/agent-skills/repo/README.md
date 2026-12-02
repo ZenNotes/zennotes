@@ -106,6 +106,16 @@ partly from the code that defines each format, and tested there against the app'
 parsers. Changes made here are overwritten by the next publish. Open issues and pull
 requests in [ZenNotes/zennotes](https://github.com/ZenNotes/zennotes).
 
+## Privacy and support
+
+The skills are instructions only: no code, no server, no network access of their own, and
+they collect nothing. ZenNotes' privacy policy, for the apps, the website and these skills,
+is at [zennotes.org/privacy](https://zennotes.org/privacy).
+
+For help, open an issue in [ZenNotes/zennotes](https://github.com/ZenNotes/zennotes/issues)
+or write to [adib@lumarylabs.com](mailto:adib@lumarylabs.com). ZenNotes is made by Lumary
+Labs LLC.
+
 ## License
 
 [MIT](LICENSE)

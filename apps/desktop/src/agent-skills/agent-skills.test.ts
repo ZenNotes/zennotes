@@ -464,7 +464,6 @@ describe('the plugin manifests', () => {
     'plugins/zennotes/plugin.json',
     'plugins/zennotes/.claude-plugin/plugin.json',
     'plugins/zennotes/.cursor-plugin/plugin.json',
-    'plugins/zennotes/.antigravity-plugin/plugin.json',
     'plugins/zennotes/gemini-extension.json'
   ]
   const load = (file: string): Record<string, unknown> =>
@@ -556,6 +555,16 @@ describe('the plugin manifests', () => {
     }
     expect(face.termsOfServiceURL).toBeUndefined()
     expect((manifest.description as string).length).toBeLessThanOrEqual(1024)
+  })
+
+  // Antigravity reads plugin.json when it has no manifest of its own, and its
+  // strict check fails on a plugin.json it would ignore beside one. The logo is
+  // the one field it reads there that no other agent needs.
+  it('gives Antigravity the shared plugin.json, with a logo, and no manifest of its own', () => {
+    expect(existsSync(path.join(REPO_DIR, 'plugins/zennotes/.antigravity-plugin'))).toBe(false)
+    const manifest = load('plugins/zennotes/plugin.json')
+    expect(manifest.logo).toBe('assets/icon.png')
+    expect(existsSync(path.join(REPO_DIR, 'plugins/zennotes', manifest.logo as string))).toBe(true)
   })
 
   it('packs for OpenAI the one manifest written for it, and for Gemini a manifest at the root', () => {
