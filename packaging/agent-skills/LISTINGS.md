@@ -20,7 +20,7 @@ Every submission is an act on one of Adib's accounts and is his to make or to ha
 | Antigravity | Partner form submitted; `agy plugin validate --strict` passes at `0.1.1`, and `agy plugin install` from the repository works |
 | Claude | Submitted on claude.ai/directory/manage; in the security scan. Auto-publish of later versions is off |
 | Kiro | Submitted on kiro.dev/powers/submit; Kiro writes back only if it takes the listing |
-| OpenAI | Business verification for Lumary Labs LLC in review; no upload yet. Next: `repo/scripts/package-openai.sh`, then the upload |
+| OpenAI | Lumary Labs LLC verified. `0.1.1` uploaded as a draft, not submitted. Blocked by OpenAI: "We are not accepting more skills-only submissions at this time." Also wants a terms of service URL (zennotes.org has none); its privacy policy check could not finish and offers a human review instead |
 
 ## Before any of them
 
