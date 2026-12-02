@@ -802,11 +802,20 @@ registry account are settled (open decisions 2 and 3).
   that does not exist yet has no settings page to trust a workflow on:
   `npm run pack:zn-cloud`, then `npm publish --access public` in `dist/zn-cloud/package`,
   signed in to npm as the account that will own `zn-cloud`.
-- **After that**, the same workflow publishes when it is started by hand from the
-  release's tag with the version typed in. It refuses any other version and any other
-  ref. It uses npm's trusted publishing, so the repository holds no npm token; the
-  package's trusted publisher on npmjs.com has to name this repository, the workflow
-  file `zn-cloud-package.yml` and the environment `npm`, and allow `npm publish`.
+- **After that**, the same workflow stages each version when it is started by hand from
+  the release's tag with the version typed in. It refuses any other version and any
+  other ref. It uses npm's trusted publishing, so the repository holds no npm token,
+  and staged publishing (`npm stage publish`, npm 11.15.0 or later), so nothing reaches
+  users until the maintainer approves the staged version on npmjs.com (Staged Packages
+  tab) with a security key. Two approvals, then: the GitHub environment `npm` (required
+  reviewer: Adib) holds the run, and npm holds the version.
+- **The trusted publisher** on npmjs.com (zn-cloud, Settings, Trusted Publisher, GitHub
+  Actions) names organization `ZenNotes`, repository `zennotes`, workflow
+  `zn-cloud-package.yml`, environment `npm`, with "Allow npm publish" and "Allow npm
+  dist-tag" both off (staging is always allowed). A new connection expires unless it
+  publishes within 2 days of being created, so it is made on the day of the first
+  workflow publish (the 2.97.0 release), not earlier; an expired one is deleted and made
+  again. Decided 2026-12-02.
 - **The version** is the workspace's, so the release's version bump covers it:
   `apps/headless/package.json` is one of the files to align.
 - **With the first publish** go the things that must not come earlier: the install
@@ -823,8 +832,8 @@ registry account are settled (open decisions 2 and 3).
    to it later, the way `git` runs `git-<name>`, with one small change in ZenNotes/tui.
 3. **Publishing to npm.** This will be the first package ZenNotes publishes there. An
    unscoped name is published from a user's account; the organization `lumarylabs`
-   exists as well. Everything up to the act is built (see Publishing); what is left
-   is the first publish, at the 2.96.0 release, and the trusted publisher after it.
+   exists as well. Done: the first publish was 2.96.0, by hand (2026-12-02). Later
+   versions are staged by the workflow and approved on npmjs.com (see Publishing).
 4. **The vault restriction.** Recommended in the first version. It is the largest piece
    of new server code here, and the one that most limits what a remote machine can
    reach.

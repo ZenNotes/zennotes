@@ -1,9 +1,10 @@
 name: zn-cloud package
 
 # Builds zn-cloud as the package people install, installs that package on each
-# system and runs the installed command. Publishing is the second job, and it
-# runs only when someone starts this workflow by hand, from a release tag, and
-# types the version: see "Publishing" in docs/ideas/cloud-headless.md.
+# system and runs the installed command. Staging for npm is the second job, and
+# it runs only when someone starts this workflow by hand, from a release tag,
+# and types the version; a maintainer then approves it on npmjs.com. See
+# "Publishing" in docs/ideas/cloud-headless.md.
 
 on:
   workflow_dispatch:
@@ -118,15 +119,19 @@ jobs:
             exit 1
           fi
 
-      - name: An npm that can publish without a token
+      - name: An npm that can stage without a token
         shell: bash
         run: |
           node -e '
-            const [major, minor, patch] = process.argv[1].split(".").map(Number)
-            const enough = major > 11 || (major === 11 && (minor > 5 || (minor === 5 && patch >= 1)))
-            if (!enough) { console.error(`::error::npm ${process.argv[1]} is older than 11.5.1, which trusted publishing needs.`); process.exit(1) }
+            const [major, minor] = process.argv[1].split(".").map(Number)
+            const enough = major > 11 || (major === 11 && minor >= 15)
+            if (!enough) { console.error(`::error::npm ${process.argv[1]} is older than 11.15.0, which staged publishing needs.`); process.exit(1) }
           ' "$(npm --version)"
 
-      - name: Publish
+      # Staged, not published: the version waits on npmjs.com until a maintainer
+      # approves it there with a security key (Staged Packages tab). The trusted
+      # publisher allows staging only, so a stolen GitHub session alone cannot
+      # put a version in front of users.
+      - name: Stage for approval on npmjs.com
         working-directory: dist/zn-cloud/package
-        run: npm publish --access public
+        run: npm stage publish
