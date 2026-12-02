@@ -1,27 +1,32 @@
 # ZenNotes Monorepo Architecture
 
 Desktop and web share one product core in this repository. iOS, Android, the TUI,
-and Laravel Cloud have separate repositories. The Go self-hosted server currently
-lives here and will move to `ZenNotes/znserver` after its build and release inputs
-are independent. See [the ecosystem migration plan](specs/ecosystem-boundaries-and-repository-plan.md).
+the self-hosted Go server and Laravel Cloud have separate repositories; the server
+moved to `ZenNotes/znserver` on 2026-09-16. See
+[the ecosystem handbook](ecosystem/README.md) for every repository and how they
+connect, and [the migration plan](specs/ecosystem-boundaries-and-repository-plan.md)
+for how the split was done.
 
 ## Layout
 
 ```text
 apps/
-  desktop/   Electron shell, preload, updater, packaging
-  web/       Vite/PWA shell and HTTP bridge
-  server/    Go server for self-hosted deployments
-  share-viewer/ Public read-only renderer packaged for Laravel
-  headless/  zn-cloud: Cloud sync from a command line, with no app (not released)
+  desktop/         Electron shell, preload, updater, packaging, MCP server, Node CLI
+  web/             Vite/PWA shell and HTTP bridge; also the Cloud web client
+  headless/        zn-cloud: Cloud sync from a command line, with no app (on npm)
+  share-viewer/    Public read-only renderer packaged for Laravel
+  quicklook/       macOS Quick Look preview (web page + Swift extension)
+  share-extension/ macOS Share extension (Swift, not a workspace)
 packages/
   app-core/        Shared React application and renderer logic
-  bridge-contract/ Typed runtime contract between UI and host
+  bridge-contract/ Typed runtime contract between UI and host, cross-repo fixtures
   cloud-node/      Cloud sync's Node host: client, repository, sign-in, service
+  portable-vault/  Vault layer and Cloud glue for the phones and the browser
   shared-domain/   Portable domain functions and compatibility type exports
   shared-ui/       Reserved workspace, currently an empty export
 tooling/
   scripts/         Shared tooling hooks and migration scripts
+packaging/         AUR, Homebrew, Nix and the agent skills plugin
 ```
 
 ## Source of Truth

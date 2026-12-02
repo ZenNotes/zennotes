@@ -8,18 +8,26 @@ This document describes the repo layout and what each major app/package is respo
 apps/
   desktop/
   web/
-  server/
   headless/
+  share-viewer/
+  quicklook/
+  share-extension/
 packages/
   app-core/
   bridge-contract/
   cloud-node/
+  portable-vault/
   shared-domain/
   shared-ui/
 tooling/
   scripts/
+packaging/
 docs/
 ```
+
+The Go server is no longer in this repository: it lives in
+[ZenNotes/znserver](https://github.com/ZenNotes/znserver) (see below). For every
+repository in the ecosystem, read [the ecosystem handbook](../ecosystem/README.md).
 
 ## apps/desktop
 

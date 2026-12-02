@@ -1,6 +1,6 @@
 # ZenNotes Docs
 
-This directory documents ZenNotes as it exists today: one shared product core, an Electron desktop app, and a self-hosted web app backed by a Go server.
+This directory documents ZenNotes as it exists today: one shared product core, an Electron desktop app, a self-hosted web app backed by a Go server ([ZenNotes/znserver](https://github.com/ZenNotes/znserver)), phone apps, the `zn` command line, and ZenNotes Cloud.
 
 The docs are organized using the Diataxis model:
 
@@ -8,6 +8,24 @@ The docs are organized using the Diataxis model:
 - `how-to/`: task-focused guides for common workflows
 - `reference/`: factual descriptions of settings, vault layout, and runtime boundaries
 - `explanation/`: design and architecture documents that explain why ZenNotes works the way it does
+
+## Working on ZenNotes
+
+[The ecosystem handbook](./ecosystem/README.md) describes every repository and tool around
+ZenNotes (desktop, server, `zn`, phone apps, Cloud and the website, web clipper, agent
+skills, packaging), how they connect, and how to set up a machine, build, test and release
+each one. Start there if you are a contributor or an AI agent picking up the work.
+
+- [Ecosystem overview](./ecosystem/README.md)
+- [Development setup](./ecosystem/dev-setup.md)
+- [Desktop monorepo](./ecosystem/desktop-monorepo.md)
+- [Server and command line](./ecosystem/server-and-cli.md)
+- [Phone apps](./ecosystem/phone-apps.md)
+- [Cloud and the website](./ecosystem/cloud-and-website.md)
+- [Satellites](./ecosystem/satellites.md)
+- [Shared contracts](./ecosystem/contracts.md)
+- [Releasing](./ecosystem/releasing.md)
+- [Conventions](./ecosystem/conventions.md)
 
 ## Start here
 
@@ -44,7 +62,7 @@ If you are new to ZenNotes, read these first:
 
 - [How ZenNotes Works](./explanation/how-zennotes-works.md)
 - [Security Model](./explanation/security-model.md)
-- [Team Collaboration Plan](./explanation/team-collaboration-plan.md) (proposed — not yet implemented)
+- [Team Collaboration Plan](./explanation/team-collaboration-plan.md) (proposed, not yet implemented)
 - [Monorepo Architecture](./monorepo-architecture.md)
 - [Web Architecture](./web-architecture.md)
 

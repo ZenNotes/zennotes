@@ -14,9 +14,9 @@ ZenNotes is a keyboard-first Markdown notes app with a shared product core and m
 - a future hosted deployment mode built on the same web/server stack
 
 ZenNotes keeps your notes as ordinary Markdown files on disk. It adds Vim-friendly editing, split and preview workflows, tasks, tags, archive/trash, diagrams, search, daily notes, CSV databases (Notion-style Table + Board views over plain `.csv` files), and MCP integration on top of the files you already own.
-On macOS, the first-party `zen` CLI also powers launcher workflows such as the Raycast extension.
+On macOS, the first-party `zn` CLI also powers launcher workflows such as the Raycast extension.
 
-Grab the latest build from [GitHub Releases](https://github.com/ZenNotes/zennotes/releases/latest) — see [Install](#install) below.  
+Grab the latest build from [GitHub Releases](https://github.com/ZenNotes/zennotes/releases/latest); see [Install](#install) below.  
 Website: [zennotes.org](https://zennotes.org)
 Support development: [GitHub Sponsors](https://github.com/sponsors/adibhanna)
 
@@ -50,12 +50,12 @@ Download and run the installer for your PC:
 
 Pick whatever suits your distro:
 
-- **Arch / CachyOS / Manjaro — AUR (recommended):**
+- **Arch / CachyOS / Manjaro: AUR (recommended):**
   ```sh
   yay -S zennotes-bin     # or: paru -S zennotes-bin
   ```
   Installs cleanly without `libfuse2`.
-- **Arch — native package:**
+- **Arch: native package:**
   ```sh
   sudo pacman -U ZenNotes-<version>-linux-x86_64.pacman
   ```
@@ -65,7 +65,7 @@ Pick whatever suits your distro:
   ```
 - **Nix / NixOS:**
   Read [packaging/nix/README.md](packaging/nix/README.md) for installation instructions
-- **Any distro — AppImage:**
+- **Any distro: AppImage:**
   ```sh
   chmod +x ZenNotes-<version>-linux-x86_64.AppImage
   ./ZenNotes-<version>-linux-x86_64.AppImage
@@ -76,9 +76,9 @@ Pick whatever suits your distro:
   ```
   (Or just use the AUR / `.pacman` / `.deb` package, which sidestep this entirely.)
 
-### `zen` CLI
+### `zn` CLI
 
-The desktop app installs a `zen` command-line companion from **Settings → CLI** — list, read, search, capture, edit, archive/trash notes, plus tasks, folders, and MCP. On macOS it can also install the Raycast extension locally.
+The desktop app installs a `zn` command-line companion from **Settings → CLI**: list, read, search, capture, edit, archive/trash notes, plus tasks, folders, and MCP. On macOS it can also install the Raycast extension locally.
 
 ### Self-hosted web app
 
@@ -220,7 +220,7 @@ ZenNotes includes:
 
 Vault text search can use the built-in engine, `ripgrep`, or `fzf`, with auto-detection and optional custom binary paths.
 
-The desktop app also ships a `zen` command-line companion for list, read, search, capture, edit, archive/trash, task, folder, and MCP workflows. On macOS, ZenNotes can install its Raycast extension locally from Settings -> CLI, avoiding the Raycast Store review path. The integration uses the CLI plus `zennotes://` deep links to search notes, open them in the main app, open them in floating windows, archive/unarchive, move notes to Trash, reveal files in Finder, and copy note paths or wikilinks.
+The desktop app also ships a `zn` command-line companion for list, read, search, capture, edit, archive/trash, task, folder, and MCP workflows. On macOS, ZenNotes can install its Raycast extension locally from Settings -> CLI, avoiding the Raycast Store review path. The integration uses the CLI plus `zennotes://` deep links to search notes, open them in the main app, open them in floating windows, archive/unarchive, move notes to Trash, reveal files in Finder, and copy note paths or wikilinks.
 
 ### Obsidian-friendly vault support
 
@@ -271,7 +271,7 @@ Desktop-only features include:
 - native menus
 - app updater
 - floating note windows
-- `zen` CLI install/uninstall flow
+- `zn` CLI install/uninstall flow
 - local Raycast extension installation on macOS
 - MCP install/uninstall flows for supported clients
 - reveal in Finder / platform file manager
@@ -290,15 +290,22 @@ ZenNotes now uses a single monorepo.
 
 ```text
 apps/
-  desktop/   Electron shell, preload, updater, packaging
-  web/       Vite/PWA shell and HTTP bridge
+  desktop/         Electron shell, preload, updater, packaging, MCP server, CLI
+  web/             Vite/PWA shell and HTTP bridge
+  headless/        zn-cloud, Cloud sync with no app (on npm)
+  share-viewer/    Public renderer for shared notes
+  quicklook/       macOS Quick Look preview
+  share-extension/ macOS Share extension
 packages/
   app-core/        Shared React application and renderer logic
   bridge-contract/ Typed runtime contract between UI and host
+  cloud-node/      Cloud sync's Node host
+  portable-vault/  Vault layer for the phones and the browser
   shared-domain/   Shared types and note/task/view models
   shared-ui/       Reusable UI primitives
 tooling/
   scripts/         Shared tooling hooks and migration scripts
+packaging/         AUR, Homebrew, Nix, agent skills plugin
 docs/
 ```
 
@@ -310,8 +317,11 @@ Read [docs/monorepo-architecture.md](docs/monorepo-architecture.md) for the arch
 
 - Node.js 22.22 or newer
 - npm
-- Go 1.22+ for the server build path
 - Docker optional, for self-hosting
+- Go only if you work on the server itself, which lives in [ZenNotes/znserver](https://github.com/ZenNotes/znserver)
+
+Setting up a new machine for the whole ecosystem (server, `zn`, phone apps, website)?
+Read [docs/ecosystem/dev-setup.md](docs/ecosystem/dev-setup.md).
 
 ### Install dependencies
 
@@ -392,13 +402,13 @@ From the repository root:
 | `npm run dev`           | Alias for `npm run dev:desktop`                 |
 | `npm run dev:desktop`   | Run the Electron desktop app in development     |
 | `npm run dev:web`       | Run the Vite web client                         |
-| `npm run dev:server`    | Run the Go server                               |
+| `npm run dev:server`    | Run the pinned Go server release (or a checkout) |
 | `npm run dev:web-stack` | Run web + server development together           |
 | `npm run start`         | Start the built desktop app                     |
 | `npm run typecheck`     | Run monorepo typechecks                         |
 | `npm run test`          | Run monorepo tests                              |
 | `npm run test:run`      | Run the full test suite                         |
-| `npm run build`         | Build the monorepo and then build the Go server |
+| `npm run build`         | Build the monorepo (web, desktop)               |
 | `npm run build:prod`    | Typecheck + test + build                        |
 | `npm run pack`          | Desktop packaged output                         |
 | `npm run dist:mac`      | Build macOS desktop distributables              |
