@@ -40,9 +40,10 @@ Later, `claude plugin update zennotes@zennotes` brings new skills.
 
 ```sh
 codex plugin marketplace add ZenNotes/agent-skills
+codex plugin add zennotes@zennotes
 ```
 
-Then install ZenNotes from the plugin list in Codex.
+Or, after the first line, install ZenNotes from the plugin list in Codex.
 
 ### Antigravity
 

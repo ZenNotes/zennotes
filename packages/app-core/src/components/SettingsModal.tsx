@@ -10651,6 +10651,7 @@ function AgentSkillsSetting(): JSX.Element | null {
                 key={descriptor.id}
                 title={descriptor.label}
                 description={descriptor.description}
+                pluginCommands={descriptor.pluginCommands}
                 status={status}
                 busy={busyId === descriptor.id}
                 disabled={busyId !== null}
@@ -10703,6 +10704,7 @@ function AgentSkillsSetting(): JSX.Element | null {
 function AgentSkillsRow({
   title,
   description,
+  pluginCommands,
   status,
   busy,
   disabled,
@@ -10712,6 +10714,7 @@ function AgentSkillsRow({
 }: {
   title: string;
   description?: string;
+  pluginCommands?: readonly string[];
   status: AgentSkillsStatus;
   busy: boolean;
   disabled: boolean;
@@ -10773,24 +10776,62 @@ function AgentSkillsRow({
           )}
         </div>
       </div>
-      <div className="flex items-center gap-2 border-t border-paper-300/45 pt-2 text-xs text-ink-500">
-        <span className="text-2xs font-medium uppercase tracking-[0.14em] text-ink-400">
-          Folder
-        </span>
-        <code
-          className="min-w-0 flex-1 truncate font-mono text-xs text-ink-600"
-          title={status.skillsDir}
-        >
-          {status.skillsDir}
-        </code>
-        <button
-          type="button"
-          onClick={onCopyFolder}
-          className="shrink-0 rounded-md border border-paper-300/70 bg-paper-100/80 px-2 py-0.5 text-2xs font-medium text-ink-700 transition-colors hover:bg-paper-200"
-        >
-          Copy
-        </button>
+      <div className="border-t border-paper-300/45 pt-2">
+        <AgentSkillsCopyLine
+          label="Folder"
+          lines={[status.skillsDir]}
+          button="Copy"
+          onCopy={onCopyFolder}
+        />
+        {/* The agent's own plugin is the other way in. Only offered while
+            ZenNotes has no copy there: with both, every skill shows twice. */}
+        {pluginCommands && status.state === "not-installed" && (
+          <div className="mt-1.5" data-agent-skills-plugin-command>
+            <AgentSkillsCopyLine
+              label="Plugin"
+              lines={pluginCommands}
+              button="Copy command"
+              onCopy={() =>
+                window.zen.clipboardWriteText(pluginCommands.join("\n"))
+              }
+            />
+          </div>
+        )}
       </div>
+    </div>
+  );
+}
+
+function AgentSkillsCopyLine({
+  label,
+  lines,
+  button,
+  onCopy,
+}: {
+  label: string;
+  lines: readonly string[];
+  button: string;
+  onCopy: () => void;
+}): JSX.Element {
+  return (
+    <div className="flex items-start gap-2 text-xs text-ink-500">
+      <span className="w-12 shrink-0 pt-px text-2xs font-medium uppercase tracking-[0.14em] text-ink-400">
+        {label}
+      </span>
+      <code className="flex min-w-0 flex-1 flex-col font-mono text-xs text-ink-600">
+        {lines.map((line) => (
+          <span key={line} className="truncate" title={line}>
+            {line}
+          </span>
+        ))}
+      </code>
+      <button
+        type="button"
+        onClick={onCopy}
+        className="shrink-0 rounded-md border border-paper-300/70 bg-paper-100/80 px-2 py-0.5 text-2xs font-medium text-ink-700 transition-colors hover:bg-paper-200"
+      >
+        {button}
+      </button>
     </div>
   );
 }

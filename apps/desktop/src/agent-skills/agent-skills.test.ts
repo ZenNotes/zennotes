@@ -21,6 +21,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { DatabaseSidecar } from '@bridge-contract/databases'
 import { CALLOUT_TYPES, calloutGroupFor } from '@renderer/lib/callout-types'
+import { AGENT_SKILLS_CLIENTS } from '@shared/agent-skills-clients'
 import { trailingBlockIdRange } from '@shared/block-anchors'
 import { parseCsv, parseRows } from '@shared/database-csv'
 import { dbNormalizeSidecar } from '@shared/database-ops'
@@ -591,5 +592,23 @@ describe('the plugin manifests', () => {
     expect(readme).toContain('https://github.com/ZenNotes/agent-skills/tree/main/plugins/zennotes')
     expect(readme).toContain('claude plugin marketplace add ZenNotes/agent-skills')
     expect(readme).toContain('codex plugin marketplace add ZenNotes/agent-skills')
+  })
+
+  // Settings → Connectors offers these to copy; the README is where they were
+  // written down and run. A command changed in one place only is caught here.
+  it('gives Settings the same plugin commands the README gives', () => {
+    const readme = read(path.join(REPO_DIR, 'README.md'))
+    const withCommands = AGENT_SKILLS_CLIENTS.filter((client) => client.pluginCommands)
+    expect(withCommands.map((client) => client.id)).toEqual([
+      'claude-code',
+      'codex',
+      'gemini-cli',
+      'hermes'
+    ])
+    for (const client of withCommands) {
+      for (const line of client.pluginCommands ?? []) {
+        expect(readme, `${client.id}: ${line}`).toContain(`\n${line}\n`)
+      }
+    }
   })
 })

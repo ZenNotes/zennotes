@@ -27,21 +27,52 @@ export interface AgentSkillsClientDescriptor {
   label: string
   /** One line under the name, only where the name alone would mislead. */
   description?: string
+  /**
+   * The agent's own way in: terminal commands that install the `zennotes`
+   * plugin from the public ZenNotes/agent-skills repository, one per line, so
+   * a paste runs them in turn in any shell. The agent then keeps the plugin up
+   * to date itself. Only for agents whose plugin route was run end to end;
+   * each line is also in that repository's README.
+   */
+  pluginCommands?: readonly string[]
 }
 
 export const AGENT_SKILLS_CLIENTS: readonly AgentSkillsClientDescriptor[] = [
   // The same label the MCP row uses: the desktop app's Code tab runs Claude
   // Code and reads the same folder.
-  { id: 'claude-code', label: 'Claude Code (CLI + Desktop Code tab)' },
+  {
+    id: 'claude-code',
+    label: 'Claude Code (CLI + Desktop Code tab)',
+    pluginCommands: [
+      'claude plugin marketplace add ZenNotes/agent-skills',
+      'claude plugin install zennotes@zennotes'
+    ]
+  },
   {
     id: 'codex',
     label: 'Codex',
-    description: 'The shared agents folder, which Cline, Zed and Warp read too.'
+    description: 'The shared agents folder, which Cline, Zed and Warp read too.',
+    pluginCommands: [
+      'codex plugin marketplace add ZenNotes/agent-skills',
+      'codex plugin add zennotes@zennotes'
+    ]
   },
   { id: 'cursor', label: 'Cursor' },
-  { id: 'gemini-cli', label: 'Gemini CLI' },
+  {
+    id: 'gemini-cli',
+    label: 'Gemini CLI',
+    pluginCommands: ['gemini extensions install https://github.com/ZenNotes/agent-skills']
+  },
   { id: 'github-copilot', label: 'GitHub Copilot' },
-  { id: 'hermes', label: 'Hermes Agent' },
+  {
+    id: 'hermes',
+    label: 'Hermes Agent',
+    // Hermes installs a plugin switched off.
+    pluginCommands: [
+      'hermes plugins install ZenNotes/agent-skills/plugins/zennotes',
+      'hermes plugins enable zennotes'
+    ]
+  },
   { id: 'opencode', label: 'OpenCode' }
 ]
 

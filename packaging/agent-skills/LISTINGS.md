@@ -11,15 +11,16 @@ Every submission is an act on one of Adib's accounts and is his to make or to ha
 
 | Directory | State |
 | --- | --- |
-| Repository | `ZenNotes/agent-skills` public, release `0.1.0` with `zennotes-gemini.tar.gz`, topic `gemini-cli-extension` |
+| Repository | `ZenNotes/agent-skills` public, release `0.1.1` (Latest) with `zennotes-gemini.tar.gz`, topic `gemini-cli-extension` |
+| Privacy page | zennotes.org/privacy is live and names Lumary Labs LLC; both READMEs link it with a support contact |
 | Gemini CLI | Listed by topic; the archive passes `gemini extensions validate` |
-| Hermes | Pull request NousResearch/hermes-agent#162984, pinned at the `0.1.0` commit, `hermes plugins validate` passed |
+| Hermes | Pull request NousResearch/hermes-agent#162984, pinned at the `0.1.0` commit, `hermes plugins validate` passed. A new commit means a new pull request, so it stays on `0.1.0` (the skills are the same) |
 | Cursor | Application submitted on cursor.com/marketplace/publish, contact adib@lumarylabs.com |
 | Grok and Grok Bot | Submitted on grok.com/marketplace/submit-a-plugin after three eval cases passed in the Grok CLI |
-| Antigravity | `agy plugin validate --strict` passes once Antigravity reads the shared `plugin.json` (0.1.1); form not sent |
-| Claude | Validated (7 checks); waits for the privacy page that names Lumary Labs LLC |
-| Kiro | Waits for the privacy page and the README's privacy and support links (0.1.1) |
-| OpenAI | Business verification for Lumary Labs LLC in review; no upload yet |
+| Antigravity | Partner form submitted; `agy plugin validate --strict` passes at `0.1.1`, and `agy plugin install` from the repository works |
+| Claude | Submitted on claude.ai/directory/manage; in the security scan. Auto-publish of later versions is off |
+| Kiro | Submitted on kiro.dev/powers/submit; Kiro writes back only if it takes the listing |
+| OpenAI | Business verification for Lumary Labs LLC in review; no upload yet. Next: `repo/scripts/package-openai.sh`, then the upload |
 
 ## Before any of them
 

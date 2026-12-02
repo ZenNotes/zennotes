@@ -308,9 +308,11 @@ The desktop side, on branch `feat/agent-skills`, 2026-11-30. Not committed.
 
 Different from the design above:
 
-- No "Copy command" rows yet. A marketplace command only works once the public
-  repository exists, and a row that fails is worse than no row. They join the list when
-  the repository is published.
+- "Copy command" is a line on the agent's row, not a row of its own, and only for the
+  agents whose plugin install was run end to end from the public repository (Claude
+  Code, Codex, Gemini CLI, Hermes; 2026-12-02). It shows only while ZenNotes has no
+  copy in that folder, since both routes at once give the agent every skill twice. No
+  listing links yet: none of the directory listings is live.
 - The page looks again when the window regains focus, since skills change outside the
   app.
 
