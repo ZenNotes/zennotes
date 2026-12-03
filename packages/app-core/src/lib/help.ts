@@ -1311,7 +1311,7 @@ export const HELP_VIM_COMMANDS: HelpExCommand<HelpText>[] = [
   {
     command: ':today',
     summary: "Insert today's date",
-    detail: 'Insert today’s date as ISO text (`2026-12-03`) after the cursor, like `p`; with a selection, replace it. Same as `/today` in the editor and Insert Today’s Date in the command palette.'
+    detail: 'Insert today’s date as ISO text (`2026-12-03`) after the cursor, like `p` (from Visual mode too, where the selected text stays as it is). Same as `/today` in the editor and Insert Today’s Date in the command palette.'
   },
   {
     command: ':date',

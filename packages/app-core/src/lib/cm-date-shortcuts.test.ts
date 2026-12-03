@@ -3,6 +3,7 @@
 import { CompletionContext, type Completion } from '@codemirror/autocomplete'
 import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
+import { Vim, getCM, vim } from '@replit/codemirror-vim'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   dateCommandRange,
@@ -184,5 +185,50 @@ describe(':today and :date outside Vim (#1140)', () => {
     mount('Due ')
     await insertPickedDateAtCursor(view)
     expect(view.state.doc.toString()).toBe('Due ')
+  })
+})
+
+describe(':today in Vim normal mode (#1140)', () => {
+  const views: EditorView[] = []
+  afterEach(() => views.splice(0).forEach((v) => v.destroy()))
+
+  function mountVim(doc: string, anchor: number): EditorView {
+    const view = new EditorView({
+      parent: document.body,
+      state: EditorState.create({ doc, selection: { anchor }, extensions: [vim()] })
+    })
+    views.push(view)
+    view.focus()
+    return view
+  }
+
+  it('goes after the block cursor, like p, and leaves the block on its last digit', () => {
+    const view = mountVim('end', 2)
+    insertTodayAtCursor(view, new Date(2026, 11, 3))
+    expect(view.state.doc.toString()).toBe('end2026-12-03')
+    expect(view.state.selection.main.head).toBe('end2026-12-03'.length - 1)
+  })
+
+  it('goes after the character under the cursor mid-word', () => {
+    const view = mountVim('end', 0)
+    insertTodayAtCursor(view, new Date(2026, 11, 3))
+    expect(view.state.doc.toString()).toBe('e2026-12-03nd')
+  })
+
+  it('goes on an empty line where the cursor rests', () => {
+    const view = mountVim('a\n\nb', 2)
+    insertTodayAtCursor(view, new Date(2026, 11, 3))
+    expect(view.state.doc.toString()).toBe('a\n2026-12-03\nb')
+    expect(view.state.selection.main.head).toBe(2 + 9)
+  })
+
+  it('goes at the caret in insert mode, caret after it', () => {
+    const view = mountVim('Due ', 4)
+    const cm = getCM(view)!
+    Vim.handleKey(cm as Parameters<typeof Vim.handleKey>[0], 'A', 'test')
+    expect(cm.state.vim?.insertMode).toBe(true)
+    insertTodayAtCursor(view, new Date(2026, 11, 3))
+    expect(view.state.doc.toString()).toBe('Due 2026-12-03')
+    expect(view.state.selection.main.head).toBe('Due 2026-12-03'.length)
   })
 })
