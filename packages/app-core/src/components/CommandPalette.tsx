@@ -36,6 +36,7 @@ import {
 } from '../lib/editor-focus'
 import { useCloudSyncStatusStore } from '../lib/cloud-auto-sync'
 import { getPublishNoteRequest } from '../lib/publish-note-requests'
+import { getDatePromptRequest } from '../lib/date-prompt-requests'
 import { Modal } from './ui/Modal'
 import { KeymapRecorderModal } from './KeymapRecorder'
 import { isBindableCommandId } from '../lib/command-keymaps'
@@ -364,6 +365,7 @@ export function CommandPalette(): JSX.Element {
       // command opened Settings or another palette (search, vault text search,
       // outline, …) so we don't pull focus behind it, and likewise for the Cloud
       // conflict queue, the Cloud settings prompt and the Publish Note dialog,
+      // and the calendar a command asked for (Insert Date…, issue 1140),
       // which claim focus themselves and are tracked outside the store, and
       // for a menu the command opened (Set Callout Type…): the menu holds the
       // keyboard, and the letters typed to filter it would land in the note.
@@ -378,6 +380,7 @@ export function CommandPalette(): JSX.Element {
           useCloudSyncStatusStore.getState().conflictReviewOpen ||
             useCloudSyncStatusStore.getState().settingsConflictPromptOpen ||
             getPublishNoteRequest() !== null ||
+            getDatePromptRequest() !== null ||
             document.querySelector('[data-ctx-menu]') !== null
         )
       ) {

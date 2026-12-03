@@ -39,6 +39,8 @@ export const EDITOR_FOCUS_COMMAND_IDS: ReadonlySet<string> = new Set([
   'template.insert',
   'note.format',
   'editor.reflow-paragraph',
+  'editor.insert-today',
+  'editor.insert-date',
   'editor.add-comment',
   // Commands whose point is where the keyboard focus goes.
   'nav.focus.editor',
