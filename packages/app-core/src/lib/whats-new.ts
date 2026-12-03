@@ -40,6 +40,23 @@ export const CLOUD_ANNOUNCEMENT = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: '2.97.0',
+    highlights: [
+      {
+        title: 'Insert a date from the slash menu',
+        body: 'Type /today for today’s date, or /date to pick any day from a calendar. Both insert a plain date like 2026-12-03. The command palette has Insert Today’s Date and Insert Date…, they write into a table cell when one has the cursor, and in Vim mode :today and :date do the same.'
+      },
+      {
+        title: 'Use zn on Windows',
+        body: 'Settings, CLI now installs zn on Windows too. It puts zn.exe on your PATH, so a new PowerShell or Command Prompt finds it, and ZenNotes keeps it up to date. The bundled zn is 0.21.0, the first with Windows builds.'
+      },
+      {
+        title: 'Menus stay out of code and math',
+        body: 'Typing / or @ in a code block, inline code or a $$ math block no longer opens the insert or date menu, and / in the frontmatter no longer opens it either.'
+      }
+    ]
+  },
+  {
     version: '2.96.0',
     highlights: [
       {
