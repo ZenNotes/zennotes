@@ -18,6 +18,11 @@ import { describe, expect, it, vi } from 'vitest'
 // tests below never apply Page, so a bare stub keeps the module store-free.
 vi.mock('../store', () => ({ useStore: { getState: () => ({ vimMode: false }) } }))
 
+const promptMocks = vi.hoisted(() => ({
+  promptDate: vi.fn<(options?: unknown) => Promise<string | null>>()
+}))
+vi.mock('./date-prompt-requests', () => ({ promptDate: promptMocks.promptDate }))
+
 import {
   slashCommandSource,
   templateSlashCommandSource,
@@ -221,5 +226,109 @@ describe('/table insertion separates the table into its own block (#294)', () =>
 
     view.destroy()
     parent.remove()
+  })
+})
+
+describe('/Today and /Date… (#1140)', () => {
+  function iso(date: Date): string {
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
+      date.getDate()
+    ).padStart(2, '0')}`
+  }
+
+  function mountView(doc: string): EditorView {
+    const parent = document.createElement('div')
+    document.body.append(parent)
+    return new EditorView({
+      parent,
+      state: EditorState.create({ doc, selection: { anchor: doc.length } })
+    })
+  }
+
+  function applyItem(view: EditorView, name: string): void {
+    const doc = view.state.doc.toString()
+    const result = slashCommandSource(new CompletionContext(view.state, doc.length, true))
+    const item = result?.options.find((o) => (o.displayLabel ?? o.label) === name)
+    const apply = item?.apply
+    if (typeof apply !== 'function') throw new Error(`expected an apply handler for ${name}`)
+    apply(view, item!, result!.from, doc.length)
+  }
+
+  function destroy(view: EditorView): void {
+    const parent = view.dom.parentElement
+    view.destroy()
+    parent?.remove()
+  }
+
+  it('lists both in the main editor, with today previewed in the detail', () => {
+    const options = complete('/', slashCommandSource)?.options ?? []
+    const today = options.find((o) => o.displayLabel === 'Today')
+    const pick = options.find((o) => o.displayLabel === 'Date…')
+    expect(today?.detail).toBe(iso(new Date()))
+    expect(pick?.detail).toBe('Pick any date')
+  })
+
+  async function highlighted(typed: string): Promise<string | undefined> {
+    const parent = document.createElement('div')
+    document.body.append(parent)
+    const view = new EditorView({
+      parent,
+      state: EditorState.create({
+        doc: typed,
+        selection: { anchor: typed.length },
+        extensions: [autocompletion({ override: [slashCommandSource], interactionDelay: 0 })]
+      })
+    })
+    view.focus()
+    startCompletion(view)
+    await vi.waitFor(() => expect(completionStatus(view.state)).toBe('active'))
+    const label = selectedCompletion(view.state)?.displayLabel
+    view.destroy()
+    parent.remove()
+    return label
+  }
+
+  it('/date and /calendar land on Date…, /today and /tod on Today', async () => {
+    expect(await highlighted('/date')).toBe('Date…')
+    expect(await highlighted('/calendar')).toBe('Date…')
+    expect(await highlighted('/pick')).toBe('Date…')
+    expect(await highlighted('/today')).toBe('Today')
+    expect(await highlighted('/tod')).toBe('Today')
+  })
+
+  it('leaves both out of templates and Quick Capture', () => {
+    expect(labels('/')).not.toContain('Today')
+    expect(labels('/')).not.toContain('Date…')
+  })
+
+  it('/Today swaps the trigger for today as a plain ISO date', () => {
+    const view = mountView('Meeting /tod')
+    applyItem(view, 'Today')
+    const expected = `Meeting ${iso(new Date())}`
+    expect(view.state.doc.toString()).toBe(expected)
+    expect(view.state.selection.main.head).toBe(expected.length)
+    destroy(view)
+  })
+
+  it('/Date… drops the trigger, opens the calendar on today, and inserts the pick there', async () => {
+    promptMocks.promptDate.mockReset()
+    promptMocks.promptDate.mockResolvedValue('2027-02-14')
+    const view = mountView('Ship by /dat')
+    applyItem(view, 'Date…')
+    expect(view.state.doc.toString()).toBe('Ship by ')
+    expect(promptMocks.promptDate).toHaveBeenCalledWith({ initialDate: iso(new Date()) })
+    await vi.waitFor(() => expect(view.state.doc.toString()).toBe('Ship by 2027-02-14'))
+    expect(view.state.selection.main.head).toBe('Ship by 2027-02-14'.length)
+    destroy(view)
+  })
+
+  it('/Date… dismissed leaves the text as if nothing was typed', async () => {
+    promptMocks.promptDate.mockReset()
+    promptMocks.promptDate.mockResolvedValue(null)
+    const view = mountView('Ship by /date')
+    applyItem(view, 'Date…')
+    await new Promise((r) => setTimeout(r, 0))
+    expect(view.state.doc.toString()).toBe('Ship by ')
+    destroy(view)
   })
 })

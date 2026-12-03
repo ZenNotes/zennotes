@@ -46,6 +46,7 @@ import {
 } from './cm-harper'
 import { harperEditorConfig, harperSupported } from './harper-runtime'
 import { reflowParagraph } from './cm-reflow'
+import { insertPickedDateAtCursor, insertTodayAtCursor } from './cm-date-shortcuts'
 import { convertTableToDatabase } from './table-to-database'
 import { removeCalloutAtCursor, requestCalloutTypeMenu } from './callout-menu'
 import { requestCodeLanguagePicker } from './code-language-request'
@@ -1391,6 +1392,30 @@ export function buildCommands(options?: { includeUnavailable?: boolean }): Comma
       run: () => {
         const view = getState().editorViewRef
         if (view) void planTaskAtCursor(view)
+      }
+    },
+    {
+      id: 'editor.insert-today',
+      title: "Insert Today's Date",
+      category: 'Editor',
+      keywords: 'date today now current day iso insert :today',
+      when: hasEditorNote,
+      run: () => {
+        const view = getState().editorViewRef
+        if (!view) return
+        insertTodayAtCursor(view)
+        view.focus()
+      }
+    },
+    {
+      id: 'editor.insert-date',
+      title: 'Insert Date…',
+      category: 'Editor',
+      keywords: 'date calendar pick choose day picker iso insert :date',
+      when: hasEditorNote,
+      run: () => {
+        const view = getState().editorViewRef
+        if (view) void insertPickedDateAtCursor(view)
       }
     },
     {

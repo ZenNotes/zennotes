@@ -4,7 +4,13 @@ import { CompletionContext, type Completion } from '@codemirror/autocomplete'
 import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { dateShortcutSource, formatClockTime } from './cm-date-shortcuts'
+import {
+  dateCommandRange,
+  dateShortcutSource,
+  formatClockTime,
+  insertPickedDateAtCursor,
+  insertTodayAtCursor
+} from './cm-date-shortcuts'
 
 const promptMocks = vi.hoisted(() => ({
   promptDate: vi.fn<(options?: unknown) => Promise<string | null>>()
@@ -104,5 +110,79 @@ describe('picking a date from the @ menu', () => {
     expect(view.state.doc.toString()).toBe('meet ')
     await new Promise((r) => setTimeout(r, 0))
     expect(view.state.doc.toString()).toBe('meet ')
+  })
+})
+
+describe('dateCommandRange (#1140)', () => {
+  const state = (doc: string, anchor: number, head = anchor) =>
+    EditorState.create({ doc, selection: { anchor, head } })
+
+  it('inserts at the caret outside Vim normal mode', () => {
+    expect(dateCommandRange(state('Due ', 4), false)).toEqual({ from: 4, to: 4 })
+    expect(dateCommandRange(state('Due x', 4), false)).toEqual({ from: 4, to: 4 })
+  })
+
+  it('inserts after the block cursor in Vim normal mode, like p', () => {
+    expect(dateCommandRange(state('Due:', 3), true)).toEqual({ from: 4, to: 4 })
+  })
+
+  it('stays put on an empty line in Vim normal mode', () => {
+    expect(dateCommandRange(state('a\n\nb', 2), true)).toEqual({ from: 2, to: 2 })
+  })
+
+  it('replaces a selection', () => {
+    expect(dateCommandRange(state('Due soon', 4, 8), false)).toEqual({ from: 4, to: 8 })
+    expect(dateCommandRange(state('Due soon', 4, 8), true)).toEqual({ from: 4, to: 8 })
+  })
+})
+
+describe(':today and :date outside Vim (#1140)', () => {
+  let view: EditorView
+
+  beforeEach(() => {
+    promptMocks.promptDate.mockReset()
+  })
+
+  afterEach(() => {
+    view.destroy()
+  })
+
+  function mount(doc: string, anchor = doc.length, head = anchor): void {
+    view = new EditorView({
+      parent: document.body,
+      state: EditorState.create({ doc, selection: { anchor, head } })
+    })
+  }
+
+  it('insertTodayAtCursor writes the given day at the caret', () => {
+    mount('Due ')
+    insertTodayAtCursor(view, new Date(2026, 11, 3, 23, 59))
+    expect(view.state.doc.toString()).toBe('Due 2026-12-03')
+    expect(view.state.selection.main.head).toBe('Due 2026-12-03'.length)
+  })
+
+  it('insertTodayAtCursor replaces a selection', () => {
+    mount('Due soon', 4, 8)
+    insertTodayAtCursor(view, new Date(2026, 0, 9))
+    expect(view.state.doc.toString()).toBe('Due 2026-01-09')
+  })
+
+  it('insertPickedDateAtCursor changes nothing until a day is chosen', async () => {
+    let resolve: (value: string | null) => void = () => {}
+    promptMocks.promptDate.mockReturnValue(new Promise((r) => (resolve = r)))
+    mount('Due  ok', 4)
+    const done = insertPickedDateAtCursor(view)
+    expect(view.state.doc.toString()).toBe('Due  ok')
+    resolve('2027-05-01')
+    await done
+    expect(view.state.doc.toString()).toBe('Due 2027-05-01 ok')
+    expect(view.state.selection.main.head).toBe('Due 2027-05-01'.length)
+  })
+
+  it('insertPickedDateAtCursor leaves the note alone when dismissed', async () => {
+    promptMocks.promptDate.mockResolvedValue(null)
+    mount('Due ')
+    await insertPickedDateAtCursor(view)
+    expect(view.state.doc.toString()).toBe('Due ')
   })
 })

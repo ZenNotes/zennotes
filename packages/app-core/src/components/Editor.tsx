@@ -114,6 +114,10 @@ import { toVimSequence } from "../lib/vim-key-sequence";
 import { registerNoteMoveExCommands } from "../lib/vim-ex-commands";
 import { promptImageWidth, setImageWidthFromInput } from "../lib/image-resize";
 import { copyLinkAtCursor } from "../lib/link-copy";
+import {
+  insertPickedDateAtCursor,
+  insertTodayAtCursor,
+} from "../lib/cm-date-shortcuts";
 import { followLinkTarget } from "../lib/follow-link";
 import { openLinkPopoverAtCursor } from "../lib/link-popover-open";
 import { openGalleryFromArgument } from "../lib/folder-gallery-open";
@@ -901,6 +905,17 @@ function registerVimCommands(): void {
 
   Vim.defineEx("daily", "daily", () => {
     void useStore.getState().openTodayDailyNote();
+  });
+
+  // #1140: `:today` puts today's ISO date after the cursor, like `p`;
+  // `:date` asks the calendar for any day first.
+  Vim.defineEx("today", "today", (cm: ReturnType<typeof getCM>) => {
+    const view = (cm as unknown as { cm6?: EditorView }).cm6;
+    if (view) insertTodayAtCursor(view);
+  });
+  Vim.defineEx("date", "date", (cm: ReturnType<typeof getCM>) => {
+    const view = (cm as unknown as { cm6?: EditorView }).cm6;
+    if (view) void insertPickedDateAtCursor(view);
   });
 
   Vim.defineEx("weekly", "weekly", () => {
