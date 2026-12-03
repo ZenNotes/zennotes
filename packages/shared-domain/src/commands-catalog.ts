@@ -122,6 +122,8 @@ export const COMMAND_CATALOG: CommandCatalogEntry[] = [
   { id: "task.repeat", title: "Repeat Task…", category: "Editor", keywords: "repeat recurring recurrence every daily weekly monthly yearly task schedule" },
   { id: "task.remind", title: "Remind Task…", category: "Editor", keywords: "remind reminder notification notify alarm alert task due" },
   { id: "task.plan", title: "Plan Task…", category: "Editor", keywords: "plan planned day scheduled schedule do date today tomorrow when task" },
+  { id: "editor.insert-today", title: "Insert Today's Date", category: "Editor", keywords: "date today now current day iso insert :today" },
+  { id: "editor.insert-date", title: "Insert Date…", category: "Editor", keywords: "date calendar pick choose day picker iso insert :date" },
   { id: "editor.reflow-paragraph", title: "Reflow Paragraph", category: "Editor", keywords: "reflow join lines unwrap hard wrap word wrap format paragraph gq fill" },
   { id: "database.create-record-pages", title: "Create Pages for All Records", category: "Database", keywords: "database base records rows pages notes link wikilink bulk all csv" },
   { id: "database.columns", title: "Choose Database Columns", category: "Database", keywords: "database base table columns fields show hide visible choose pick view" },

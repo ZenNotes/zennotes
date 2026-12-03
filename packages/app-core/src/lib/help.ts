@@ -104,7 +104,7 @@ export const HELP_QUICK_START: HelpCard<HelpText>[] = [
   {
     title: 'Insert structure while you type',
     body:
-      'Type `/` to insert headings, lists, callouts, code blocks, tables, links, images, and other markdown structures. Type `@` to insert date shortcuts like Today and Tomorrow as ISO dates, `@time` / `@now` for the current time, or `@date` to pick any other day from a calendar.'
+      'Type `/` to insert headings, lists, callouts, code blocks, tables, links, images, and other markdown structures, plus today’s date (`/today`) or any date from a calendar (`/date`). Type `@` to insert date shortcuts like Today and Tomorrow as ISO dates, `@time` / `@now` for the current time, or `@date` to pick any other day from a calendar.'
   },
   {
     title: 'Format a selection',
@@ -717,7 +717,7 @@ export const HELP_CORE_CONCEPTS: HelpCard<HelpText>[] = [
   {
     title: '@ inserts dates and links notes',
     body:
-      'Typing `@` in normal text opens suggestions: the date shortcuts (Today, Yesterday, Tomorrow), the current time (Now: type `@time` or `@now`), plus any notes matching what you type. Choosing a date inserts an ISO date like `2026-04-15`; choosing Now inserts the current time in your configured 12-hour or 24-hour format (Settings → Editor → Time format); choosing a note inserts a `[[wikilink]]`, so `@` is a quick alternative to `[[`. A bare `@` leads with the dates and Now. Start typing letters and matching notes appear.'
+      'Typing `@` in normal text opens suggestions: the date shortcuts (Today, Yesterday, Tomorrow), the current time (Now: type `@time` or `@now`), plus any notes matching what you type. Choosing a date inserts an ISO date like `2026-04-15`; choosing Now inserts the current time in your configured 12-hour or 24-hour format (Settings → Editor → Time format); choosing a note inserts a `[[wikilink]]`, so `@` is a quick alternative to `[[`. A bare `@` leads with the dates and Now. Start typing letters and matching notes appear. The `/` menu offers the same dates as Today (`/today`) and Date… (`/date`, the calendar), the command palette has Insert Today’s Date and Insert Date…, and in Vim mode `:today` and `:date` do the same from normal mode.'
   },
   {
     title: '[[ opens the wikilink picker',
@@ -991,7 +991,7 @@ export const HELP_SHORTCUT_SECTIONS: HelpShortcutSection<HelpText>[] = [
         keys: '/',
         action: 'Open slash commands',
         detail:
-          'At the start of a line or after whitespace, show an insert menu for headings, lists, to-dos, callouts, code blocks, dividers, tables, math blocks, links, images, and creating a new page.'
+          'At the start of a line or after whitespace, show an insert menu for headings, lists, to-dos, callouts, code blocks, dividers, tables, math blocks, links, images, creating a new page, Today (inserts today’s date, like `2026-12-03`), and Date…, the calendar for any other day (arrows move, PageUp/PageDown change the month, Enter inserts, Escape cancels and leaves no trace). Dates go in as plain ISO text, the same as `@today`, task due dates and `{{date}}`; Today and Date… are not offered in templates or Quick Capture.'
       },
       {
         keys: 'Type after /',
@@ -1307,6 +1307,16 @@ export const HELP_VIM_COMMANDS: HelpExCommand<HelpText>[] = [
     command: ':daily',
     summary: "Open today's daily note",
     detail: 'Open or create today’s daily note (requires daily notes enabled in Settings → Vault → Periodic notes). Uses the assigned daily template if one is set.'
+  },
+  {
+    command: ':today',
+    summary: "Insert today's date",
+    detail: 'Insert today’s date as ISO text (`2026-12-03`) after the cursor, like `p` (from Visual mode too, where the selected text stays as it is). Same as `/today` in the editor and Insert Today’s Date in the command palette.'
+  },
+  {
+    command: ':date',
+    summary: 'Insert a date from the calendar',
+    detail: 'Open the month calendar on today and insert the day you choose after the cursor (arrows or `hjkl` move, PageUp/PageDown change the month, Enter inserts, Escape changes nothing). Same as `/date` in the editor and Insert Date… in the command palette.'
   },
   {
     command: ':weekly',

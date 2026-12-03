@@ -3,6 +3,8 @@ import type { EditorView } from '@codemirror/view'
 import { useStore } from '../store'
 import { renderLatexCompletion } from './cm-latex-completions'
 import { renderTypstCompletion } from './cm-typst-completions'
+import { pickDateReplacing } from './cm-date-shortcuts'
+import { formatISODate } from './date-picker'
 import { isInsideCode } from './cm-inside-code'
 
 interface SlashCmd {
@@ -17,6 +19,11 @@ interface SlashCmd {
   /** Extra space-separated terms that should also match this command (e.g.
    *  `/todo` finding "Task"). Folded into the match label, hidden from display. */
   keywords?: string
+  /** Computed when the menu opens (and again at apply), for items whose text
+   *  is today's date. Overrides `detail`, `icon` and `insert`. */
+  live?: (now: Date) => Pick<SlashCmd, 'detail' | 'icon' | 'insert'>
+  /** Replaces the plain insert: gets the `/…` trigger's range to act on. */
+  run?: (view: EditorView, from: number, to: number) => void
 }
 
 type DecoratedCompletion = Completion & {
@@ -66,6 +73,30 @@ const COMMANDS: SlashCmd[] = [
   { label: 'Link', detail: '[]', icon: '🔗', insert: '[]()', cursorOffset: -3 },
   { label: 'Image', detail: '![]', icon: '🖼', insert: '![]()', cursorOffset: -3 },
   { label: 'Page', detail: 'new note', icon: '📄', insert: '__PAGE__' },
+  // #1140: the slash twins of `@today` and `@date`, as plain ISO dates like
+  // every date the app writes into a note (task `due:`, `{{date}}`).
+  {
+    label: 'Today',
+    detail: '',
+    icon: '',
+    insert: '',
+    // No "date" here: CodeMirror ranks an exact-case keyword above the
+    // case-folded prefix of "Date…", and `/date` must land on the calendar.
+    keywords: 'now current day',
+    live: (now) => ({
+      detail: formatISODate(now),
+      icon: String(now.getDate()),
+      insert: formatISODate(now)
+    })
+  },
+  {
+    label: 'Date…',
+    detail: 'Pick any date',
+    icon: '📅',
+    insert: '',
+    keywords: 'date calendar pick choose day',
+    run: pickDateReplacing
+  }
 ]
 
 /** Render a custom completion item matching the app theme. */
@@ -195,9 +226,10 @@ export function slashCommandSource(context: CompletionContext): CompletionResult
   if (isInsideCode(state, slashStart)) return null
   const filterFrom = slashStart + 1 // position after / (for filtering)
 
+  const now = new Date()
   return {
     from: filterFrom,
-    options: COMMANDS.map(
+    options: COMMANDS.map((base) => (base.live ? { ...base, ...base.live(now) } : base)).map(
       (cmd): Completion => ({
         // Fold alias keywords into the matched label so `/todo`, `/checkbox`,
         // etc. surface the command; `displayLabel` keeps the menu text clean.
@@ -210,6 +242,10 @@ export function slashCommandSource(context: CompletionContext): CompletionResult
         _icon: cmd.icon,
         type: 'slash',
         apply: (view: EditorView, _completion: Completion, _from: number, to: number) => {
+          if (cmd.run) {
+            cmd.run(view, slashStart, to)
+            return
+          }
           // Special: "Page" creates a new note in the same directory
           if (cmd.insert === '__PAGE__') {
             view.dispatch({ changes: { from: slashStart, to, insert: '' } })
@@ -225,7 +261,8 @@ export function slashCommandSource(context: CompletionContext): CompletionResult
             }
             return
           }
-          let insert = cmd.insert
+          // A menu left open across midnight still inserts the day it is.
+          let insert = cmd.live ? cmd.live(new Date()).insert : cmd.insert
           let leadPad = ''
           let tableCaretAfter = false
           if (cmd.label === 'Table') {
@@ -262,9 +299,11 @@ export function slashCommandSource(context: CompletionContext): CompletionResult
 /**
  * Slash commands that don't make sense outside a real note. "Page" creates and
  * opens a new note via the store, which would navigate away from (and is
- * meaningless inside) the template editor.
+ * meaningless inside) the template editor. "Today" would freeze one day into
+ * a template, where `{{date}}` is the right tool, and "Date…" needs the
+ * calendar host, which Quick Capture's window does not mount.
  */
-const NON_TEMPLATE_COMMANDS = new Set(['Page'])
+const NON_TEMPLATE_COMMANDS = new Set(['Page', 'Today', 'Date…'])
 
 /**
  * Slash-command source for the template editor: the same block inserters as the
@@ -276,7 +315,9 @@ export function templateSlashCommandSource(
 ): CompletionResult | null {
   const result = slashCommandSource(context)
   if (!result) return null
-  const options = result.options.filter((option) => !NON_TEMPLATE_COMMANDS.has(option.label))
+  const options = result.options.filter(
+    (option) => !NON_TEMPLATE_COMMANDS.has(option.displayLabel ?? option.label)
+  )
   if (options.length === 0) return null
   return { ...result, options }
 }
