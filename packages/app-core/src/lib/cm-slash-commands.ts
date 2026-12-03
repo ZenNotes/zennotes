@@ -299,9 +299,12 @@ export function slashCommandSource(context: CompletionContext): CompletionResult
               : tableCaretAfter
                 ? slashStart + leadPad.length + cmd.insert.length + 2
                 : slashStart + leadPad.length + cmd.insert.length
+          // Keep the caret on screen: a block insert near the bottom of a
+          // phone's editor otherwise leaves it under the keyboard toolbar.
           view.dispatch({
             changes: { from: slashStart, to, insert },
-            selection: { anchor: cursorPos }
+            selection: { anchor: cursorPos },
+            scrollIntoView: true
           })
         }
       } as Completion & { _icon: string })
