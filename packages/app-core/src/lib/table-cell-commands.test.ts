@@ -7,10 +7,12 @@ import { EditorView } from '@codemirror/view'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { tableCellInsertion, tablePlugin } from './cm-table'
 import {
+  commandEditorView,
   commandTableCell,
   forgetPaletteTableCell,
   guardCaretOnlyCommands,
   insertTodayIntoTableCell,
+  readPaletteTableCell,
   rememberPaletteTableCell,
   returnFocusToPaletteTableCell
 } from './table-cell-commands'
@@ -209,5 +211,76 @@ describe('commands from a table cell', () => {
     view.focus()
     commands[0].run()
     expect(run).toHaveBeenCalledOnce()
+  })
+})
+
+describe('a palette opened from the pinned reference pane (#1140)', () => {
+  function editor(doc: string): EditorView {
+    const parent = document.createElement('div')
+    document.body.append(parent)
+    return new EditorView({ parent, state: EditorState.create({ doc }) })
+  }
+
+  it('hands the date commands that pane, and the keyboard back once one wrote there', () => {
+    const main = editor('Note')
+    const side = editor('Pinned')
+    useStore.setState({ editorViewRef: main, selectedPath: 'inbox/N.md', vimMode: false } as never)
+    const input = document.createElement('input')
+    document.body.append(input)
+
+    side.focus()
+    rememberPaletteTableCell()
+    input.focus()
+    expect(commandEditorView()).toBe(side)
+    expect(returnFocusToPaletteTableCell()).toBe(true)
+    expect(side.hasFocus).toBe(true)
+
+    // A command that never asked for an editor leaves the hand-off as it was.
+    side.focus()
+    rememberPaletteTableCell()
+    input.focus()
+    expect(returnFocusToPaletteTableCell()).toBe(false)
+
+    // From the note itself, the note's editor.
+    main.focus()
+    rememberPaletteTableCell()
+    input.focus()
+    expect(commandEditorView()).toBe(main)
+    expect(returnFocusToPaletteTableCell()).toBe(false)
+
+    forgetPaletteTableCell()
+    for (const view of [main, side]) {
+      view.dom.parentElement?.remove()
+      view.destroy()
+    }
+    input.remove()
+  })
+
+  it('a slow command from an older palette leaves a newer palette its origin', () => {
+    const main = editor('Note')
+    const older = editor('Older')
+    const newer = editor('Newer')
+    useStore.setState({ editorViewRef: main, selectedPath: 'inbox/N.md', vimMode: false } as never)
+    const input = document.createElement('input')
+    document.body.append(input)
+
+    older.focus()
+    const olderOrigin = readPaletteTableCell()
+    newer.focus()
+    const newerOrigin = readPaletteTableCell()
+    rememberPaletteTableCell(newerOrigin)
+    input.focus()
+    // The older palette's command ends now: it touches nothing of the newer one.
+    expect(returnFocusToPaletteTableCell(olderOrigin)).toBe(false)
+    forgetPaletteTableCell(olderOrigin)
+    expect(commandEditorView()).toBe(newer)
+    forgetPaletteTableCell(newerOrigin)
+    expect(commandEditorView()).toBe(main)
+
+    for (const view of [main, older, newer]) {
+      view.dom.parentElement?.remove()
+      view.destroy()
+    }
+    input.remove()
   })
 })

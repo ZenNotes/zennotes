@@ -38,16 +38,23 @@ export function focusEditorNormalMode(
     }
     view.focus()
     caretIntoNewNoteBody(view)
-    if (state.vimMode) {
-      const cm = getCM(view)
-      if (cm?.state.vim?.insertMode) {
-        Vim.exitInsertMode(cm as Parameters<typeof Vim.exitInsertMode>[0], true)
-      }
-    }
+    leaveVimInsertMode(view)
     if (!containsFocus(view)) scheduleRetry(remaining)
   }
 
   requestAnimationFrame(() => run(attempts))
+}
+
+/** With Vim on, drop `view` out of INSERT, the mode a palette command lands
+ *  in on desktop. */
+export function leaveVimInsertMode(
+  view: NonNullable<ReturnType<typeof useStore.getState>['editorViewRef']>
+): void {
+  if (!useStore.getState().vimMode) return
+  const cm = getCM(view)
+  if (cm?.state.vim?.insertMode) {
+    Vim.exitInsertMode(cm as Parameters<typeof Vim.exitInsertMode>[0], true)
+  }
 }
 
 /**

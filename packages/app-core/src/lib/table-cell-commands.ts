@@ -22,8 +22,10 @@ import {
   tableCellSpot,
   type TableCellSpot
 } from './cm-table'
+import { EditorView } from '@codemirror/view'
 import { formatISODate } from './date-picker'
-import { promptDate } from './date-prompt-requests'
+import { getDatePromptRequest, promptDate } from './date-prompt-requests'
+import { leaveVimInsertMode } from './editor-focus'
 import { useStore } from '../store'
 import { useToastStore } from './toast'
 
@@ -38,25 +40,73 @@ export const CARET_ONLY_COMMAND_IDS: ReadonlySet<string> = new Set([
   'embed.drawing.new'
 ])
 
-interface PaletteOrigin {
-  spot: TableCellSpot
+export interface PaletteOrigin {
+  /** The table cell that had the keyboard, if any. */
+  spot: TableCellSpot | null
   /** The note the cell was in: a command that opened another one leaves the
    *  cell behind. */
   path: string | null
+  /** An editor other than the open note's that had the keyboard: the pinned
+   *  reference pane. The date commands write into it, not the note. */
+  sideEditor: EditorView | null
 }
 
 let paletteOrigin: PaletteOrigin | null = null
+/** Set once a command wrote into the side editor, which then gets the
+ *  keyboard back as the palette closes. */
+let sideEditorUsed = false
 
-/** Called as the command palette opens: remember the table cell that had the
- *  keyboard, if any. */
-export function rememberPaletteTableCell(active: Element | null = document.activeElement): void {
-  const spot = tableCellSpot(active)
-  paletteOrigin = spot ? { spot, path: useStore.getState().selectedPath } : null
+/** The CodeMirror editor `el` sits in, if any. */
+function editorViewOf(el: Element | null): EditorView | null {
+  const dom = el?.closest('.cm-editor')
+  return dom instanceof HTMLElement ? EditorView.findFromDOM(dom) : null
 }
 
-/** Called once the palette has closed and its command has run. */
-export function forgetPaletteTableCell(): void {
+/** The table cell or side editor that has the keyboard, with the note it is
+ *  in. Read as the command palette renders, before its input takes focus. */
+export function readPaletteTableCell(
+  active: Element | null = document.activeElement
+): PaletteOrigin | null {
+  const spot = tableCellSpot(active)
+  const view = spot ? null : editorViewOf(active)
+  const sideEditor = view && view !== useStore.getState().editorViewRef ? view : null
+  if (!spot && !sideEditor) return null
+  return { spot, path: useStore.getState().selectedPath, sideEditor }
+}
+
+/** Called as the command palette opens: remember the table cell that had the
+ *  keyboard, if any (an origin read earlier, or the focused element now). */
+export function rememberPaletteTableCell(
+  origin: PaletteOrigin | Element | null = document.activeElement
+): void {
+  paletteOrigin = origin === null || origin instanceof Element ? readPaletteTableCell(origin) : origin
+}
+
+/** Called once the palette has closed and its command has run, and whenever
+ *  the palette goes away, however it closed. `owner` is the origin that
+ *  palette stored: a slow command that ends after a newer palette opened
+ *  leaves the newer one's cell alone. */
+export function forgetPaletteTableCell(owner?: PaletteOrigin | null): void {
+  if (owner !== undefined && paletteOrigin !== owner) return
   paletteOrigin = null
+  sideEditorUsed = false
+}
+
+/**
+ * The editor a date command writes into: the one that has the keyboard, the
+ * side editor (the pinned reference pane) that had it when the palette
+ * opened, or else the open note's.
+ */
+export function commandEditorView(): EditorView | null {
+  const focused = editorViewOf(document.activeElement)
+  if (focused) return focused
+  const main = useStore.getState().editorViewRef
+  const side = paletteOrigin?.sideEditor
+  if (side && side !== main && side.dom.isConnected) {
+    sideEditorUsed = true
+    return side
+  }
+  return main
 }
 
 /**
@@ -67,21 +117,31 @@ export function forgetPaletteTableCell(): void {
 export function commandTableCell(): TableCellSpot | null {
   const focused = tableCellSpot(document.activeElement)
   if (focused) return focused
-  if (!paletteOrigin) return null
+  const spot = paletteOrigin?.spot
+  if (!spot) return null
   const state = useStore.getState()
-  if (state.editorViewRef !== paletteOrigin.spot.view) return null
-  if (state.selectedPath !== paletteOrigin.path) return null
-  return paletteOrigin.spot
+  if (state.editorViewRef !== spot.view) return null
+  if (state.selectedPath !== paletteOrigin?.path) return null
+  return spot
 }
 
 /**
- * After a palette command: give the keyboard back to the cell it came from.
- * True when it did, and the editor must not take the keyboard instead.
+ * After a palette command: give the keyboard back to the cell it came from,
+ * or to the side editor a command wrote into (in Vim NORMAL, where every
+ * palette edit lands). True when it did, and the open note's editor must not
+ * take the keyboard instead. With `owner`, only for the origin that palette
+ * stored (see forgetPaletteTableCell).
  */
-export function returnFocusToPaletteTableCell(): boolean {
+export function returnFocusToPaletteTableCell(owner?: PaletteOrigin | null): boolean {
+  if (owner !== undefined && paletteOrigin !== owner) return false
   const spot = commandTableCell()
+  const side = sideEditorUsed ? (paletteOrigin?.sideEditor ?? null) : null
   forgetPaletteTableCell()
-  return spot ? focusTableCell(spot) : false
+  if (spot) return focusTableCell(spot)
+  if (!side?.dom.isConnected) return false
+  side.focus()
+  leaveVimInsertMode(side)
+  return true
 }
 
 /**
@@ -116,6 +176,7 @@ export function insertTodayIntoTableCell(spot: TableCellSpot, now = new Date()):
 export function insertPickedDateIntoTableCell(spot: TableCellSpot): Promise<void> {
   return promptDate({ initialDate: formatISODate(new Date()) }).then((iso) => {
     if (iso && insertIntoTableCell(spot, iso)) return
-    focusTableCell(spot)
+    // A calendar that replaced this one keeps the keyboard.
+    if (!getDatePromptRequest()) focusTableCell(spot)
   })
 }

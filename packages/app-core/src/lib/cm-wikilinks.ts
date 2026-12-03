@@ -8,6 +8,7 @@ import { parseBlockAnchors } from './block-anchors'
 import { parseOutline } from './outline'
 import { linkCandidates, type LinkCandidate } from './link-candidates'
 import { closedLinkTail } from './cm-wikilink-tail'
+import { isInsideBlockMath } from './cm-inside-code'
 
 // Matching, scoring, and target derivation live in `link-candidates.ts` (pure,
 // store-free) so non-CodeMirror surfaces rank identically; this file owns only
@@ -187,8 +188,9 @@ function atNoteMatch(context: CompletionContext): { from: number; query: string 
   if (!m) return null
   const token = m[1]
   const from = pos - token.length
-  // Same rule as the date shortcuts that share the `@` trigger: not in code.
-  if (isInsideCode(state, from)) return null
+  // Same rule as the date shortcuts that share the `@` trigger: not in code,
+  // nor in a `$$` math block.
+  if (isInsideCode(state, from) || isInsideBlockMath(state, from)) return null
   return { from, query: token.slice(1).toLowerCase() }
 }
 

@@ -17,12 +17,18 @@ import { describe, expect, it, vi } from 'vitest'
 
 // The "Page" command reaches into the store on apply; nothing else does, and the
 // tests below never apply Page, so a bare stub keeps the module store-free.
-vi.mock('../store', () => ({ useStore: { getState: () => ({ vimMode: false }) } }))
+vi.mock('../store', () => ({
+  // The table widget subscribes to the store for its settings.
+  useStore: { getState: () => ({ vimMode: false }), subscribe: () => () => {} }
+}))
 
 const promptMocks = vi.hoisted(() => ({
   promptDate: vi.fn<(options?: unknown) => Promise<string | null>>()
 }))
-vi.mock('./date-prompt-requests', () => ({ promptDate: promptMocks.promptDate }))
+vi.mock('./date-prompt-requests', () => ({
+  promptDate: promptMocks.promptDate,
+  getDatePromptRequest: () => null
+}))
 
 import {
   slashCommandSource,
@@ -126,6 +132,36 @@ describe('blockInsertPadding (#294 — tables become their own block)', () => {
     expect(tableCaretTrail('\nFollowing')).toBe('\n\n')
     expect(tableCaretTrail('\n\nFollowing')).toBe('\n')
     expect(tableCaretTrail('\n\n\nFollowing')).toBe('')
+  })
+})
+
+describe('/divider never underlines the line above into a heading', () => {
+  function applyDivider(doc: string): { text: string; caret: number } {
+    const parent = document.createElement('div')
+    document.body.append(parent)
+    const view = new EditorView({ parent, state: EditorState.create({ doc }) })
+    const result = slashCommandSource(new CompletionContext(view.state, doc.length, true))
+    const divider = result?.options.find((o) => (o.displayLabel ?? o.label) === 'Divider')
+    const apply = divider?.apply
+    if (typeof apply !== 'function') throw new Error('expected a Divider apply handler')
+    apply(view, divider!, result!.from, view.state.doc.length)
+    const out = { text: view.state.doc.toString(), caret: view.state.selection.main.head }
+    view.destroy()
+    parent.remove()
+    return out
+  }
+
+  it('puts a blank line between a line of text and the ---', () => {
+    expect(applyDivider('line\n/d')).toEqual({ text: 'line\n\n---\n', caret: 10 })
+  })
+
+  it('adds nothing at the start of a note or after a blank line', () => {
+    expect(applyDivider('/d').text).toBe('---\n')
+    expect(applyDivider('line\n\n/d').text).toBe('line\n\n---\n')
+  })
+
+  it('moves a divider typed after text on the same line onto its own block', () => {
+    expect(applyDivider('text /d').text).toBe('text \n\n---\n')
   })
 })
 
@@ -297,6 +333,13 @@ describe('/Today and /Date… (#1140)', () => {
     expect(await highlighted('/tod')).toBe('Today')
   })
 
+  it('keeps the shortcuts people already type: /d is still Divider, /t and /todo still Task', async () => {
+    expect(await highlighted('/d')).toBe('Divider')
+    expect(await highlighted('/t')).toBe('Task')
+    expect(await highlighted('/todo')).toBe('Task')
+    expect(await highlighted('/dat')).toBe('Date…')
+  })
+
   it('leaves both out of templates and Quick Capture', () => {
     expect(labels('/')).not.toContain('Today')
     expect(labels('/')).not.toContain('Date…')
@@ -407,6 +450,27 @@ describe('the slash menu stays closed in code', () => {
 
   it('opens after an inline code span on the same line', async () => {
     expect(await menuAfterTyping('Run `cd /tmp` then ', '/t')).toContain('Task')
+  })
+
+  it('does not open in the frontmatter, where a slash is a YAML value', async () => {
+    expect(await menuAfterTyping('---\nurl: ', '/t', '\n---\nBody\n')).toBeNull()
+    expect(await menuAfterTyping('---\ntitle: T\n---\n', '/t')).toContain('Task')
+  })
+
+  it('does not open in a $$ math block, where a slash divides', async () => {
+    expect(await menuAfterTyping('$$\na ', '/t', '\n$$\n')).toBeNull()
+    expect(await menuAfterTyping('$$\na/b\n$$\n', '/t')).toContain('Task')
+    // A price is not math: one `$` on the line leaves the menu alone.
+    expect(await menuAfterTyping('Costs $5 ', '/t')).toContain('Task')
+    // `$$` in code is not a fence.
+    expect(await menuAfterTyping('`echo $$` ', '/t')).toContain('Task')
+    // Nor is a `$$` in the middle of a line, or one never closed: the
+    // renderer shows both as text, and the menu stays on below them.
+    expect(await menuAfterTyping('Dinner ($$)\n\n', '/t')).toContain('Task')
+    expect(await menuAfterTyping('Costs $$ ', '/t')).toContain('Task')
+    expect(await menuAfterTyping('---\nrating: $$$\n---\n', '/t')).toContain('Task')
+    // A fenced block inside a callout counts.
+    expect(await menuAfterTyping('> $$\n> a ', '/t', '\n> $$\n')).toBeNull()
   })
 
   it('keeps the template editor source out of code too', () => {

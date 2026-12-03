@@ -4,9 +4,9 @@ import type { EditorView } from '@codemirror/view'
 import { getCM } from '@replit/codemirror-vim'
 import type { TimeFormat } from '@shared/app-config'
 import { useStore } from '../store'
-import { isInsideCode } from './cm-inside-code'
+import { isInsideBlockMath, isInsideCode } from './cm-inside-code'
 import { formatISODate } from './date-picker'
-import { promptDate } from './date-prompt-requests'
+import { getDatePromptRequest, promptDate } from './date-prompt-requests'
 
 interface DateShortcut {
   label: string
@@ -114,7 +114,8 @@ export function pickDateReplacing(view: EditorView, from: number, to: number): v
         selection: { anchor: at + iso.length }
       })
     }
-    view.focus()
+    // A calendar that replaced this one keeps the keyboard.
+    if (!getDatePromptRequest()) view.focus()
   })
 }
 
@@ -169,7 +170,7 @@ export function insertPickedDateAtCursor(view: EditorView): Promise<void> {
   const range = dateCommandRange(view.state, vimNormal)
   return promptDate({ initialDate: formatISODate(new Date()) }).then((iso) => {
     if (iso) insertDateText(view, range, iso, vimNormal)
-    view.focus()
+    if (!getDatePromptRequest()) view.focus()
   })
 }
 
@@ -186,8 +187,9 @@ function dateShortcutMatch(context: CompletionContext): {
 
   const token = match[1]
   const replaceFrom = pos - token.length
-  // `@` in code is a decorator or an annotation, not a date.
-  if (isInsideCode(state, replaceFrom)) return null
+  // `@` in code is a decorator or an annotation, not a date, and in a `$$`
+  // block it is math. The frontmatter keeps it: `due: @today` writes a date.
+  if (isInsideCode(state, replaceFrom) || isInsideBlockMath(state, replaceFrom)) return null
   return {
     replaceFrom,
     filterFrom: replaceFrom + 1,

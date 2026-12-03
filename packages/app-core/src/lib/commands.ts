@@ -48,6 +48,7 @@ import { harperEditorConfig, harperSupported } from './harper-runtime'
 import { reflowParagraph } from './cm-reflow'
 import { insertPickedDateAtCursor, insertTodayAtCursor } from './cm-date-shortcuts'
 import {
+  commandEditorView,
   commandTableCell,
   guardCaretOnlyCommands,
   insertPickedDateIntoTableCell,
@@ -1410,7 +1411,8 @@ export function buildCommands(options?: { includeUnavailable?: boolean }): Comma
         // A table cell's caret is not the editor's: the date goes in the cell.
         const cell = commandTableCell()
         if (cell && insertTodayIntoTableCell(cell)) return
-        const view = getState().editorViewRef
+        // The pinned reference pane, when it had the keyboard, else the note.
+        const view = commandEditorView()
         if (!view) return
         insertTodayAtCursor(view)
         view.focus()
@@ -1423,13 +1425,12 @@ export function buildCommands(options?: { includeUnavailable?: boolean }): Comma
       keywords: 'date calendar pick choose day picker iso insert :date',
       when: hasEditorNote,
       run: () => {
+        // Returned, so the palette waits for the calendar and then lands the
+        // keyboard as it does after Insert Today's Date.
         const cell = commandTableCell()
-        if (cell) {
-          void insertPickedDateIntoTableCell(cell)
-          return
-        }
-        const view = getState().editorViewRef
-        if (view) void insertPickedDateAtCursor(view)
+        if (cell) return insertPickedDateIntoTableCell(cell)
+        const view = commandEditorView()
+        if (view) return insertPickedDateAtCursor(view)
       }
     },
     {

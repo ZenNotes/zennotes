@@ -717,7 +717,7 @@ export const HELP_CORE_CONCEPTS: HelpCard<HelpText>[] = [
   {
     title: '@ inserts dates and links notes',
     body:
-      'Typing `@` in normal text opens suggestions: the date shortcuts (Today, Yesterday, Tomorrow), the current time (Now: type `@time` or `@now`), plus any notes matching what you type. Choosing a date inserts an ISO date like `2026-04-15`; choosing Now inserts the current time in your configured 12-hour or 24-hour format (Settings → Editor → Time format); choosing a note inserts a `[[wikilink]]`, so `@` is a quick alternative to `[[`. A bare `@` leads with the dates and Now. Start typing letters and matching notes appear. The `/` menu offers the same dates as Today (`/today`) and Date… (`/date`, the calendar), the command palette has Insert Today’s Date and Insert Date…, and in Vim mode `:today` and `:date` do the same from normal mode. Run from the palette while a rendered table cell has the cursor, the two palette commands write the date into that cell.'
+      'Typing `@` in normal text opens suggestions: the date shortcuts (Today, Yesterday, Tomorrow), the current time (Now: type `@time` or `@now`), plus any notes matching what you type. Choosing a date inserts an ISO date like `2026-04-15`; choosing Now inserts the current time in your configured 12-hour or 24-hour format (Settings → Editor → Time format); choosing a note inserts a `[[wikilink]]`, so `@` is a quick alternative to `[[`. A bare `@` leads with the dates and Now. Start typing letters and matching notes appear. The `/` menu offers the same dates as Today (`/today`) and Date… (`/date`, the calendar), the command palette has Insert Today’s Date and Insert Date…, and in Vim mode `:today` and `:date` do the same from normal mode. Run from the palette while a rendered table cell has the cursor, the two palette commands write the date into that cell, and from the pinned reference pane, into that pane.'
   },
   {
     title: '[[ opens the wikilink picker',
@@ -991,7 +991,7 @@ export const HELP_SHORTCUT_SECTIONS: HelpShortcutSection<HelpText>[] = [
         keys: '/',
         action: 'Open slash commands',
         detail:
-          'At the start of a line or after whitespace, show an insert menu for headings, lists, to-dos, callouts, code blocks, dividers, tables, math blocks, links, images, creating a new page, Today (inserts today’s date, like `2026-12-03`), and Date…, the calendar for any other day (arrows move, PageUp/PageDown change the month, Enter inserts, Escape cancels and leaves no trace). Dates go in as plain ISO text, the same as `@today`, task due dates and `{{date}}`; Today and Date… are not offered in templates or Quick Capture.'
+          'At the start of a line or after whitespace, show an insert menu for headings, lists, to-dos, callouts, code blocks, dividers, tables, math blocks, links, images, creating a new page, Today (inserts today’s date, like `2026-12-03`), and Date…, the calendar for any other day (arrows move, PageUp/PageDown change the month, Enter inserts, Escape cancels and leaves no trace). Dates go in as plain ISO text, the same as `@today`, task due dates and `{{date}}`; Today and Date… are not offered in templates or Quick Capture. The menu stays closed in code, in `$$` math blocks and in the frontmatter, where a `/` is part of the text.'
       },
       {
         keys: 'Type after /',

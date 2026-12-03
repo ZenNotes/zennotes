@@ -5,7 +5,8 @@ import { renderLatexCompletion } from './cm-latex-completions'
 import { renderTypstCompletion } from './cm-typst-completions'
 import { pickDateReplacing } from './cm-date-shortcuts'
 import { formatISODate } from './date-picker'
-import { isInsideCode } from './cm-inside-code'
+import { isInsideBlockMath, isInsideCode } from './cm-inside-code'
+import { isInsideFrontmatter } from './cm-frontmatter'
 
 interface SlashCmd {
   label: string
@@ -95,6 +96,10 @@ const COMMANDS: SlashCmd[] = [
     icon: '📅',
     insert: '',
     keywords: 'date calendar pick choose day',
+    // `/d` then Enter inserted a Divider before this item existed, and both
+    // labels match a lone `d` equally, which CodeMirror breaks by label: the
+    // nudge keeps that habit (and puts Date… last in the bare `/` list).
+    boost: -1,
     run: pickDateReplacing
   }
 ]
@@ -222,8 +227,11 @@ export function slashCommandSource(context: CompletionContext): CompletionResult
   if (!match) return null
 
   const slashStart = pos - match[1].length // position of /
-  // A slash in code is code (a path, a division, a comment), not a command.
+  // A slash in code is code (a path, a division, a comment), not a command;
+  // in a `$$` block it divides, and in the frontmatter it is a YAML value
+  // (`url: /docs`), where a heading or a table has no place.
   if (isInsideCode(state, slashStart)) return null
+  if (isInsideFrontmatter(state, slashStart) || isInsideBlockMath(state, slashStart)) return null
   const filterFrom = slashStart + 1 // position after / (for filtering)
 
   const now = new Date()
@@ -278,6 +286,12 @@ export function slashCommandSource(context: CompletionContext): CompletionResult
             const trail = tableCaretTrail(after)
             insert = pad.lead + cmd.insert + trail
             tableCaretAfter = true
+          } else if (cmd.label === 'Divider') {
+            // `---` right under a line of text underlines it into a heading
+            // (Markdown's setext H2): `line`, Enter, /divider turned "line"
+            // into a heading. A blank line first keeps it a divider.
+            leadPad = blockInsertPadding(view.state.doc.sliceString(0, slashStart), '').lead
+            insert = leadPad + cmd.insert
           }
           const cursorPos =
             cmd.cursorOffset != null

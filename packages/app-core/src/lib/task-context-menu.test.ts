@@ -14,7 +14,8 @@ const promptMocks = vi.hoisted(() => ({
 
 vi.mock('./date-prompt-requests', () => ({
   DATE_PROMPT_CLEAR: 'clear',
-  promptDate: promptMocks.promptDate
+  promptDate: promptMocks.promptDate,
+  getDatePromptRequest: () => null
 }))
 
 const today = new Date(2026, 9, 23)

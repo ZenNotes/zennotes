@@ -44,6 +44,7 @@ import { formatKeyToken } from '../lib/keymaps'
 import { useToastStore } from '../lib/toast'
 import {
   forgetPaletteTableCell,
+  readPaletteTableCell,
   rememberPaletteTableCell,
   returnFocusToPaletteTableCell
 } from '../lib/table-cell-commands'
@@ -89,8 +90,21 @@ export function CommandPalette(): JSX.Element {
   const listRef = useRef<HTMLDivElement | null>(null)
   // The table cell that had the keyboard, read on the first render while it
   // still holds focus: the input below takes it next, and the cell's caret
-  // is not the editor's (lib/table-cell-commands.ts).
-  useState(() => rememberPaletteTableCell())
+  // is not the editor's (lib/table-cell-commands.ts). It is kept only while
+  // the palette is up: Shift+Cmd+P, a workflow or a vault switch close it
+  // without running a command, and a cell left behind would catch a later
+  // key-bound date or refuse a caret command typed in the note text.
+  // A command still running when the palette unmounts (it closes the palette
+  // first; Insert Date… then waits for its calendar) lets go of the cell
+  // itself, once it has handed the keyboard back.
+  const [tableCellOrigin] = useState(() => readPaletteTableCell())
+  const commandRunningRef = useRef(false)
+  useEffect(() => {
+    rememberPaletteTableCell(tableCellOrigin)
+    return () => {
+      if (!commandRunningRef.current) forgetPaletteTableCell(tableCellOrigin)
+    }
+  }, [tableCellOrigin])
 
   // Original theme snapshot captured when entering the theme picker.
   // Used to revert if the user cancels with Escape or clicks outside. A
@@ -323,7 +337,7 @@ export function CommandPalette(): JSX.Element {
       revertTheme()
     }
     setOpen(false)
-    if (!returnFocusToPaletteTableCell()) focusEditorAfterPaletteClose()
+    if (!returnFocusToPaletteTableCell(tableCellOrigin)) focusEditorAfterPaletteClose()
   }
 
   /* -------- Actions -------- */
@@ -346,6 +360,7 @@ export function CommandPalette(): JSX.Element {
       enterWorkflowMode()
       return
     }
+    commandRunningRef.current = true
     setOpen(false)
     // Asked before the run: afterwards today's note exists either way.
     const landing = commandLanding(cmd)
@@ -395,7 +410,7 @@ export function CommandPalette(): JSX.Element {
       ) {
         // A table cell the palette was opened from gets the keyboard back,
         // unless the command went to a note to read it.
-        if (landing !== 'read' && returnFocusToPaletteTableCell()) return
+        if (landing !== 'read' && returnFocusToPaletteTableCell(tableCellOrigin)) return
         if (landing === 'read') focusEditorAfterReadOpen()
         else if (landing === 'edit') focusEditorNormalMode()
         else focusEditorAfterPaletteClose()
@@ -403,7 +418,8 @@ export function CommandPalette(): JSX.Element {
     } catch (err) {
       console.error('command failed', cmd.id, err)
     } finally {
-      forgetPaletteTableCell()
+      commandRunningRef.current = false
+      forgetPaletteTableCell(tableCellOrigin)
     }
   }
 
@@ -434,7 +450,7 @@ export function CommandPalette(): JSX.Element {
     setOpen(false)
     // A theme is a `stay` landing (lib/command-landing.ts): on a phone the
     // keyboard stays down over the note being read.
-    if (!returnFocusToPaletteTableCell()) focusEditorAfterPaletteClose()
+    if (!returnFocusToPaletteTableCell(tableCellOrigin)) focusEditorAfterPaletteClose()
   }
 
   const runPickedWorkflow = (entry: WorkflowIndexEntry): void => {

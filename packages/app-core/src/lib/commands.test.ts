@@ -935,3 +935,45 @@ describe('commands run from a table cell', () => {
     parent.remove()
   })
 })
+
+describe('Insert Date… from the palette', () => {
+  it('hands back a promise that settles once the calendar is answered, so the palette lands it then', async () => {
+    const { buildCommands, useStore } = await loadCommands()
+    const { EditorState } = await import('@codemirror/state')
+    const { EditorView } = await import('@codemirror/view')
+    const { getDatePromptRequest, settleDatePromptRequest } = await import('./date-prompt-requests')
+
+    useStore.setState({ vimMode: false })
+    const parent = document.createElement('div')
+    document.body.append(parent)
+    const view = new EditorView({
+      parent,
+      state: EditorState.create({ doc: 'Due ', selection: { anchor: 4 } })
+    })
+    useStore.setState({
+      activeNote: { folder: 'inbox', path: 'inbox/D.md', title: 'D', body: 'Due ' } as never,
+      selectedPath: 'inbox/D.md',
+      editorViewRef: view
+    } as never)
+
+    const ran = buildCommands()
+      .find((c) => c.id === 'editor.insert-date')
+      ?.run()
+    expect(ran).toBeInstanceOf(Promise)
+    let settled = false
+    void (ran as Promise<void>).then(() => {
+      settled = true
+    })
+    await Promise.resolve()
+    expect(settled).toBe(false)
+    const request = getDatePromptRequest()
+    expect(request).not.toBeNull()
+    settleDatePromptRequest(request!, '2026-12-24')
+    await ran
+    expect(settled).toBe(true)
+    expect(view.state.doc.toString()).toBe('Due 2026-12-24')
+
+    view.destroy()
+    parent.remove()
+  })
+})

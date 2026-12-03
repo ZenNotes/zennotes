@@ -19,7 +19,8 @@ const promptMocks = vi.hoisted(() => ({
 }))
 
 vi.mock('./date-prompt-requests', () => ({
-  promptDate: promptMocks.promptDate
+  promptDate: promptMocks.promptDate,
+  getDatePromptRequest: () => null
 }))
 
 const at = (h: number, m: number) => new Date(2026, 0, 1, h, m)
@@ -261,5 +262,18 @@ describe('the @ menu stays closed in code', () => {
 
   it('opens again after the fence closes', () => {
     expect(markdownLabels('```\ncode\n```\nmeet @tom')).toEqual(['Tomorrow'])
+  })
+
+  it('does not open in a $$ math block, and opens after it', () => {
+    const block = '$$\nx @tom\n$$\n'
+    expect(markdownLabels(block, '$$\nx @tom'.length)).toBeNull()
+    // A `$$` that is not a fence on its own line is text.
+    expect(markdownLabels('Dinner ($$) with @tom')).toEqual(['Tomorrow'])
+    expect(markdownLabels('$$\nx\n$$\nmeet @tom')).toEqual(['Tomorrow'])
+  })
+
+  it('still writes a date in the frontmatter', () => {
+    const doc = '---\ndue: @tom\n---\nBody'
+    expect(markdownLabels(doc, '---\ndue: @tom'.length)).toEqual(['Tomorrow'])
   })
 })
