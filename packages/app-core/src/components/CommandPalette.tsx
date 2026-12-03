@@ -42,6 +42,11 @@ import { KeymapRecorderModal } from './KeymapRecorder'
 import { isBindableCommandId } from '../lib/command-keymaps'
 import { formatKeyToken } from '../lib/keymaps'
 import { useToastStore } from '../lib/toast'
+import {
+  forgetPaletteTableCell,
+  rememberPaletteTableCell,
+  returnFocusToPaletteTableCell
+} from '../lib/table-cell-commands'
 
 type Mode = 'main' | 'theme' | 'vault' | 'workflow'
 
@@ -82,6 +87,10 @@ export function CommandPalette(): JSX.Element {
   const [recentIds, setRecentIds] = useState<string[]>(() => loadRecentCommandIds())
   const inputRef = useRef<HTMLInputElement | null>(null)
   const listRef = useRef<HTMLDivElement | null>(null)
+  // The table cell that had the keyboard, read on the first render while it
+  // still holds focus: the input below takes it next, and the cell's caret
+  // is not the editor's (lib/table-cell-commands.ts).
+  useState(() => rememberPaletteTableCell())
 
   // Original theme snapshot captured when entering the theme picker.
   // Used to revert if the user cancels with Escape or clicks outside. A
@@ -314,7 +323,7 @@ export function CommandPalette(): JSX.Element {
       revertTheme()
     }
     setOpen(false)
-    focusEditorAfterPaletteClose()
+    if (!returnFocusToPaletteTableCell()) focusEditorAfterPaletteClose()
   }
 
   /* -------- Actions -------- */
@@ -384,12 +393,17 @@ export function CommandPalette(): JSX.Element {
             document.querySelector('[data-ctx-menu]') !== null
         )
       ) {
+        // A table cell the palette was opened from gets the keyboard back,
+        // unless the command went to a note to read it.
+        if (landing !== 'read' && returnFocusToPaletteTableCell()) return
         if (landing === 'read') focusEditorAfterReadOpen()
         else if (landing === 'edit') focusEditorNormalMode()
         else focusEditorAfterPaletteClose()
       }
     } catch (err) {
       console.error('command failed', cmd.id, err)
+    } finally {
+      forgetPaletteTableCell()
     }
   }
 
@@ -420,7 +434,7 @@ export function CommandPalette(): JSX.Element {
     setOpen(false)
     // A theme is a `stay` landing (lib/command-landing.ts): on a phone the
     // keyboard stays down over the note being read.
-    focusEditorAfterPaletteClose()
+    if (!returnFocusToPaletteTableCell()) focusEditorAfterPaletteClose()
   }
 
   const runPickedWorkflow = (entry: WorkflowIndexEntry): void => {

@@ -488,6 +488,105 @@ function commitTable(
   view.dispatch({ changes: change })
 }
 
+/**
+ * A rendered table cell a command acts on in place of the editor's caret.
+ * Cells are plain contenteditables inside an atomic block widget, so the
+ * editor's selection never enters them: a command that read it while a cell
+ * had the keyboard wrote at a caret the user had left, outside the table
+ * (Insert Today's Date gluing the date to the line above the header). The
+ * spot is captured while the cell still holds focus, because a palette
+ * opening takes the focus and the cell's blur re-renders its text.
+ */
+export interface TableCellSpot {
+  view: EditorView
+  /** The cell's element when captured; a rebuilt widget is found again by
+   *  `anchor`, `row` and `col`. */
+  el: HTMLElement
+  /** Document position of the table widget. */
+  anchor: number
+  row: number
+  col: number
+  /** Selection in the cell's markdown source. */
+  from: number
+  to: number
+  /** Vim NORMAL: a block cursor on the character at `from`. */
+  vimNormal: boolean
+}
+
+interface TableCellHandle {
+  spot(): TableCellSpot | null
+  insert(spot: TableCellSpot, text: string): void
+  focus(spot: TableCellSpot): void
+}
+
+const tableCellHandles = new WeakMap<HTMLElement, TableCellHandle>()
+
+/** The table cell `el` is (or sits in), with its caret, or null. */
+export function tableCellSpot(el: Element | null | undefined): TableCellSpot | null {
+  const cell = el?.closest?.<HTMLElement>('.cm-table-cell')
+  if (!cell) return null
+  return tableCellHandles.get(cell)?.spot() ?? null
+}
+
+/** The live element of `spot`'s cell: the same one, or the cell at the same
+ *  address in the widget that replaced it after a commit. */
+function liveTableCell(spot: TableCellSpot): HTMLElement | null {
+  if (spot.el.isConnected) return spot.el
+  for (const widget of spot.view.contentDOM.querySelectorAll<HTMLElement>('.cm-table-widget')) {
+    let at: number
+    try {
+      at = spot.view.posAtDOM(widget)
+    } catch {
+      continue
+    }
+    if (at !== spot.anchor) continue
+    return widget.querySelector<HTMLElement>(
+      `.cm-table-cell[data-row="${spot.row}"][data-col="${spot.col}"]`
+    )
+  }
+  return null
+}
+
+/**
+ * Write `text` into the cell at its caret, the way a date command writes into
+ * the note: a selection is replaced, and Vim NORMAL puts it after the block
+ * cursor, like `p`. The cell takes the keyboard with the caret after the text
+ * (Vim: the block on its last character) and commits on blur like any other
+ * cell edit. False when the cell is gone.
+ */
+export function insertIntoTableCell(spot: TableCellSpot, text: string): boolean {
+  const cell = liveTableCell(spot)
+  const handle = cell ? tableCellHandles.get(cell) : undefined
+  if (!handle) return false
+  handle.insert(spot, text)
+  return true
+}
+
+/** Give the cell the keyboard back with the caret it had. False when the
+ *  cell is gone. */
+export function focusTableCell(spot: TableCellSpot): boolean {
+  const cell = liveTableCell(spot)
+  const handle = cell ? tableCellHandles.get(cell) : undefined
+  if (!handle) return false
+  handle.focus(spot)
+  return true
+}
+
+/** Where text goes in a cell's `raw` source for `spot`, and the caret after. */
+export function tableCellInsertion(
+  raw: string,
+  spot: Pick<TableCellSpot, 'from' | 'to' | 'vimNormal'>,
+  text: string
+): { text: string; caret: number } {
+  let from = Math.max(0, Math.min(spot.from, raw.length))
+  let to = Math.max(from, Math.min(spot.to, raw.length))
+  if (spot.vimNormal && from === to && raw.length > 0) {
+    from = Math.min(raw.length, from + 1)
+    to = from
+  }
+  return { text: raw.slice(0, from) + text + raw.slice(to), caret: from + text.length }
+}
+
 type CellAddress = { row: number; col: number }
 type VisualPosition = CellAddress & { offset: number }
 type VisualCellRange = CellAddress & {
@@ -899,6 +998,11 @@ class TableWidget extends WidgetType {
       }
     })
     editable.addEventListener('keydown', (event) => this.onCellKeydown(event, row, col, editable))
+    tableCellHandles.set(editable, {
+      spot: () => this.cellSpot(editable, row, col),
+      insert: (spot, inserted) => this.insertAtSpot(editable, spot, inserted),
+      focus: (spot) => this.focusAtSpot(editable, spot)
+    })
     cell.addEventListener('contextmenu', (event) => {
       event.preventDefault()
       event.stopPropagation()
@@ -1607,6 +1711,70 @@ class TableWidget extends WidgetType {
       cell.dataset.rendered = 'false'
     }
     placeCaretAt(cell, caretOffset)
+  }
+
+  /** The focused cell's caret, for a command that acts on it. */
+  private cellSpot(editable: HTMLElement, row: number, col: number): TableCellSpot | null {
+    const anchor = this.captureTableAnchor()
+    if (anchor === undefined) return null
+    const raw = editable.dataset.raw ?? ''
+    const base = { view: this.view, el: editable, anchor, row, col }
+    if (vimEnabled() && editable.getAttribute('contenteditable') !== 'true') {
+      const at = Math.max(0, Math.min(this.cursorOffset, raw.length))
+      return { ...base, from: at, to: at, vimNormal: true }
+    }
+    const selection = cellSelectionOffsets(editable)
+    return {
+      ...base,
+      from: selection?.from ?? raw.length,
+      to: selection?.to ?? raw.length,
+      vimNormal: false
+    }
+  }
+
+  private insertAtSpot(editable: HTMLElement, spot: TableCellSpot, inserted: string): void {
+    const next = tableCellInsertion(editable.dataset.raw ?? '', spot, inserted)
+    editable.dataset.raw = next.text
+    this.dirty = true
+    this.placeAtSpot(editable, next.caret, next.caret, true)
+  }
+
+  private focusAtSpot(editable: HTMLElement, spot: TableCellSpot): void {
+    this.placeAtSpot(editable, spot.from, spot.to, false)
+  }
+
+  /**
+   * Show the cell's source with a caret from `from` to `to`, focusing it if it
+   * lost the keyboard. A cell that still holds focus in Insert (or with Vim
+   * off) keeps typing there; otherwise Vim lands in NORMAL with the block on
+   * the character before the caret when `afterText`, as after an insert.
+   */
+  private placeAtSpot(editable: HTMLElement, from: number, to: number, afterText: boolean): void {
+    const raw = editable.dataset.raw ?? ''
+    const typing = editable.getAttribute('contenteditable') === 'true'
+    if (document.activeElement === editable && (typing || !vimEnabled())) {
+      editable.textContent = raw
+      editable.dataset.rendered = 'false'
+      placeCellSelection(editable, from, to)
+      return
+    }
+    const block = afterText ? Math.max(0, from - 1) : from
+    if (vimEnabled()) {
+      if (document.activeElement === editable) {
+        this.cursorOffset = block
+        this.enterNormalCell(editable)
+        return
+      }
+      editable.innerHTML = renderCellHtml(raw)
+      editable.dataset.rendered = 'true'
+      this.pendingOffset = block
+      editable.focus()
+      return
+    }
+    editable.innerHTML = renderCellHtml(raw)
+    editable.dataset.rendered = 'true'
+    editable.focus()
+    placeCellSelection(editable, from, to)
   }
 
   private cellLinkPicker(): TableCellLinkPicker {
