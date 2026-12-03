@@ -5,6 +5,7 @@ import {
   autocompletion,
   completionStatus,
   CompletionContext,
+  currentCompletions,
   selectedCompletion,
   startCompletion
 } from '@codemirror/autocomplete'
@@ -330,5 +331,90 @@ describe('/Today and /Date… (#1140)', () => {
     await new Promise((r) => setTimeout(r, 0))
     expect(view.state.doc.toString()).toBe('Ship by ')
     destroy(view)
+  })
+})
+
+describe('the slash menu stays closed in code', () => {
+  // Drives the real autocompletion extension over the markdown grammar, the way
+  // the editor does: type each character as input, let the menu settle, read it.
+  async function menuAfterTyping(before: string, typed: string, after = ''): Promise<string[] | null> {
+    const parent = document.createElement('div')
+    document.body.append(parent)
+    const view = new EditorView({
+      parent,
+      state: EditorState.create({
+        doc: before + after,
+        selection: { anchor: before.length },
+        extensions: [
+          markdown({ base: markdownLanguage, addKeymap: false }),
+          autocompletion({ override: [slashCommandSource], interactionDelay: 0 })
+        ]
+      })
+    })
+    view.focus()
+    for (const character of typed) {
+      view.dispatch(view.state.replaceSelection(character), { userEvent: 'input.type' })
+    }
+    forceParsing(view, view.state.doc.length, 5000)
+    startCompletion(view)
+    await vi.waitFor(() => expect(completionStatus(view.state)).not.toBe('pending'))
+    const open = completionStatus(view.state) === 'active'
+    const labels = open
+      ? currentCompletions(view.state).map((option) => option.displayLabel ?? option.label)
+      : null
+    // Enter's accept command must have nothing to take, so Enter breaks the line.
+    if (!open) expect(acceptCompletion(view)).toBe(false)
+    view.destroy()
+    parent.remove()
+    return labels
+  }
+
+  it('offers Task for `/t` in prose', async () => {
+    expect(await menuAfterTyping('Some text\n', '/t')).toContain('Task')
+  })
+
+  it('does not open for `/t` after code in a fenced block', async () => {
+    expect(await menuAfterTyping('```js\nconst d = 1 ', '/t', '\n```\n')).toBeNull()
+  })
+
+  it('does not open for a slash at the start of a line inside a fence', async () => {
+    expect(await menuAfterTyping('```\n', '/', '\n```\n')).toBeNull()
+  })
+
+  it('does not open inside an unclosed fence either', async () => {
+    expect(await menuAfterTyping('```sh\ncd ', '/t')).toBeNull()
+  })
+
+  it('does not open inside an inline code span', async () => {
+    expect(await menuAfterTyping('Run `cd ', '/t', '` first')).toBeNull()
+  })
+
+  it('does not open inside an indented code block', async () => {
+    expect(await menuAfterTyping('Para\n\n    ', '/t')).toBeNull()
+  })
+
+  it('opens again on the line after the fence closes', async () => {
+    expect(await menuAfterTyping('```js\nlet x\n```\n', '/t')).toContain('Task')
+  })
+
+  it('keeps Today and Date… (#1140) out of a fence too', async () => {
+    const prose = await menuAfterTyping('Due ', '/tod')
+    expect(prose).toContain('Today')
+    expect(await menuAfterTyping('```sh\ndate ', '/tod', '\n```\n')).toBeNull()
+    expect(await menuAfterTyping('```sh\ndate ', '/dat', '\n```\n')).toBeNull()
+    expect(await menuAfterTyping('```\n', '/date', '\n```\n')).toBeNull()
+  })
+
+  it('opens after an inline code span on the same line', async () => {
+    expect(await menuAfterTyping('Run `cd /tmp` then ', '/t')).toContain('Task')
+  })
+
+  it('keeps the template editor source out of code too', () => {
+    const doc = '```\n/\n```\n'
+    const state = EditorState.create({
+      doc,
+      extensions: [markdown({ base: markdownLanguage, addKeymap: false })]
+    })
+    expect(templateSlashCommandSource(new CompletionContext(state, 5, true))).toBeNull()
   })
 })

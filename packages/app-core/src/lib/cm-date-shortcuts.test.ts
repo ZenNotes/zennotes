@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { CompletionContext, type Completion } from '@codemirror/autocomplete'
+import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { Vim, getCM, vim } from '@replit/codemirror-vim'
@@ -230,5 +231,35 @@ describe(':today in Vim normal mode (#1140)', () => {
     insertTodayAtCursor(view, new Date(2026, 11, 3))
     expect(view.state.doc.toString()).toBe('Due 2026-12-03')
     expect(view.state.selection.main.head).toBe('Due 2026-12-03'.length)
+  })
+})
+
+describe('the @ menu stays closed in code', () => {
+  function markdownLabels(doc: string, pos = doc.length): string[] | null {
+    const state = EditorState.create({
+      doc,
+      selection: { anchor: pos },
+      extensions: [markdown({ base: markdownLanguage, addKeymap: false })]
+    })
+    const result = dateShortcutSource(new CompletionContext(state, pos, false))
+    return result ? result.options.map((o) => o.label) : null
+  }
+
+  it('still offers dates in prose', () => {
+    expect(markdownLabels('meet @tom')).toEqual(['Tomorrow'])
+  })
+
+  it('does not open for a decorator in a fenced block', () => {
+    const doc = '```py\n@t\ndef f(): pass\n```\n'
+    expect(markdownLabels(doc, '```py\n@t'.length)).toBeNull()
+  })
+
+  it('does not open inside an inline code span', () => {
+    const doc = 'Use `x @t` here'
+    expect(markdownLabels(doc, 'Use `x @t'.length)).toBeNull()
+  })
+
+  it('opens again after the fence closes', () => {
+    expect(markdownLabels('```\ncode\n```\nmeet @tom')).toEqual(['Tomorrow'])
   })
 })

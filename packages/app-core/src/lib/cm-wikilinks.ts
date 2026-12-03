@@ -186,7 +186,10 @@ function atNoteMatch(context: CompletionContext): { from: number; query: string 
   const m = before.match(/(?:^|[\s([{}])(@[^\s@]*)$/)
   if (!m) return null
   const token = m[1]
-  return { from: pos - token.length, query: token.slice(1).toLowerCase() }
+  const from = pos - token.length
+  // Same rule as the date shortcuts that share the `@` trigger: not in code.
+  if (isInsideCode(state, from)) return null
+  return { from, query: token.slice(1).toLowerCase() }
 }
 
 export function atNoteSource(context: CompletionContext): CompletionResult | null {
