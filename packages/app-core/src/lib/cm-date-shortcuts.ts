@@ -2,6 +2,7 @@ import type { Completion, CompletionContext, CompletionResult } from '@codemirro
 import type { EditorView } from '@codemirror/view'
 import type { TimeFormat } from '@shared/app-config'
 import { useStore } from '../store'
+import { isInsideCode } from './cm-inside-code'
 import { formatISODate } from './date-picker'
 import { promptDate } from './date-prompt-requests'
 
@@ -128,6 +129,8 @@ function dateShortcutMatch(context: CompletionContext): {
 
   const token = match[1]
   const replaceFrom = pos - token.length
+  // `@` in code is a decorator or an annotation, not a date.
+  if (isInsideCode(state, replaceFrom)) return null
   return {
     replaceFrom,
     filterFrom: replaceFrom + 1,

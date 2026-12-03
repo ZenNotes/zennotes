@@ -424,6 +424,14 @@ describe('wikilink pickers stay closed for `[[` inside code (#783)', () => {
     expect(await wikilinkBlockSource(markdownContext('`[[Zen Garden^` more'))).toBeNull()
   })
 
+  it('keeps the @ note picker out of code too', () => {
+    expect(atNoteSource(markdownContext('```\n@Zen\n```\n', 8))).toBeNull()
+    expect(atNoteSource(markdownContext('`a @Zen` b', 7))).toBeNull()
+    expect(atNoteSource(markdownContext('prose @Zen'))?.options.map((o) => o.label)).toEqual(
+      expect.arrayContaining(['Zen Garden'])
+    )
+  })
+
   it('opens again for a fresh `[[` typed after the code span', () => {
     const result = wikilinkSource(markdownContext('`[[` then [[zen'))
     expect(result?.options.map((option) => option.label)).toEqual(

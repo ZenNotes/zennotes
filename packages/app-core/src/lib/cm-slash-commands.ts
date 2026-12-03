@@ -3,6 +3,7 @@ import type { EditorView } from '@codemirror/view'
 import { useStore } from '../store'
 import { renderLatexCompletion } from './cm-latex-completions'
 import { renderTypstCompletion } from './cm-typst-completions'
+import { isInsideCode } from './cm-inside-code'
 
 interface SlashCmd {
   label: string
@@ -190,6 +191,8 @@ export function slashCommandSource(context: CompletionContext): CompletionResult
   if (!match) return null
 
   const slashStart = pos - match[1].length // position of /
+  // A slash in code is code (a path, a division, a comment), not a command.
+  if (isInsideCode(state, slashStart)) return null
   const filterFrom = slashStart + 1 // position after / (for filtering)
 
   return {
