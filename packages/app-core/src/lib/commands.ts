@@ -47,6 +47,12 @@ import {
 import { harperEditorConfig, harperSupported } from './harper-runtime'
 import { reflowParagraph } from './cm-reflow'
 import { insertPickedDateAtCursor, insertTodayAtCursor } from './cm-date-shortcuts'
+import {
+  commandTableCell,
+  guardCaretOnlyCommands,
+  insertPickedDateIntoTableCell,
+  insertTodayIntoTableCell
+} from './table-cell-commands'
 import { convertTableToDatabase } from './table-to-database'
 import { removeCalloutAtCursor, requestCalloutTypeMenu } from './callout-menu'
 import { requestCodeLanguagePicker } from './code-language-request'
@@ -1401,6 +1407,9 @@ export function buildCommands(options?: { includeUnavailable?: boolean }): Comma
       keywords: 'date today now current day iso insert :today',
       when: hasEditorNote,
       run: () => {
+        // A table cell's caret is not the editor's: the date goes in the cell.
+        const cell = commandTableCell()
+        if (cell && insertTodayIntoTableCell(cell)) return
         const view = getState().editorViewRef
         if (!view) return
         insertTodayAtCursor(view)
@@ -1414,6 +1423,11 @@ export function buildCommands(options?: { includeUnavailable?: boolean }): Comma
       keywords: 'date calendar pick choose day picker iso insert :date',
       when: hasEditorNote,
       run: () => {
+        const cell = commandTableCell()
+        if (cell) {
+          void insertPickedDateIntoTableCell(cell)
+          return
+        }
         const view = getState().editorViewRef
         if (view) void insertPickedDateAtCursor(view)
       }
@@ -3076,6 +3090,10 @@ export function buildCommands(options?: { includeUnavailable?: boolean }): Comma
       cmd.unavailableReason = () => (host() ? reason() : `${title} isn't available here`)
     }
   }
+
+  // From a table cell, the commands that write at the editor's caret leave
+  // the note alone and say so (lib/table-cell-commands.ts).
+  guardCaretOnlyCommands(cmds)
 
   // `host` joins `when` after the guards above are named, so the palette,
   // bound keys and the ex line all answer to it.
