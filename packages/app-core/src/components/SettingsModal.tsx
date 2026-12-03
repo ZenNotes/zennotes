@@ -9837,14 +9837,18 @@ function CliSettings(): JSX.Element {
                 {status.repair
                   ? "This shortcut points to an app location that no longer exists. Review the replacement below, then repair it in place."
                   : installed && ours
-                    ? status.runtime === "go"
-                      ? `Active. Run \`zn tui\` to open the terminal app, or \`zn --help\` for commands.`
-                      : `Active. Run \`zn --help\` from any terminal.`
+                    ? status.pathModel === "user-path"
+                      ? `Active in terminals opened from now on. Run \`zn tui\` to open the terminal app, or \`zn --help\` for commands.`
+                      : status.runtime === "go"
+                        ? `Active. Run \`zn tui\` to open the terminal app, or \`zn --help\` for commands.`
+                        : `Active. Run \`zn --help\` from any terminal.`
                     : installed && !ours
                       ? `This installation is managed outside ZenNotes. Keep using its installer or package manager for updates.`
-                      : status.requiresSudo
-                        ? `Installs zn at ${status.defaultTarget}. Administrator access is needed because no user-writable directory was found on your PATH.`
-                        : `Installs zn at ${status.defaultTarget}.`}
+                      : status.pathModel === "user-path"
+                        ? `Installs zn at ${status.defaultTarget} and adds its folder to your PATH.`
+                        : status.requiresSudo
+                          ? `Installs zn at ${status.defaultTarget}. Administrator access is needed because no user-writable directory was found on your PATH.`
+                          : `Installs zn at ${status.defaultTarget}.`}
               </div>
               {status.repair && (
                 <div className="mt-2 space-y-1 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs leading-5 text-ink-700">

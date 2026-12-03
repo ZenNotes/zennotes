@@ -23,9 +23,21 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import os from 'node:os'
 import { randomUUID } from 'node:crypto'
-import { prepareTerminalRuntime, readActiveTerminalRuntime } from './terminal-runtime'
+import {
+  prepareTerminalRuntime,
+  readActiveTerminalRuntime,
+  windowsLauncherDir,
+  type TerminalRuntime,
+} from './terminal-runtime'
 import type { CliInstallStatus } from '@shared/ipc'
 import { resolveLoginShellPathDirs } from './login-shell-path'
+import {
+  addToUserPath,
+  pathListHas,
+  readUserPath,
+  removeFromUserPath,
+  splitPathList,
+} from './windows-user-path'
 
 const execFileAsync = promisify(execFile)
 
@@ -596,6 +608,19 @@ export async function migrateLegacyCliLink(
 export async function migrateInstalledCli(
   wrapperOverride?: WrapperLocation | null
 ): Promise<string | null> {
+  if (process.platform === 'win32') {
+    // Staging the bundle refreshes cli\bin\zn.exe after an app update. Only
+    // for someone who installed the CLI: startup never installs one.
+    try {
+      const binDir = windowsLauncherDir(app.getPath('userData'))
+      if (!pathListHas((await readUserPath()).value, binDir)) return null
+      const { runtime, error } = await locateWindowsRuntime()
+      migrationError = error ? `The terminal upgrade needs repair: ${error}` : undefined
+      return runtime?.launcherPath ?? null
+    } catch {
+      return null
+    }
+  }
   if (process.platform !== 'darwin' && process.platform !== 'linux') return null
   const wrapper = wrapperOverride === undefined ? await locateWrapper() : wrapperOverride
   if (!wrapper || wrapper.runtime !== 'go') return null
@@ -632,11 +657,12 @@ function sameFile(a: string, b: string): boolean {
 export async function getCliInstallStatus(
   wrapperOverride?: WrapperLocation | null
 ): Promise<CliInstallStatus> {
+  if (process.platform === 'win32') return await getWindowsStatus()
   const supportedPlatform = process.platform === 'darwin' || process.platform === 'linux'
   if (!supportedPlatform) {
     return {
       available: false,
-      reason: 'CLI install is currently macOS- and Linux-only. Windows support is on the way.',
+      reason: 'Installing the CLI from Settings is not supported on this platform.',
       defaultTarget: '',
       requiresSudo: false,
       targetOnPath: false,
@@ -713,7 +739,8 @@ export async function installCli(
 ): Promise<CliInstallStatus> {
   const repairToken = readRepairToken(request)
   if (process.platform === 'win32') {
-    throw new Error('CLI install is not yet supported on Windows.')
+    if (repairToken) throw new Error('Invalid CLI repair request.')
+    return await installWindowsCli()
   }
   const wrapper = wrapperOverride === undefined ? await locateWrapper() : wrapperOverride
   if (!wrapper) {
@@ -882,9 +909,7 @@ function appleScriptEscape(value: string): string {
 export async function uninstallCli(
   wrapperOverride?: WrapperLocation | null
 ): Promise<CliInstallStatus> {
-  if (process.platform === 'win32') {
-    throw new Error('CLI install is not yet supported on Windows.')
-  }
+  if (process.platform === 'win32') return await uninstallWindowsCli()
   const wrapper = wrapperOverride === undefined ? await locateWrapper() : wrapperOverride
   const existing = await findExistingInstall(wrapper)
   if (!existing) {
@@ -942,10 +967,126 @@ export async function uninstallCli(
   return await getCliInstallStatus(wrapperOverride)
 }
 
+/* ---------- Windows (#1141) ------------------------------------------- */
+
+/*
+ * On Windows the app keeps a real `zn.exe` in userData\cli\bin (see
+ * terminal-runtime.ts), and installing means adding that folder to the user
+ * PATH: no symlink, no administrator prompt. Uninstalling takes the folder
+ * back out of PATH and leaves the managed copy, like the symlink removal on
+ * macOS and Linux leaves the launcher.
+ */
+
+async function locateWindowsRuntime(): Promise<{ runtime: TerminalRuntime | null; error?: string }> {
+  const userData = app.getPath('userData')
+  let runtime: TerminalRuntime | null = null
+  let error: string | undefined
+  try {
+    runtime = await prepareTerminalRuntime({
+      bundleDir: terminalBundleDir(),
+      userData,
+      platform: 'win32',
+      arch: process.arch,
+      legacyCommand: [],
+      appPath: app.isPackaged ? process.execPath : undefined,
+    })
+  } catch (caught) {
+    error = (caught as Error).message
+  }
+  runtime ??= await readActiveTerminalRuntime(userData, 'win32')
+  return { runtime, error }
+}
+
+/**
+ * A `zn.exe` that is not ours on PATH: one installed by hand from a ZenNotes/tui
+ * release, by Scoop, or with `go install`. Like a foreign `zn` on macOS and
+ * Linux it is reported and left alone, and Install refuses to shadow-fight it.
+ */
+async function findForeignWindowsCli(userPathValue: string, ours: string): Promise<string | null> {
+  const expand = (entry: string): string =>
+    entry.replace(/%([^%]+)%/g, (whole, name: string) => {
+      const key = Object.keys(process.env).find((k) => k.toLowerCase() === name.toLowerCase())
+      return key ? (process.env[key] ?? whole) : whole
+    })
+  const dirs = [
+    ...splitPathList(userPathValue),
+    ...splitPathList(process.env.PATH ?? process.env.Path ?? ''),
+  ].map((entry) => expand(entry.replace(/^"(.*)"$/, '$1')))
+  const seen = new Set<string>()
+  for (const dir of dirs) {
+    const key = path.win32.normalize(dir).replace(/\\+$/, '').toLowerCase()
+    if (seen.has(key) || key === path.win32.normalize(ours).replace(/\\+$/, '').toLowerCase()) continue
+    seen.add(key)
+    const candidate = path.win32.join(dir, 'zn.exe')
+    try {
+      if ((await fsp.stat(candidate)).isFile()) return candidate
+    } catch {
+      /* not here */
+    }
+  }
+  return null
+}
+
+async function getWindowsStatus(): Promise<CliInstallStatus> {
+  const { runtime, error } = await locateWindowsRuntime()
+  const binDir = windowsLauncherDir(app.getPath('userData'))
+  let userPath = { value: '', exists: false }
+  let pathError: string | undefined
+  try {
+    userPath = await readUserPath()
+  } catch (caught) {
+    pathError = `Could not read your user PATH: ${(caught as Error).message}`
+  }
+  const onPath = pathListHas(userPath.value, binDir)
+  const foreign = onPath ? null : await findForeignWindowsCli(userPath.value, binDir)
+  return {
+    available: runtime != null,
+    runtime: runtime ? 'go' : undefined,
+    runtimeVersion: runtime?.version,
+    runtimeError: error ?? pathError,
+    reason: runtime
+      ? null
+      : 'This build of ZenNotes does not include zn for Windows. Update ZenNotes, or install zn from github.com/ZenNotes/tui/releases.',
+    defaultTarget: path.win32.join(binDir, 'zn.exe'),
+    requiresSudo: false,
+    targetOnPath: onPath,
+    pathHint: null,
+    installedAt: onPath ? path.win32.join(binDir, 'zn.exe') : foreign,
+    installedByThisApp: onPath,
+    supportedPlatform: true,
+    pathModel: 'user-path',
+  }
+}
+
+async function installWindowsCli(): Promise<CliInstallStatus> {
+  const { runtime, error } = await locateWindowsRuntime()
+  if (!runtime)
+    throw new Error(
+      error ??
+        'This build of ZenNotes does not include zn for Windows. Update ZenNotes, or install zn from github.com/ZenNotes/tui/releases.'
+    )
+  const binDir = windowsLauncherDir(app.getPath('userData'))
+  const userPath = await readUserPath()
+  if (!pathListHas(userPath.value, binDir)) {
+    const foreign = await findForeignWindowsCli(userPath.value, binDir)
+    if (foreign)
+      throw new Error(
+        `${foreign} is already on your PATH and is not managed by ZenNotes. Remove it, or its folder from your PATH, if you want ZenNotes to take over.`
+      )
+  }
+  await addToUserPath(binDir)
+  migrationError = undefined
+  return await getWindowsStatus()
+}
+
+async function uninstallWindowsCli(): Promise<CliInstallStatus> {
+  await removeFromUserPath(windowsLauncherDir(app.getPath('userData')))
+  return await getWindowsStatus()
+}
+
 /* ---------- Used by mcp-integrations.ts to prefer `zn mcp` ------------ */
 
 export async function findManagedCliBinary(): Promise<string | null> {
-  if (process.platform === 'win32') return null
   const status = await getCliInstallStatus()
   if (!status.installedByThisApp || !status.installedAt) return null
   return status.installedAt

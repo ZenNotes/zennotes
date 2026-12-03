@@ -72,15 +72,94 @@ export function compareTerminalVersions(a: string, b: string): number | null {
   return 0
 }
 
+/*
+ * Where the managed CLI lives under userData/cli.
+ *
+ * macOS and Linux: versions/<v>/zn behind a `current` symlink, and a `zn`
+ * shell launcher that the PATH symlink points at.
+ *
+ * Windows (#1141) has neither a launcher script it can run from every shell
+ * (a .cmd is invisible to Git Bash and asks "Terminate batch job?" on Ctrl+C)
+ * nor symlinks without developer mode. So the active version is named by a
+ * `current.json` pointer, and the launcher is a real copy of `zn.exe` in
+ * `cli/bin`, the folder Settings, CLI puts on the user's PATH. Beside it,
+ * `zn.desktop.json` tells that `zn.exe` it is the app's copy: it defaults to
+ * the app's vault and points `zn update` at Settings (ZenNotes/tui reads it).
+ * The same file is this app's ownership marker for the folder.
+ */
+export const terminalBinaryName = (platform: string): string =>
+  platform === 'win32' ? 'zn.exe' : 'zn'
+
+interface Layout {
+  windows: boolean
+  base: string
+  runtimeRoot: string
+  versions: string
+  current: string
+  pointer: string
+  launcherPath: string
+  sidecarPath: string
+  binaryName: string
+}
+
+function layoutFor(userData: string, platform: string): Layout {
+  const windows = platform === 'win32'
+  const base = path.join(userData, 'cli')
+  const runtimeRoot = path.join(base, 'terminal')
+  return {
+    windows,
+    base,
+    runtimeRoot,
+    versions: path.join(runtimeRoot, 'versions'),
+    current: path.join(runtimeRoot, 'current'),
+    pointer: path.join(runtimeRoot, 'current.json'),
+    launcherPath: windows ? path.join(base, 'bin', 'zn.exe') : path.join(base, 'zn'),
+    sidecarPath: path.join(base, 'bin', 'zn.desktop.json'),
+    binaryName: terminalBinaryName(platform),
+  }
+}
+
+/** The folder Settings, CLI adds to the Windows user PATH. */
+export function windowsLauncherDir(userData: string): string {
+  return path.join(userData, 'cli', 'bin')
+}
+
+/** The active version's folder, or null when none was ever activated. */
+async function activeVersionDir(layout: Layout): Promise<string | null> {
+  if (layout.windows) {
+    let pointer: { schemaVersion?: unknown; version?: unknown }
+    try {
+      pointer = JSON.parse(await fs.readFile(layout.pointer, 'utf8'))
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+      throw new Error('The active terminal pointer is damaged.', { cause: error })
+    }
+    const name = pointer?.version
+    if (
+      pointer?.schemaVersion !== 1 ||
+      typeof name !== 'string' ||
+      !/^[A-Za-z0-9][A-Za-z0-9.+-]{0,99}-[A-Za-z0-9]{6}$/.test(name)
+    )
+      throw new Error('The active terminal pointer is not a managed version.')
+    return path.join(layout.versions, name)
+  }
+  try {
+    return path.resolve(layout.runtimeRoot, await fs.readlink(layout.current))
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw error
+  }
+}
+
 const pending = new Map<string, Promise<TerminalRuntime | null>>()
 const locks = new Map<string, Promise<unknown>>()
 const digest = (data: Buffer): string =>
   createHash('sha256').update(data).digest('hex')
 
 /**
- * Bundle staging and downloaded updates both move `current`; one at a time
- * per userData, or an update could land between a stage's checks and its
- * swap.
+ * Bundle staging and downloaded updates both move the active version; one at
+ * a time per userData, or an update could land between a stage's checks and
+ * its swap.
  */
 function withRuntimeLock<T>(userData: string, run: () => Promise<T>): Promise<T> {
   const previous = locks.get(userData) ?? Promise.resolve()
@@ -127,6 +206,81 @@ function launcher(options: TerminalRuntimeOptions, current: string): string {
     `exec ${quote(path.join(current, 'zn'))} "$@"`,
     '',
   ].join('\n')
+}
+
+/**
+ * Windows: makes `cli/bin/zn.exe` a copy of the active binary and writes its
+ * `zn.desktop.json`. The marker goes first, so the folder never holds a
+ * `zn.exe` this app would not recognise as its own. A `zn.exe` that a
+ * terminal is running cannot be overwritten or deleted, but it can be
+ * renamed: the old copy moves aside and is swept on a later pass, once
+ * nothing runs it.
+ */
+async function syncWindowsLauncher(
+  layout: Layout,
+  binaryPath: string,
+  appPath: string | undefined,
+): Promise<void> {
+  const bin = path.dirname(layout.launcherPath)
+  await fs.mkdir(bin, { recursive: true })
+  const keptAppPath = appPath ?? (await readWindowsSidecar(layout.sidecarPath))?.appPath
+  await atomicWrite(
+    layout.sidecarPath,
+    JSON.stringify({ schemaVersion: 1, ...(keptAppPath ? { appPath: keptAppPath } : {}) }) + '\n',
+    0o644,
+  )
+  const bytes = await fs.readFile(binaryPath)
+  const current = await fs.readFile(layout.launcherPath).catch(() => null)
+  if (!current || digest(current) !== digest(bytes)) {
+    const temporary = `${layout.launcherPath}.${randomUUID()}.tmp`
+    try {
+      await fs.writeFile(temporary, bytes, { mode: 0o755, flag: 'wx' })
+      try {
+        await fs.rename(layout.launcherPath, `${layout.launcherPath}.${randomUUID()}.old`)
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      }
+      await fs.rename(temporary, layout.launcherPath)
+    } finally {
+      await fs.rm(temporary, { force: true })
+    }
+  }
+  for (const entry of await fs.readdir(bin).catch(() => [] as string[])) {
+    if (entry.startsWith('zn.exe.') && entry.endsWith('.old'))
+      await fs.rm(path.join(bin, entry), { force: true }).catch(() => {})
+  }
+}
+
+interface WindowsSidecar {
+  schemaVersion: 1
+  appPath?: string
+}
+
+async function readWindowsSidecar(sidecarPath: string): Promise<WindowsSidecar | null> {
+  try {
+    const value = JSON.parse(await fs.readFile(sidecarPath, 'utf8'))
+    if (value?.schemaVersion !== 1) return null
+    if (value.appPath !== undefined && typeof value.appPath !== 'string') return null
+    return value as WindowsSidecar
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Windows counterpart of readManagedLauncher: a `zn.exe` in `cli/bin` is ours
+ * only with our marker beside it. Null when there is no launcher yet.
+ */
+async function checkWindowsLauncher(layout: Layout): Promise<'absent' | 'managed'> {
+  try {
+    await fs.lstat(layout.launcherPath)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 'absent'
+    throw error
+  }
+  if (!(await readWindowsSidecar(layout.sidecarPath)))
+    throw new Error(`${layout.launcherPath} is not a managed ZenNotes launcher.`)
+  return 'managed'
 }
 
 /** A failed stage never replaces the active runtime or retries a command. */
@@ -177,45 +331,52 @@ async function prepare(
   if (
     manifest.platform !== options.platform ||
     manifest.arch !== options.arch ||
-    !['darwin', 'linux'].includes(options.platform) ||
+    !['darwin', 'linux', 'win32'].includes(options.platform) ||
     !['x64', 'arm64'].includes(options.arch)
   ) {
     throw new Error(
       'The bundled terminal platform or architecture does not match this app.',
     )
   }
-  const base = path.join(options.userData, 'cli')
-  const runtimeRoot = path.join(base, 'terminal')
-  const versions = path.join(runtimeRoot, 'versions')
-  const current = path.join(runtimeRoot, 'current')
-  const launcherPath = path.join(base, 'zn')
-  await fs.mkdir(versions, { recursive: true, mode: 0o700 })
-  await readManagedLauncher(launcherPath)
-  try {
-    if (!(await fs.lstat(current)).isSymbolicLink())
-      throw new Error('The active terminal path is not a managed link.')
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  const layout = layoutFor(options.userData, options.platform)
+  await fs.mkdir(layout.versions, { recursive: true, mode: 0o700 })
+  if (layout.windows) {
+    await checkWindowsLauncher(layout)
+  } else {
+    await readManagedLauncher(layout.launcherPath)
+    try {
+      if (!(await fs.lstat(layout.current)).isSymbolicLink())
+        throw new Error('The active terminal path is not a managed link.')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
+  }
+  const writeLauncher = async (binaryPath: string): Promise<void> => {
+    if (layout.windows) await syncWindowsLauncher(layout, binaryPath, options.appPath)
+    else await atomicWrite(layout.launcherPath, launcher(options, layout.current), 0o755)
   }
 
   // Signing can change upstream bytes. Compare with this bundle's executable;
   // the release archive checksum is verified before packaging.
-  const bytes = await fs.readFile(path.join(options.bundleDir, 'zn'))
+  const bytes = await fs.readFile(path.join(options.bundleDir, layout.binaryName))
   const sha256 = digest(bytes)
   try {
+    const currentDir = await activeVersionDir(layout)
+    if (!currentDir) throw new Error('No active version yet.')
+    const currentBinary = path.join(currentDir, layout.binaryName)
     const installed = JSON.parse(
-      await fs.readFile(path.join(current, 'installed.json'), 'utf8'),
+      await fs.readFile(path.join(currentDir, 'installed.json'), 'utf8'),
     )
     if (
       installed.sha256 === sha256 &&
       installed.version === manifest.version &&
-      digest(await fs.readFile(path.join(current, 'zn'))) === sha256 &&
-      ((await fs.stat(path.join(current, 'zn'))).mode & 0o111) !== 0
+      digest(await fs.readFile(currentBinary)) === sha256 &&
+      (layout.windows || ((await fs.stat(currentBinary)).mode & 0o111) !== 0)
     ) {
-      await atomicWrite(launcherPath, launcher(options, current), 0o755)
+      await writeLauncher(currentBinary)
       return {
-        launcherPath,
-        binaryPath: path.join(current, 'zn'),
+        launcherPath: layout.launcherPath,
+        binaryPath: layout.windows ? currentBinary : path.join(layout.current, 'zn'),
         version: manifest.version,
         sha256,
       }
@@ -228,53 +389,54 @@ async function prepare(
   // allows: a newer CLI that installTerminalUpdate verified and activated
   // stays. Only an intact copy on a protocol this build speaks counts, and a
   // tie goes to the bundle, whose copy carries this build's signature.
-  const active = await readActiveTerminalRuntime(options.userData)
+  const active = await readActiveTerminalRuntime(options.userData, options.platform)
   if (active && (compareTerminalVersions(active.version, manifest.version) ?? 0) > 0) {
-    await atomicWrite(launcherPath, launcher(options, current), 0o755)
+    await writeLauncher(active.binaryPath)
     return active
   }
 
   const binaryPath = await stageAndActivate({
-    runtimeRoot,
+    layout,
     bytes,
     sha256,
     installed: manifest,
-    beforeActivate: () => atomicWrite(launcherPath, launcher(options, current), 0o755),
+    beforeActivate: layout.windows ? undefined : () => writeLauncher(''),
+    afterActivate: layout.windows ? (staged) => writeLauncher(staged) : undefined,
   })
-  return { launcherPath, binaryPath, version: manifest.version, sha256 }
+  return { launcherPath: layout.launcherPath, binaryPath, version: manifest.version, sha256 }
 }
 
 /**
  * Writes a verified copy of `bytes` as a new version, proves it answers the
- * integration probe with the expected protocol and version, then swaps
- * `current` to it in one rename. Anything that fails before the swap leaves
- * the active version untouched. Afterwards only the new version and the one
- * it replaced stay on disk, the latter so a bad release can be rolled back by
+ * integration probe with the expected protocol and version, then makes it the
+ * active version in one rename (of the `current` link, or on Windows of the
+ * `current.json` pointer). Anything that fails before the swap leaves the
+ * active version untouched. Afterwards only the new version and the one it
+ * replaced stay on disk, the latter so a bad release can be rolled back by
  * hand; a running `zn` keeps its open file either way.
  */
 async function stageAndActivate({
-  runtimeRoot,
+  layout,
   bytes,
   sha256,
   installed,
   beforeActivate,
+  afterActivate,
 }: {
-  runtimeRoot: string
+  layout: Layout
   bytes: Buffer
   sha256: string
   installed: Manifest & { installedFrom?: 'update' }
   beforeActivate?: () => Promise<void>
+  afterActivate?: (binaryPath: string) => Promise<void>
 }): Promise<string> {
-  const versions = path.join(runtimeRoot, 'versions')
-  const current = path.join(runtimeRoot, 'current')
-  const previous = await fs
-    .readlink(current)
-    .then((target) => path.resolve(runtimeRoot, target))
-    .catch(() => null)
-  const stage = await fs.mkdtemp(path.join(versions, `${installed.version}-`))
-  const binaryPath = path.join(stage, 'zn')
+  const previous = await activeVersionDir(layout).catch(() => null)
+  const stage = await fs.mkdtemp(path.join(layout.versions, `${installed.version}-`))
+  const binaryPath = path.join(stage, layout.binaryName)
   let activated = false
-  const next = path.join(runtimeRoot, `current.${randomUUID()}.tmp`)
+  const next = layout.windows
+    ? `${layout.pointer}.${randomUUID()}.tmp`
+    : path.join(layout.runtimeRoot, `current.${randomUUID()}.tmp`)
   try {
     await fs.writeFile(binaryPath, bytes, { mode: 0o755, flag: 'wx' })
     if (digest(await fs.readFile(binaryPath)) !== sha256)
@@ -302,16 +464,26 @@ async function stageAndActivate({
       JSON.stringify({ ...installed, sha256 }) + '\n',
     )
     await beforeActivate?.()
-    await fs.symlink(path.relative(runtimeRoot, stage), next)
-    await fs.rename(next, current)
+    if (layout.windows) {
+      await fs.writeFile(
+        next,
+        JSON.stringify({ schemaVersion: 1, version: path.basename(stage) }) + '\n',
+        { mode: 0o600, flag: 'wx' },
+      )
+      await fs.rename(next, layout.pointer)
+    } else {
+      await fs.symlink(path.relative(layout.runtimeRoot, stage), next)
+      await fs.rename(next, layout.current)
+    }
     activated = true
   } finally {
     await fs.rm(next, { force: true })
     if (!activated) await fs.rm(stage, { recursive: true, force: true })
   }
+  await afterActivate?.(binaryPath)
   const keep = new Set([stage, previous].filter((dir): dir is string => dir !== null))
-  for (const entry of await fs.readdir(versions).catch(() => [] as string[])) {
-    const dir = path.join(versions, entry)
+  for (const entry of await fs.readdir(layout.versions).catch(() => [] as string[])) {
+    const dir = path.join(layout.versions, entry)
     if (!keep.has(dir)) await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
   }
   return binaryPath
@@ -334,13 +506,14 @@ export function installTerminalUpdate(options: {
   return withRuntimeLock(options.userData, async () => {
     if (!SUPPORTED_TERMINAL_PROTOCOLS.includes(options.protocol))
       throw new Error(`This version of ZenNotes cannot run zn ${options.version}.`)
-    const active = await readActiveTerminalRuntime(options.userData)
+    const active = await readActiveTerminalRuntime(options.userData, options.platform)
     if (!active) throw new Error('There is no managed zn to update yet.')
     if ((compareTerminalVersions(options.version, active.version) ?? 0) <= 0)
       throw new Error(`zn ${active.version} is already as new as ${options.version}.`)
+    const layout = layoutFor(options.userData, options.platform)
     const sha256 = digest(options.bytes)
     const binaryPath = await stageAndActivate({
-      runtimeRoot: path.join(options.userData, 'cli', 'terminal'),
+      layout,
       bytes: options.bytes,
       sha256,
       installed: {
@@ -351,6 +524,9 @@ export function installTerminalUpdate(options: {
         arch: options.arch,
         installedFrom: 'update',
       },
+      afterActivate: layout.windows
+        ? (staged) => syncWindowsLauncher(layout, staged, undefined)
+        : undefined,
     })
     return { launcherPath: active.launcherPath, binaryPath, version: options.version, sha256 }
   })
@@ -387,13 +563,17 @@ async function readManagedLauncher(launcherPath: string): Promise<string | null>
 /** Retain a verified installed version when a new bundle cannot be activated. */
 export async function readActiveTerminalRuntime(
   userData: string,
+  platform: string = process.platform,
 ): Promise<TerminalRuntime | null> {
-  const launcherPath = path.join(userData, 'cli', 'zn')
-  const current = path.join(userData, 'cli', 'terminal', 'current')
-  const binaryPath = path.join(current, 'zn')
+  const layout = layoutFor(userData, platform)
   try {
+    const currentDir = await activeVersionDir(layout)
+    if (!currentDir) return null
+    const binaryPath = layout.windows
+      ? path.join(currentDir, layout.binaryName)
+      : path.join(layout.current, 'zn')
     const installed = JSON.parse(
-      await fs.readFile(path.join(current, 'installed.json'), 'utf8'),
+      await fs.readFile(path.join(currentDir, 'installed.json'), 'utf8'),
     )
     // The mode check and the digest come from one open handle, so the bytes
     // that are hashed are the bytes whose mode was checked.
@@ -401,21 +581,24 @@ export async function readActiveTerminalRuntime(
     let executable = false
     let bytes: Buffer
     try {
-      executable = Boolean((await binary.stat()).mode & 0o111)
+      executable = layout.windows || Boolean((await binary.stat()).mode & 0o111)
       bytes = await binary.readFile()
     } finally {
       await binary.close()
     }
+    const launcherManaged = layout.windows
+      ? (await checkWindowsLauncher(layout)) === 'managed'
+      : (await readManagedLauncher(layout.launcherPath)) !== null
     if (
       !SUPPORTED_TERMINAL_PROTOCOLS.includes(installed.protocol) ||
       typeof installed.version !== 'string' ||
       !executable ||
       digest(bytes) !== installed.sha256 ||
-      (await readManagedLauncher(launcherPath)) === null
+      !launcherManaged
     )
       return null
     return {
-      launcherPath,
+      launcherPath: layout.launcherPath,
       binaryPath,
       version: installed.version,
       sha256: installed.sha256,

@@ -54,7 +54,7 @@ export interface CliUpdateDeps {
   /** Resolves null for a 404, which means the release carries no manifest. */
   fetchBytes(url: string, limits: { maxBytes: number; timeoutMs: number }): Promise<Buffer | null>
   /** Returns the bytes of the archive's top-level `zn` entry. */
-  extractBinary(archive: Buffer): Promise<Buffer>
+  extractBinary(archive: Buffer, platform: string): Promise<Buffer>
 }
 
 const exec = promisify(execFile)
@@ -123,14 +123,18 @@ export function parseReleaseManifest(bytes: Buffer, platform: string, arch: stri
   if (typeof commit !== 'string' || !/^[0-9a-f]{40}$/.test(commit)) fail()
   if (!artifacts || typeof artifacts !== 'object') fail()
   const goArch = GO_ARCH[arch]
-  if ((platform !== 'darwin' && platform !== 'linux') || !goArch)
+  if ((platform !== 'darwin' && platform !== 'linux' && platform !== 'win32') || !goArch)
     throw new Error('ZenNotes does not manage a CLI on this platform.')
   const artifact = (artifacts as Record<string, unknown>)[`${platform}-${arch}`] as
     | { url?: unknown; sha256?: unknown }
     | undefined
   if (!artifact || typeof artifact !== 'object') fail()
   const v = version as string
-  const expectedUrl = `https://github.com/ZenNotes/tui/releases/download/v${v}/zn_${v}_${platform}_${goArch}.tar.gz`
+  // Windows (#1141): Go calls the platform `windows`, and the archive is a zip.
+  const expectedUrl =
+    platform === 'win32'
+      ? `https://github.com/ZenNotes/tui/releases/download/v${v}/zn_${v}_windows_${goArch}.zip`
+      : `https://github.com/ZenNotes/tui/releases/download/v${v}/zn_${v}_${platform}_${goArch}.tar.gz`
   if (artifact!.url !== expectedUrl) fail()
   if (typeof artifact!.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(artifact!.sha256)) fail()
   return {
@@ -143,18 +147,31 @@ export function parseReleaseManifest(bytes: Buffer, platform: string, arch: stri
 }
 
 /**
- * Reads the archive's top-level `zn` entry to stdout. Archive paths are never
- * extracted to disk, the same rule the packaging stager follows.
+ * Reads the archive's top-level `zn` entry (`zn.exe` in a Windows zip) to
+ * stdout. Archive paths are never extracted to disk, the same rule the
+ * packaging stager follows. On Windows the tar is the bsdtar in System32,
+ * named in full: it reads zip, and a GNU tar earlier on PATH would not.
  */
-export async function extractBinary(archive: Buffer): Promise<Buffer> {
+export async function extractBinary(
+  archive: Buffer,
+  platform: string = process.platform,
+): Promise<Buffer> {
   const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'zennotes-cli-update-'))
   try {
-    const archivePath = path.join(scratch, 'release.tar.gz')
+    const windows = platform === 'win32'
+    const archivePath = path.join(scratch, windows ? 'release.zip' : 'release.tar.gz')
     await fs.writeFile(archivePath, archive, { mode: 0o600 })
-    const { stdout } = await exec('tar', ['-xOzf', archivePath, 'zn'], {
-      encoding: 'buffer',
-      maxBuffer: 256 * 1024 * 1024,
-    })
+    const tar = windows
+      ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe')
+      : 'tar'
+    const { stdout } = await exec(
+      tar,
+      windows ? ['-xOf', archivePath, 'zn.exe'] : ['-xOzf', archivePath, 'zn'],
+      {
+        encoding: 'buffer',
+        maxBuffer: 256 * 1024 * 1024,
+      },
+    )
     if (stdout.length === 0) throw new Error('The CLI release archive has no zn executable.')
     return stdout
   } finally {
@@ -207,7 +224,7 @@ export async function runCliUpdate(
   if (!archive) throw new Error(`The zn ${release.version} download is missing from its release.`)
   if (createHash('sha256').update(archive).digest('hex') !== release.sha256)
     throw new Error(`The zn ${release.version} download does not match its signed checksum.`)
-  const bytes = await deps.extractBinary(archive)
+  const bytes = await deps.extractBinary(archive, deps.platform)
   const updated = await installTerminalUpdate({
     userData: deps.userData,
     bytes,

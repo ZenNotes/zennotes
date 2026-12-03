@@ -403,9 +403,11 @@ export interface CliInstallStatus {
   /** True when an install exists AND points at the wrapper for this
    *  build. False when something else owns the symlink. */
   installedByThisApp: boolean
-  /** Whether this platform supports installing the CLI from Settings.
-   *  False on Windows for now (different install model). */
+  /** Whether this platform supports installing the CLI from Settings. */
   supportedPlatform: boolean
+  /** Windows (#1141): installing adds a folder to the user PATH instead
+   *  of linking into one, and only terminals opened afterwards see it. */
+  pathModel?: 'link' | 'user-path'
 }
 
 export interface RaycastExtensionStatus {

@@ -203,7 +203,35 @@ describe('parseReleaseManifest', () => {
   it('refuses malformed checksums, schemas and platforms', () => {
     expect(() => parseReleaseManifest(manifest('1.1.0', 'XYZ'), platform, arch)).toThrow(/format/)
     expect(() => parseReleaseManifest(Buffer.from('{"schemaVersion":2}'), platform, arch)).toThrow(/format/)
-    expect(() => parseReleaseManifest(manifest('1.1.0', 'b'.repeat(64)), 'win32', 'x64')).toThrow(/platform/)
+    expect(() => parseReleaseManifest(manifest('1.1.0', 'b'.repeat(64)), 'freebsd', 'x64')).toThrow(/platform/)
+  })
+
+  // #1141: the Windows entries use Node's platform name in the key and Go's
+  // in the asset, and the asset is the release's zip.
+  it('reads the Windows entry, a zip named for Go’s windows platform', () => {
+    const winManifest = (key: string, url: string) =>
+      Buffer.from(
+        JSON.stringify({
+          schemaVersion: 1,
+          release: {
+            repository: 'ZenNotes/tui',
+            protocol: 1,
+            version: '1.1.0',
+            commit,
+            artifacts: { [key]: { url, sha256: 'c'.repeat(64) } },
+          },
+        }),
+      )
+    const zip = 'https://github.com/ZenNotes/tui/releases/download/v1.1.0/zn_1.1.0_windows_arm64.zip'
+    expect(parseReleaseManifest(winManifest('win32-arm64', zip), 'win32', 'arm64')).toMatchObject({
+      version: '1.1.0',
+      url: zip,
+      sha256: 'c'.repeat(64),
+    })
+    // The tarball name a Windows asset never has, and Go's name as the key.
+    const tarball = 'https://github.com/ZenNotes/tui/releases/download/v1.1.0/zn_1.1.0_windows_arm64.tar.gz'
+    expect(() => parseReleaseManifest(winManifest('win32-arm64', tarball), 'win32', 'arm64')).toThrow(/format/)
+    expect(() => parseReleaseManifest(winManifest('windows-arm64', zip), 'win32', 'arm64')).toThrow(/format/)
   })
 })
 

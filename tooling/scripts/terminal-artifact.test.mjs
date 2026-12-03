@@ -79,6 +79,85 @@ test('release pins require immutable version, source commit, and checksums', () 
     'https://github.com/ZenNotes/tui/releases/latest/download/zn.tar.gz'
   assert.throws(() => validateTerminalRelease(bad, 'darwin', 'arm64'), /URL/)
 })
+// #1141: Windows. A PE header (MZ, then PE\0\0 and the machine type at the
+// offset stored at 0x3c), a zip asset named for Go's `windows`, and a pin
+// from before zn had Windows entries leaving a Windows package without zn
+// instead of failing its build.
+function windowsExecutable(arch) {
+  const b = Buffer.alloc(256)
+  b.writeUInt16LE(0x5a4d, 0)
+  b.writeUInt32LE(0x80, 0x3c)
+  b.writeUInt32LE(0x00004550, 0x80)
+  b.writeUInt16LE(arch === 'arm64' ? 0xaa64 : 0x8664, 0x84)
+  return b
+}
+test('Windows executables are PE images for the right machine', () => {
+  for (const arch of ['x64', 'arm64']) {
+    assert.doesNotThrow(() =>
+      inspectTerminalBinary(windowsExecutable(arch), 'win32', arch),
+    )
+    assert.throws(
+      () =>
+        inspectTerminalBinary(
+          windowsExecutable(arch),
+          'win32',
+          arch === 'x64' ? 'arm64' : 'x64',
+        ),
+      /architecture/,
+    )
+  }
+  assert.throws(
+    () => inspectTerminalBinary(executable('linux', 'x64'), 'win32', 'x64'),
+    /Windows executable/,
+  )
+})
+test('Windows pins name the release zip, and an older pin without them stages nothing', () => {
+  const pin = (artifacts) => ({
+    schemaVersion: 1,
+    release: {
+      repository: 'ZenNotes/tui',
+      version: '1.0.0',
+      commit: 'a'.repeat(40),
+      protocol: 1,
+      artifacts,
+    },
+  })
+  const zip =
+    'https://github.com/ZenNotes/tui/releases/download/v1.0.0/zn_1.0.0_windows_amd64.zip'
+  assert.equal(
+    validateTerminalRelease(
+      pin({ 'win32-x64': { url: zip, sha256: 'b'.repeat(64) } }),
+      'win32',
+      'x64',
+    ).artifact.url,
+    zip,
+  )
+  assert.throws(
+    () =>
+      validateTerminalRelease(
+        pin({
+          'win32-x64': { url: zip.replace('.zip', '.tar.gz'), sha256: 'b'.repeat(64) },
+        }),
+        'win32',
+        'x64',
+      ),
+    /URL/,
+  )
+  // 0.20.1 and older list only darwin and linux.
+  assert.equal(
+    validateTerminalRelease(
+      pin({
+        'darwin-arm64': {
+          url: 'https://github.com/ZenNotes/tui/releases/download/v1.0.0/zn_1.0.0_darwin_arm64.tar.gz',
+          sha256: 'b'.repeat(64),
+        },
+      }),
+      'win32',
+      'x64',
+    ),
+    null,
+  )
+})
 test('local candidates require opt-in and checksum verification without replacing an existing stage on failure', async () => {
   const root = await mkdtemp(join(tmpdir(), 'zn-artifact-'))
   try {

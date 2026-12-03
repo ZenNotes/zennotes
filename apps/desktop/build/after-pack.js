@@ -53,7 +53,9 @@ async function appSigning(context) {
 
 exports.default = async function afterPack(context) {
   const platform = context.electronPlatformName
-  if (platform === 'darwin' || platform === 'linux') {
+  // Windows joined in 2.97.0 (#1141): the same signed pin, read from the
+  // release's zip, staged as resources/zn-cli/zn.exe.
+  if (platform === 'darwin' || platform === 'linux' || platform === 'win32') {
     const arch = { 1: 'x64', 3: 'arm64' }[context.arch]
     if (!arch) throw new Error(`Unsupported terminal package architecture: ${context.arch}`)
     const localDirectory = process.env.ZENNOTES_TERMINAL_ARTIFACT_DIR

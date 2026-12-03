@@ -160,7 +160,9 @@ const DESKTOP_CAPABILITIES: ZenCapabilities = {
   // CLI install is supported on macOS and Linux via /usr/local/bin or
   // ~/.local/bin symlinks. Windows uses a different model (PATH munging)
   // and is gated to a follow-up.
-  supportsCliInstall: process.platform === 'darwin' || process.platform === 'linux',
+  // Windows since 2.97.0 (#1141): zn.exe in the app's cli\bin, on the user PATH.
+  supportsCliInstall:
+    process.platform === 'darwin' || process.platform === 'linux' || process.platform === 'win32',
   supportsCustomTemplates: true,
   supportsTemplateFolder: true,
   supportsCustomCodeLanguages: true,

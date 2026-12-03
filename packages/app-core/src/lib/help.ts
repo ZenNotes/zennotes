@@ -1786,7 +1786,7 @@ export const HELP_CLI: HelpCard<HelpText>[] = [
     title: 'Install it once from Settings',
     only: 'desktop',
     body:
-      'Open Settings → CLI and click Install. ZenNotes symlinks the bundled wrapper into a usable PATH location, preferring user-writable directories and only asking for admin access when no writable PATH target is available. After that, `zn --help` works in any new terminal. You can also run the install from the command palette via "Install Command-Line Tool (zn)".'
+      'Open Settings → CLI and click Install. ZenNotes symlinks the bundled wrapper into a usable PATH location, preferring user-writable directories and only asking for admin access when no writable PATH target is available. After that, `zn --help` works in any new terminal. On Windows there is no symlink: ZenNotes keeps `zn.exe` in its own `cli\\bin` folder and adds that folder to your user PATH, with no administrator prompt; terminals opened afterwards find `zn`, and Uninstall takes the folder back out of PATH. You can also run the install from the command palette via "Install Command-Line Tool (zn)".'
   },
   {
     title: 'The terminal app and existing installations',

@@ -18,7 +18,8 @@ const LATEST_MANIFEST_URL =
 const FIRST_CHECK_DELAY_MS = 90_000
 const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000
 
-const supported = process.platform === 'darwin' || process.platform === 'linux'
+const supported =
+  process.platform === 'darwin' || process.platform === 'linux' || process.platform === 'win32'
 // A development or perf run can point the check at a served manifest signed
 // by a throwaway key, the same gate the app updater uses for its test feed.
 // Whoever can set these variables can already write the managed CLI folder,
