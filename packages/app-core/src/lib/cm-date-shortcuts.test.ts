@@ -23,6 +23,17 @@ vi.mock('./date-prompt-requests', () => ({
   getDatePromptRequest: () => null
 }))
 
+// jsdom has no layout; inserts scroll the caret into view, so CodeMirror
+// measures text ranges on the next frame.
+Object.defineProperty(Range.prototype, 'getClientRects', {
+  configurable: true,
+  value: () => []
+})
+Object.defineProperty(Range.prototype, 'getBoundingClientRect', {
+  configurable: true,
+  value: () => new DOMRect()
+})
+
 const at = (h: number, m: number) => new Date(2026, 0, 1, h, m)
 
 describe('formatClockTime', () => {
@@ -180,6 +191,39 @@ describe(':today and :date outside Vim (#1140)', () => {
     await done
     expect(view.state.doc.toString()).toBe('Due 2027-05-01 ok')
     expect(view.state.selection.main.head).toBe('Due 2027-05-01'.length)
+  })
+
+  it('both commands and the @ calendar scroll the caret into view', async () => {
+    const flags: boolean[] = []
+    const listener = EditorView.updateListener.of((update) => {
+      for (const tr of update.transactions) if (tr.docChanged) flags.push(tr.scrollIntoView)
+    })
+    view = new EditorView({
+      parent: document.body,
+      state: EditorState.create({ doc: 'Due ', selection: { anchor: 4 }, extensions: listener })
+    })
+    insertTodayAtCursor(view, new Date(2026, 11, 3))
+    promptMocks.promptDate.mockResolvedValue('2027-05-01')
+    await insertPickedDateAtCursor(view)
+    expect(flags).toEqual([true, true])
+
+    // The @ menu's Date… (and /date) drops the trigger, then inserts the pick.
+    view.destroy()
+    flags.length = 0
+    view = new EditorView({
+      parent: document.body,
+      state: EditorState.create({
+        doc: 'meet @date',
+        selection: { anchor: 10 },
+        extensions: listener
+      })
+    })
+    const result = dateShortcutSource(new CompletionContext(view.state, 10, false))!
+    const pick = result.options.find((o) => o.label === 'Date…')!
+    const apply = pick.apply as (view: EditorView, c: Completion, from: number, to: number) => void
+    apply(view, pick, result.from, 10)
+    await vi.waitFor(() => expect(view.state.doc.toString()).toBe('meet 2027-05-01'))
+    expect(flags.at(-1)).toBe(true)
   })
 
   it('insertPickedDateAtCursor leaves the note alone when dismissed', async () => {

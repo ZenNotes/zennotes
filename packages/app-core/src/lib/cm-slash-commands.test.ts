@@ -38,6 +38,17 @@ import {
 } from './cm-slash-commands'
 import { tablePlugin } from './cm-table'
 
+// jsdom has no layout; inserts scroll the caret into view, so CodeMirror
+// measures text ranges on the next frame.
+Object.defineProperty(Range.prototype, 'getClientRects', {
+  configurable: true,
+  value: () => []
+})
+Object.defineProperty(Range.prototype, 'getBoundingClientRect', {
+  configurable: true,
+  value: () => new DOMRect()
+})
+
 type Source = typeof templateSlashCommandSource
 
 function complete(doc: string, source: Source = templateSlashCommandSource) {
@@ -162,6 +173,44 @@ describe('/divider never underlines the line above into a heading', () => {
 
   it('moves a divider typed after text on the same line onto its own block', () => {
     expect(applyDivider('text /d').text).toBe('text \n\n---\n')
+  })
+})
+
+describe('slash inserts keep the caret on screen', () => {
+  // On a phone the editor ends at the keyboard toolbar: a block insert near
+  // the bottom (a divider, a table) put the caret under it unless the edit
+  // asks the view to scroll it into sight.
+  function scrollFlags(doc: string, label: string): boolean[] {
+    const parent = document.createElement('div')
+    document.body.append(parent)
+    const flags: boolean[] = []
+    const view = new EditorView({
+      parent,
+      state: EditorState.create({
+        doc,
+        extensions: EditorView.updateListener.of((update) => {
+          for (const tr of update.transactions) if (tr.docChanged) flags.push(tr.scrollIntoView)
+        })
+      })
+    })
+    const result = slashCommandSource(new CompletionContext(view.state, doc.length, true))
+    const option = result?.options.find((o) => (o.displayLabel ?? o.label) === label)
+    const apply = option?.apply
+    if (typeof apply !== 'function') throw new Error(`expected an apply handler for ${label}`)
+    apply(view, option!, result!.from, view.state.doc.length)
+    view.destroy()
+    parent.remove()
+    return flags
+  }
+
+  it.each([
+    ['Divider', 'line\n/d'],
+    ['Table', 'line\n/table'],
+    ['Task', 'line\n/task'],
+    ['Code block', 'line\n/code'],
+    ['Today', 'line\n/today']
+  ])('%s scrolls the caret into view', (label, doc) => {
+    expect(scrollFlags(doc, label)).toEqual([true])
   })
 })
 

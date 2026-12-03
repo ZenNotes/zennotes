@@ -111,7 +111,8 @@ export function pickDateReplacing(view: EditorView, from: number, to: number): v
       const at = Math.min(from, view.state.doc.length)
       view.dispatch({
         changes: { from: at, insert: iso },
-        selection: { anchor: at + iso.length }
+        selection: { anchor: at + iso.length },
+        scrollIntoView: true
       })
     }
     // A calendar that replaced this one keeps the keyboard.
@@ -151,7 +152,7 @@ function insertDateText(
   // Normal mode cannot rest past the text, so the block lands on its last
   // character, where `p` would leave it.
   const anchor = from + iso.length - (vimNormal ? 1 : 0)
-  view.dispatch({ changes: { from, to, insert: iso }, selection: { anchor } })
+  view.dispatch({ changes: { from, to, insert: iso }, selection: { anchor }, scrollIntoView: true })
 }
 
 /** `:today` and the palette's Insert Today's Date (#1140). */
