@@ -112,6 +112,45 @@ export function validateTerminalRelease(manifest, platform, arch) {
   return { ...pin, artifact }
 }
 
+const transientRenameCodes = new Set(['EPERM', 'EBUSY', 'EACCES'])
+
+/**
+ * A rename that rides out Windows holding a file open for a moment. The
+ * integration probe runs `zn.exe` from the stage folder just before the
+ * folder is renamed into place, and Windows can keep the exe open briefly
+ * after the process exits (and an antivirus scan of a freshly written exe
+ * holds it too). Renaming the folder then fails with EPERM, EBUSY or
+ * EACCES; a windows-11-arm packaging run failed that way (2.97.0, the first
+ * release bundling the Windows zn). On Windows those codes are retried with
+ * a growing pause, about 4.5 seconds in all; anything else, and every error
+ * elsewhere, is thrown at once.
+ */
+export async function renameRetryingOnWindows(
+  from,
+  to,
+  {
+    platform = process.platform,
+    attempts = 10,
+    delayMs = 100,
+    renameImpl = rename,
+    wait = (ms) => new Promise((done) => setTimeout(done, ms)),
+  } = {},
+) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await renameImpl(from, to)
+    } catch (error) {
+      if (
+        platform !== 'win32' ||
+        !transientRenameCodes.has(error?.code) ||
+        attempt >= attempts
+      )
+        throw error
+      await wait(delayMs * attempt)
+    }
+  }
+}
+
 async function checkProbe(binary, manifest) {
   const { stdout } = await exec(binary, ['--desktop-integration'], {
     timeout: 10000,
@@ -165,15 +204,15 @@ async function installStage(output, bytes, license, manifest, probe) {
     )
       await checkProbe(binary, manifest)
     try {
-      await rename(output, retired)
+      await renameRetryingOnWindows(output, retired)
       replaced = true
     } catch (error) {
       if (error.code !== 'ENOENT') throw error
     }
     try {
-      await rename(stage, output)
+      await renameRetryingOnWindows(stage, output)
     } catch (error) {
-      if (replaced) await rename(retired, output)
+      if (replaced) await renameRetryingOnWindows(retired, output)
       throw error
     }
     if (replaced) await rm(retired, { recursive: true, force: true })

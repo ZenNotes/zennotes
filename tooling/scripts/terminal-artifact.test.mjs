@@ -6,9 +6,65 @@ import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import {
   inspectTerminalBinary,
+  renameRetryingOnWindows,
   stageTerminalArtifact,
   validateTerminalRelease,
 } from './terminal-artifact.mjs'
+
+/** A rename that fails with `codes` in turn, then succeeds. */
+function flakyRename(...codes) {
+  const calls = []
+  const renameImpl = async (from, to) => {
+    calls.push([from, to])
+    const code = codes.shift()
+    if (code) throw Object.assign(new Error(`${code}: rename`), { code })
+  }
+  return { calls, renameImpl }
+}
+
+test('on Windows, a rename the probe left locked is retried until it lands', async () => {
+  const { calls, renameImpl } = flakyRename('EPERM', 'EBUSY', 'EACCES')
+  const waits = []
+  await renameRetryingOnWindows('stage', 'zn-cli', {
+    platform: 'win32',
+    renameImpl,
+    wait: async (ms) => waits.push(ms),
+  })
+  assert.equal(calls.length, 4)
+  assert.deepEqual(waits, [100, 200, 300])
+})
+
+test('a rename that stays locked on Windows fails after the last try', async () => {
+  const { calls, renameImpl } = flakyRename(...Array(10).fill('EPERM'))
+  await assert.rejects(
+    renameRetryingOnWindows('stage', 'zn-cli', {
+      platform: 'win32',
+      renameImpl,
+      wait: async () => {},
+    }),
+    { code: 'EPERM' },
+  )
+  assert.equal(calls.length, 10)
+})
+
+test('other errors, and every error off Windows, are thrown at once', async () => {
+  for (const [platform, code] of [
+    ['win32', 'ENOENT'],
+    ['darwin', 'EPERM'],
+    ['linux', 'EBUSY'],
+  ]) {
+    const { calls, renameImpl } = flakyRename(code)
+    await assert.rejects(
+      renameRetryingOnWindows('stage', 'zn-cli', {
+        platform,
+        renameImpl,
+        wait: async () => assert.fail('no retry expected'),
+      }),
+      { code },
+    )
+    assert.equal(calls.length, 1)
+  }
+})
 
 function executable(platform, arch) {
   const b = Buffer.alloc(64)
