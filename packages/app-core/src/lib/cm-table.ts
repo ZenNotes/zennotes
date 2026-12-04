@@ -15,6 +15,7 @@
  */
 import { syntaxTree } from '@codemirror/language'
 import {
+  EditorSelection,
   Prec,
   RangeSetBuilder,
   StateField,
@@ -464,7 +465,8 @@ function commitTable(
   view: EditorView,
   dom: HTMLElement | null,
   table: MarkdownTable,
-  anchor?: number
+  anchor?: number,
+  selection?: { anchor: number; head: number }
 ): void {
   let range: { from: number; to: number } | null = null
   if (dom && dom.isConnected) {
@@ -485,7 +487,51 @@ function commitTable(
   }
   const change = tableWrite(view.state.doc, range, serializeTable(table))
   if (change.insert === view.state.sliceDoc(change.from, change.to)) return
-  view.dispatch({ changes: change })
+  if (!selection) {
+    view.dispatch({ changes: change })
+    return
+  }
+  const changes = view.state.changes(change)
+  view.dispatch({
+    changes,
+    selection: EditorSelection.single(
+      changes.mapPos(selection.anchor, 1),
+      changes.mapPos(selection.head, 1)
+    )
+  })
+}
+
+/**
+ * Where a tap that is taking focus out of a table into the note text has
+ * already put the caret, in document positions; null when the selection is
+ * not in plain note text yet.
+ *
+ * iOS WebKit places the tap's selection before it moves focus, so the table's
+ * focusout commit runs while that selection sits in the DOM, unread by the
+ * editor. The commit's redraw makes CodeMirror record the DOM selection as
+ * seen; the selectionchange that follows looks like no change and is dropped,
+ * and on focus the editor writes its stale caret back over the tap (the first
+ * tap after a cell edit typed at the old caret, once before the frontmatter).
+ * Committing with this selection keeps the tap. Chromium moves focus first and
+ * the selection is still in the cell here, so this returns null there.
+ */
+function tapSelectionLeavingTable(view: EditorView, next: Node | null): { anchor: number; head: number } | null {
+  if (!next || !view.contentDOM.contains(next)) return null
+  const sel = view.contentDOM.ownerDocument.getSelection()
+  if (!sel || !sel.anchorNode || !sel.focusNode) return null
+  const inText = (node: Node): boolean => {
+    const el = node.nodeType === 1 ? (node as Element) : node.parentElement
+    return !!el && view.contentDOM.contains(el) && !!el.closest('.cm-line') && !el.closest('.cm-table-widget')
+  }
+  if (!inText(sel.anchorNode) || !inText(sel.focusNode)) return null
+  try {
+    return {
+      anchor: view.posAtDOM(sel.anchorNode, sel.anchorOffset),
+      head: view.posAtDOM(sel.focusNode, sel.focusOffset)
+    }
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -738,11 +784,11 @@ class TableWidget extends WidgetType {
     })
   }
 
-  private commitIfDirty(): void {
+  private commitIfDirty(selection?: { anchor: number; head: number } | null): void {
     if (!this.dirty) return
     this.syncFromDom()
     this.dirty = false
-    commitTable(this.view, this.dom as HTMLElement, this.model)
+    commitTable(this.view, this.dom as HTMLElement, this.model, undefined, selection ?? undefined)
   }
 
   toDOM(view: EditorView): HTMLElement {
@@ -830,7 +876,7 @@ class TableWidget extends WidgetType {
       const next = event.relatedTarget as Node | null
       if (next && root.contains(next)) return
       if (this.visualMode) this.exitVisual()
-      this.commitIfDirty()
+      this.commitIfDirty(tapSelectionLeavingTable(this.view, next))
     })
 
     return root
