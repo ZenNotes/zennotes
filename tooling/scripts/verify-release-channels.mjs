@@ -2,7 +2,7 @@
 // Verify that every PUBLIC distribution channel is serving the latest ZenNotes
 // release. External package channels (AUR, Homebrew tap) and the website live in
 // separate places from the in-repo `packaging/` source of truth, and have been
-// silently left stale across releases — this check makes that impossible to miss.
+// silently left stale across releases: this check makes that impossible to miss.
 //
 // Usage:
 //   node tooling/scripts/verify-release-channels.mjs            # check against releases/latest
@@ -33,10 +33,21 @@ const SITE_PLATFORMS = [
   'linux-rpm',
 ]
 
+// Unauthenticated calls to api.github.com share a 60-an-hour limit per IP,
+// and GitHub's hosted runners share IPs: the daily run failed on a 403 before
+// checking any channel (2026-11-25, 12-02, 12-04). The workflow passes its own
+// token; a local run uses GITHUB_TOKEN or GH_TOKEN when set and works without.
+// The token goes to api.github.com only, never to the channels themselves.
+const GITHUB_TOKEN = process.env.GITHUB_TOKEN || process.env.GH_TOKEN || ''
+
+function githubApiHeaders() {
+  return GITHUB_TOKEN ? { Authorization: `Bearer ${GITHUB_TOKEN}` } : {}
+}
+
 async function getJson(url, opts = {}) {
   const res = await fetch(url, {
-    headers: { 'User-Agent': 'zennotes-verify-channels', ...(opts.headers ?? {}) },
     ...opts,
+    headers: { 'User-Agent': 'zennotes-verify-channels', ...(opts.headers ?? {}) },
   })
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`)
   return res.json()
@@ -52,12 +63,14 @@ async function getText(url) {
 async function resolveTargetVersion() {
   const arg = process.argv[2]?.replace(/^v/, '')
   if (arg) return arg
-  const rel = await getJson(`https://api.github.com/repos/${REPO}/releases/latest`)
+  const rel = await getJson(`https://api.github.com/repos/${REPO}/releases/latest`, {
+    headers: githubApiHeaders(),
+  })
   return String(rel.tag_name).replace(/^v/, '')
 }
 
 // --- individual channel probes -------------------------------------------
-// Each returns { found: string|null } — the version the channel currently
+// Each returns { found: string|null }: the version the channel currently
 // serves, or null when the channel is not applicable yet (NA).
 const CHANNELS = {
   async 'Homebrew tap'() {

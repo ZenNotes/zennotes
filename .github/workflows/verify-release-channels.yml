@@ -32,5 +32,9 @@ jobs:
           node-version: 22
 
       # The script uses only Node built-ins (global fetch), so no install needed.
+      # The token lifts the releases/latest lookup off the shared unauthenticated
+      # API limit, which runners hit (a 403 before any channel was checked).
       - name: Verify channels
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: node tooling/scripts/verify-release-channels.mjs ${{ inputs.version }}
