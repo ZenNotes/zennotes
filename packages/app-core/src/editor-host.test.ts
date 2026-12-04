@@ -158,6 +158,25 @@ describe('public editor host integration', () => {
     expect(view.dom.style.getPropertyValue('--zen-editor-host-bottom-inset')).toBe('')
   })
 
+  it('ends the menu space at the top of the bottom overlay', async () => {
+    const s = await setup()
+    const { hostTooltipSpace } = await import('./lib/editor-host')
+    const root = document.documentElement
+    vi.spyOn(root, 'clientHeight', 'get').mockReturnValue(320)
+    vi.spyOn(root, 'clientWidth', 'get').mockReturnValue(400)
+    const view = s.createView()
+    // No host overlay: the whole window, as CodeMirror's default.
+    expect(hostTooltipSpace(view)).toEqual({ top: 0, left: 0, right: 400, bottom: 320 })
+    const host = s.installEditorHost({ measureBottomInsets: () => ({ scroll: 60 }) })
+    const flush = measureQueue(view)
+    host.refresh()
+    await flush()
+    // The scroller ends at 300 and its last 60px sit under the toolbar.
+    expect(hostTooltipSpace(view)).toEqual({ top: 0, left: 0, right: 400, bottom: 240 })
+    host.dispose()
+    expect(hostTooltipSpace(view).bottom).toBe(320)
+  })
+
   it('clamps invalid insets and recovers from host measurement failures', async () => {
     const s = await setup()
     const view = s.createView()

@@ -1,5 +1,5 @@
 import { Compartment, type Extension } from '@codemirror/state'
-import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view'
+import { EditorView, ViewPlugin, tooltips, type Rect, type ViewUpdate } from '@codemirror/view'
 import type { EditorBounds, EditorHostOptions, EditorHostRegistration } from '../editor'
 
 const hostCompartment = new Compartment()
@@ -112,6 +112,21 @@ class HostView {
 
 const hostPlugin = ViewPlugin.fromClass(HostView)
 
+/** The window, minus what the host's bottom overlay (the phone's keyboard
+ *  toolbar) covers. CodeMirror's default space runs to the bottom of the window,
+ *  so a slash or completion menu on the last line above the toolbar opened
+ *  downward, under it. With the toolbar taken out it flips above the line. */
+export function hostTooltipSpace(view: EditorView): Rect {
+  const root = view.dom.ownerDocument.documentElement
+  const space = { top: 0, left: 0, right: root.clientWidth, bottom: root.clientHeight }
+  const covered = view.plugin(hostPlugin)?.scrollBottom ?? 0
+  if (covered > 0) {
+    const overlayTop = view.scrollDOM.getBoundingClientRect().bottom - covered
+    space.bottom = Math.max(space.top, Math.min(space.bottom, overlayTop))
+  }
+  return space
+}
+
 function configuration(): Extension {
   return [
     active?.options.nativeTyping ? EditorView.contentAttributes.of(nativeTyping) : [],
@@ -120,7 +135,8 @@ function configuration(): Extension {
           insetTheme,
           EditorView.scrollMargins.of((view) => ({
             bottom: view.plugin(hostPlugin)?.scrollBottom ?? 0
-          }))
+          })),
+          tooltips({ tooltipSpace: hostTooltipSpace })
         ]
       : []
   ]
