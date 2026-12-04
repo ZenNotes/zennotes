@@ -2,9 +2,10 @@ import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdir, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CloudServiceRequestError } from '@zennotes/cloud-node/cloud-sync-client'
 import { rootFingerprint } from '@zennotes/cloud-node/cloud-sync-service'
+import { CloudAutoSyncController } from '@zennotes/shared-domain/cloud-auto-sync'
 import { EXIT } from './errors'
 import { claimRequest, leaveRequest, takeAnswer, waitingRequests, type HandoverWork } from './handover'
 import { acquireFolderLock } from './lock'
@@ -1918,12 +1919,21 @@ describe('sync --watch', () => {
     cloud.writeFromElsewhere('vault-1', 'FromPhone.md', '# From a phone\n')
     await until(async () => (await box.read('notes', 'FromPhone.md')) === '# From a phone\n')
 
-    // Files that never sync are not a reason to run.
-    const before = cloud.requests.filter((request) => request === 'changes').length
-    changed('.git/index')
-    changed('.zennotes/cache.db')
-    await new Promise((resolve) => setTimeout(resolve, 120))
-    expect(cloud.requests.filter((request) => request === 'changes').length).toBe(before)
+    // Files that never sync are not a reason to run. The watcher asks for a
+    // run in the same tick as the event, so what each event asks for is seen
+    // here at once. Counting Cloud requests over a wait would also count a
+    // run queued by an earlier event, or the run every second.
+    const asked = vi.spyOn(CloudAutoSyncController.prototype, 'request')
+    try {
+      changed('.git/index')
+      changed('.zennotes/cache.db')
+      expect(asked).not.toHaveBeenCalled()
+      // A file that syncs is, which shows the events above reached the filter.
+      changed('Hello.md')
+      expect(asked.mock.calls).toEqual([['local-change']])
+    } finally {
+      asked.mockRestore()
+    }
 
     stop.abort()
     const result = await running
