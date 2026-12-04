@@ -414,9 +414,30 @@ export function tableRangeAt(view: EditorView, pos: number): { from: number; to:
 const lastFocusedTable = new WeakMap<EditorView, { el: HTMLElement; anchor: number }>()
 const focusTrackedViews = new WeakSet<EditorView>()
 
+/** The last touch or mouse press in the editor: where and when. */
+const lastPress = new WeakMap<EditorView, { target: Node; at: number }>()
+/** A press this recent is the one moving focus (a tap's focus move follows its
+ *  touchstart by about 100 ms on iOS). */
+const PRESS_FOCUS_WINDOW_MS = 1000
+
+/** True when a touch or mouse press on the note text is what is moving focus. */
+function pressInNoteText(view: EditorView): boolean {
+  const press = lastPress.get(view)
+  return !!press && Date.now() - press.at < PRESS_FOCUS_WINDOW_MS && inNoteText(view, press.target)
+}
+
 function trackTableFocus(view: EditorView): void {
   if (focusTrackedViews.has(view)) return
   focusTrackedViews.add(view)
+  for (const type of ['touchstart', 'mousedown']) {
+    view.contentDOM.addEventListener(
+      type,
+      (event) => {
+        if (event.target instanceof Node) lastPress.set(view, { target: event.target, at: Date.now() })
+      },
+      true
+    )
+  }
   view.contentDOM.addEventListener('focusin', (event) => {
     const widget = (event.target as HTMLElement | null)?.closest?.<HTMLElement>('.cm-table-widget')
     if (!widget) {
@@ -501,38 +522,31 @@ function commitTable(
   })
 }
 
-/**
- * Where a tap that is taking focus out of a table into the note text has
- * already put the caret, in document positions; null when the selection is
- * not in plain note text yet.
- *
- * iOS WebKit places the tap's selection before it moves focus, so the table's
- * focusout commit runs while that selection sits in the DOM, unread by the
- * editor. The commit's redraw makes CodeMirror record the DOM selection as
- * seen; the selectionchange that follows looks like no change and is dropped,
- * and on focus the editor writes its stale caret back over the tap (the first
- * tap after a cell edit typed at the old caret, once before the frontmatter).
- * Committing with this selection keeps the tap. Chromium moves focus first and
- * the selection is still in the cell here, so this returns null there.
- */
-function tapSelectionLeavingTable(view: EditorView, next: Node | null): { anchor: number; head: number } | null {
-  if (!next || !view.contentDOM.contains(next)) return null
+/** True when `node` is in the note's own text: inside a line, outside any table. */
+function inNoteText(view: EditorView, node: Node | null): boolean {
+  if (!node) return false
+  const el = node.nodeType === 1 ? (node as Element) : node.parentElement
+  return !!el && view.contentDOM.contains(el) && !!el.closest('.cm-line') && !el.closest('.cm-table-widget')
+}
+
+/** The DOM selection in document positions when it sits in the note's own
+ *  text; null while it is still in a table, or anywhere else. */
+function noteTextSelection(view: EditorView): { anchor: number; head: number } | null {
   const sel = view.contentDOM.ownerDocument.getSelection()
-  if (!sel || !sel.anchorNode || !sel.focusNode) return null
-  const inText = (node: Node): boolean => {
-    const el = node.nodeType === 1 ? (node as Element) : node.parentElement
-    return !!el && view.contentDOM.contains(el) && !!el.closest('.cm-line') && !el.closest('.cm-table-widget')
-  }
-  if (!inText(sel.anchorNode) || !inText(sel.focusNode)) return null
+  if (!sel || !inNoteText(view, sel.anchorNode) || !inNoteText(view, sel.focusNode)) return null
   try {
     return {
-      anchor: view.posAtDOM(sel.anchorNode, sel.anchorOffset),
-      head: view.posAtDOM(sel.focusNode, sel.focusOffset)
+      anchor: view.posAtDOM(sel.anchorNode!, sel.anchorOffset),
+      head: view.posAtDOM(sel.focusNode!, sel.focusOffset)
     }
   } catch {
     return null
   }
 }
+
+/** How long a commit held for a tap waits for the tap to end (no click: a
+ *  long press or a drag). */
+const TAP_COMMIT_WAIT_MS = 600
 
 /**
  * A rendered table cell a command acts on in place of the editor's caret.
@@ -784,11 +798,67 @@ class TableWidget extends WidgetType {
     })
   }
 
-  private commitIfDirty(selection?: { anchor: number; head: number } | null): void {
+  private commitIfDirty(anchor?: number, selection?: { anchor: number; head: number } | null): void {
+    this.cancelTapCommit?.()
     if (!this.dirty) return
     this.syncFromDom()
     this.dirty = false
-    commitTable(this.view, this.dom as HTMLElement, this.model, undefined, selection ?? undefined)
+    commitTable(this.view, this.dom as HTMLElement, this.model, anchor, selection ?? undefined)
+  }
+
+  /** Stops a commit that `commitAfterTap` is holding; the edit stays dirty. */
+  private cancelTapCommit: (() => void) | null = null
+  /** The table's position when a held commit started, for a widget torn down meanwhile. */
+  private tapCommitAnchor: number | undefined
+
+  /**
+   * Commit an edited table once a tap from one of its cells into the note text
+   * has placed its caret, instead of on the focusout itself.
+   *
+   * iOS WebKit moves focus on a tap first and places the caret at the end of
+   * the tap. Committing on the focusout rebuilt this widget in between, so the
+   * selection fell back to the widget's slot, WebKit never placed the tapped
+   * caret, and the editor wrote its old caret back: the first tap after a cell
+   * edit typed at the old caret, once before the frontmatter (2.97.0 iPhone
+   * walk; traced on the simulator). With no edit there is no rebuild and the tap
+   * lands, so holding the commit until the caret is in the text keeps the tap.
+   *
+   * The commit runs on the first of: the tap's click (WebKit has placed the
+   * caret by then; the commit carries that selection, read from the DOM, so it
+   * holds before the editor reads it), a key press or input (before it reaches
+   * the document), or TAP_COMMIT_WAIT_MS. Not a selectionchange: the editor
+   * writes its own caret 10 ms after focus, which can come before the tap ends.
+   * Focus coming back into the table cancels it and the edit commits on the
+   * next focusout.
+   */
+  private commitAfterTap(): void {
+    if (!this.dirty || this.cancelTapCommit) return
+    const view = this.view
+    const doc = view.contentDOM.ownerDocument
+    let anchor: number | undefined
+    try {
+      anchor = this.dom ? view.posAtDOM(this.dom) : undefined
+    } catch {
+      anchor = undefined
+    }
+    this.tapCommitAnchor = anchor
+    const stop = (): void => {
+      clearTimeout(timer)
+      doc.removeEventListener('click', commit, true)
+      doc.removeEventListener('keydown', commit, true)
+      doc.removeEventListener('beforeinput', commit, true)
+      this.cancelTapCommit = null
+      this.tapCommitAnchor = undefined
+    }
+    const commit = (): void => {
+      stop()
+      this.commitIfDirty(anchor, noteTextSelection(view))
+    }
+    const timer = setTimeout(commit, TAP_COMMIT_WAIT_MS)
+    doc.addEventListener('click', commit, true)
+    doc.addEventListener('keydown', commit, true)
+    doc.addEventListener('beforeinput', commit, true)
+    this.cancelTapCommit = stop
   }
 
   toDOM(view: EditorView): HTMLElement {
@@ -871,13 +941,17 @@ class TableWidget extends WidgetType {
     wrapper.append(addCol, addRow)
     root.append(wrapper)
 
-    // Commit when focus leaves the whole widget.
+    // Commit when focus leaves the whole widget; into the note text, once the
+    // tap's caret has landed (see commitAfterTap).
     root.addEventListener('focusout', (event) => {
       const next = event.relatedTarget as Node | null
       if (next && root.contains(next)) return
       if (this.visualMode) this.exitVisual()
-      this.commitIfDirty(tapSelectionLeavingTable(this.view, next))
+      const intoText = next && (next === this.view.contentDOM || inNoteText(this.view, next))
+      if (intoText && pressInNoteText(this.view)) this.commitAfterTap()
+      else this.commitIfDirty()
     })
+    root.addEventListener('focusin', () => this.cancelTapCommit?.())
 
     return root
   }
@@ -2562,8 +2636,9 @@ class TableWidget extends WidgetType {
 
   destroy(): void {
     this.linkPicker?.close()
-    // Flush any uncommitted edits if the widget is torn down while focused.
-    this.commitIfDirty()
+    // Flush any uncommitted edits if the widget is torn down while focused, or
+    // while a commit waits for a tap to land.
+    this.commitIfDirty(this.tapCommitAnchor)
     this.dom = null
   }
 }
