@@ -68,6 +68,19 @@ jobs:
           go-version: stable
           cache: false
 
+      # proxy.golang.org sometimes resets the HTTP/2 stream mid-download
+      # (INTERNAL_ERROR on macOS runners); retry the fetch before building.
+      - name: Download Go modules
+        working-directory: .znserver
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if go mod download; then exit 0; fi
+            echo "go mod download failed (attempt $attempt of 3)"
+            [ "$attempt" -lt 3 ] && sleep $((attempt * 15))
+          done
+          exit 1
+
       - name: Build the server
         working-directory: .znserver
         run: go build -trimpath -o "$ZENNOTES_SERVER_CONTRACT_BINARY" ./cmd/zennotes-server
