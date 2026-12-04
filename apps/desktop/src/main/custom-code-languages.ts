@@ -530,27 +530,51 @@ export async function customCodeLanguageRevealTarget(
 }
 
 let watcher: ReturnType<typeof chokidar.watch> | null = null;
+// Reports belong to the watcher that saw the edit, and only while it is still
+// the current one (as in custom-themes.ts). A stop or a restart clears the
+// pending debounce, and a watcher that is no longer current drops whatever
+// still reaches it. Without this a report could land after a stop: on a CI
+// runner (2026-12-04) it read the config dir after the test had torn down
+// ZENNOTES_CONFIG_DIR and failed the run with an unhandled rejection.
+let pendingReport: ReturnType<typeof setTimeout> | null = null;
+
+function clearPendingReport(): void {
+  if (pendingReport) clearTimeout(pendingReport);
+  pendingReport = null;
+}
 
 export function startWatchingCustomCodeLanguages(
   onChange: (languages: CustomCodeLanguage[]) => void,
 ): void {
+  const dir = getCustomCodeLanguagesDir();
   void watcher?.close();
-  let timer: ReturnType<typeof setTimeout> | null = null;
+  clearPendingReport();
+  const current = (): boolean => watcher === w;
   const fire = (): void => {
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(() => {
-      timer = null;
-      void listCustomCodeLanguages().then(onChange);
+    if (!current()) return;
+    clearPendingReport();
+    pendingReport = setTimeout(() => {
+      pendingReport = null;
+      if (!current()) return;
+      listCustomCodeLanguages().then(
+        (languages) => {
+          if (current()) onChange(languages);
+        },
+        (error) => {
+          if (current()) console.warn("[zen] could not list language packs:", error);
+        },
+      );
     }, 200);
   };
-  watcher = chokidar.watch(getCustomCodeLanguagesDir(), {
+  const w = chokidar.watch(dir, {
     ignoreInitial: true,
     depth: 1,
     // A pack folder the app cannot read costs that folder, not the watcher.
     ignorePermissionErrors: true,
     awaitWriteFinish: { stabilityThreshold: 200, pollInterval: 50 },
   });
-  watcher
+  watcher = w;
+  w
     .on("add", fire)
     .on("change", fire)
     .on("unlink", fire)
@@ -565,6 +589,9 @@ export function startWatchingCustomCodeLanguages(
 
 /** Test/teardown hook: stop the language packs watcher. */
 export async function stopWatchingCustomCodeLanguages(): Promise<void> {
-  await watcher?.close().catch(() => {});
+  // No longer current before the close, so nothing it reports meanwhile lands.
+  const stopping = watcher;
   watcher = null;
+  clearPendingReport();
+  await stopping?.close().catch(() => {});
 }

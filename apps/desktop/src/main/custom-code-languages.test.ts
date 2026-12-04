@@ -212,6 +212,33 @@ describe("custom code languages watcher", () => {
     },
     15_000,
   );
+
+  // A report still pending at the stop fired after the test had torn down
+  // ZENNOTES_CONFIG_DIR and failed a CI run (2026-12-04, unhandled rejection
+  // reading app.getPath).
+  it("reports nothing after the watcher stops", async () => {
+    const dir = await ensureCustomCodeLanguagesDir();
+    await mkdir(join(dir, "busy"));
+    const sleep = (ms: number): Promise<void> =>
+      new Promise((resolve) => setTimeout(resolve, ms));
+    // chokidar reports an edit once it has settled (about 250 ms here), and
+    // the report then waits out its 200 ms debounce. A stop somewhere in
+    // between must cancel it; stepping the stop across that window hits it on
+    // any machine's timing.
+    const late: number[] = [];
+    for (let delay = 150; delay <= 650; delay += 50) {
+      let reports = 0;
+      startWatchingCustomCodeLanguages(() => reports++);
+      await sleep(150);
+      await writeFile(join(dir, "busy", "manifest.json"), `{"n":${delay}}\n`);
+      await sleep(delay);
+      await stopWatchingCustomCodeLanguages();
+      const atStop = reports;
+      await sleep(450);
+      if (reports !== atStop) late.push(delay);
+    }
+    expect(late).toEqual([]);
+  }, 30_000);
 });
 
 describe("grammar vetting", () => {
