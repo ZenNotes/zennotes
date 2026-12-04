@@ -708,6 +708,55 @@ describe('tablePlugin', () => {
   })
 })
 
+// iOS WebKit puts a tap's selection in the note text before it moves focus out
+// of the cell, so the cell's commit runs with that selection unread. The first
+// tap after a cell edit then typed at the old caret, once before the
+// frontmatter (found in the 2.97.0 iPhone walk).
+describe('leaving an edited cell for the note text', () => {
+  function editFirstCell(view: EditorView): HTMLElement {
+    const cell = view.dom.querySelector<HTMLElement>(
+      '.cm-table-widget [data-row="0"][data-col="0"]'
+    )!
+    cell.focus()
+    cell.textContent = 'Alicex'
+    cell.dispatchEvent(new Event('input', { bubbles: true }))
+    return cell
+  }
+
+  function outroText(view: EditorView): Node {
+    const line = [...view.contentDOM.querySelectorAll('.cm-line')].find((l) =>
+      l.textContent?.startsWith('Outro')
+    )!
+    const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT)
+    return walker.nextNode()!
+  }
+
+  it('keeps a tap that placed the caret before focus moved (WebKit order)', () => {
+    const view = mount(TABLE_DOC)
+    view.dispatch({ selection: { anchor: 0 } })
+    editFirstCell(view)
+    window.getSelection()!.setBaseAndExtent(outroText(view), 3, outroText(view), 3)
+    view.contentDOM.focus()
+
+    const doc = view.state.doc.toString()
+    expect(doc).toContain('| Alicex |')
+    expect(view.state.selection.main.head).toBe(doc.indexOf('Outro') + 3)
+    view.destroy()
+  })
+
+  it('leaves the caret alone when the selection is still in the cell (Chromium order)', () => {
+    const view = mount(TABLE_DOC)
+    view.dispatch({ selection: { anchor: 0 } })
+    const cell = editFirstCell(view)
+    selectCellText(cell)
+    view.contentDOM.focus()
+
+    expect(view.state.doc.toString()).toContain('| Alicex |')
+    expect(view.state.selection.main.head).toBe(0)
+    view.destroy()
+  })
+})
+
 describe('vim word motions (cell cursor)', () => {
   const t = 'foo bar baz'
   it('w moves to the next word start', () => {
