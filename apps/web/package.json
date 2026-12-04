@@ -32,7 +32,7 @@
     "@myriaddreamin/typst-ts-web-compiler": "^0.7.0",
     "@myriaddreamin/typst.ts": "^0.7.0",
     "@replit/codemirror-vim": "^6.4.0",
-    "@terrastruct/d2": "0.1.33",
+    "@terrastruct/d2": "0.3.0",
     "@xyflow/react": "^12.12.1",
     "@zennotes/app-core": "*",
     "@zennotes/bridge-contract": "*",

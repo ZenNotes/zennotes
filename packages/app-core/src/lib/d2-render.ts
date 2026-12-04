@@ -8,9 +8,11 @@
  *
  * Three things here are not optional:
  *
- *   - One request at a time. The wrapper keeps a single pending callback per
- *     worker, so a second call made before the first settles overwrites it and
- *     the first never settles. Every call goes through `enqueue`.
+ *   - One request at a time. Up to 0.1 the wrapper kept a single pending
+ *     callback per worker, so a second call made before the first settled
+ *     overwrote it and the first never settled. 0.3 matches replies by id,
+ *     but the compiler is still one Go instance, so every call still goes
+ *     through `enqueue` and diagrams draw in the order they were asked for.
  *   - Sanitizing. D2 passes the HTML of a Markdown label straight into the SVG
  *     (an `<img onerror>` in a label arrives intact), draws `icon:` as an
  *     `<image>` that fetches its URL, and wraps `link:` in an `<a>`. A note must
@@ -20,9 +22,11 @@
  *   - Colour comes from the theme. D2 paints through classes (`fill-N1`,
  *     `stroke-B1` and so on) that `index.css` maps onto the `--z-*` tokens, so a
  *     diagram matches the app and a theme switch repaints it without a redraw.
- *     A diagram that picks a D2 theme of its own (`theme-id` in `d2-config`)
- *     keeps it: the result says so, and the caller leaves the mapping off.
+ *     A diagram that picks a D2 theme of its own (`theme` or `dark-theme` in
+ *     `d2-config`, or their overrides) keeps it: the result says so, and the
+ *     caller leaves the mapping off.
  */
+import type { RenderOptions } from '@terrastruct/d2'
 import DOMPurify, { type DOMPurify as DOMPurifyInstance } from 'dompurify'
 
 type D2Module = typeof import('./d2-runtime')
@@ -74,9 +78,24 @@ function remember(key: string, result: D2RenderResult): D2RenderResult {
   return result
 }
 
-/** A `d2-config` that names a theme of D2's own wins over the app palette. */
-export function d2SourceSetsTheme(source: string): boolean {
-  return /(^|[\s{;])(dark-)?theme-(id|overrides)\s*:/m.test(source)
+/** The theme keys of D2's compiled render options. Unset ones arrive as null,
+ *  which the package's typings leave out. */
+type ThemeOptions = {
+  [K in 'themeID' | 'darkThemeID' | 'themeOverrides' | 'darkThemeOverrides']?: RenderOptions[K] | null
+}
+
+/** A `d2-config` that names a theme of D2's own wins over the app palette.
+ *  Read from the options D2 compiled out of it rather than from the source:
+ *  0.3 spells the keys `theme` and `dark-theme` (with `theme-id` and
+ *  `dark-theme-id` kept as deprecated aliases), and a shape may well be called
+ *  `theme`. Theme 0 is D2's default, so naming it changes nothing. */
+export function d2OptionsSetTheme(options: ThemeOptions): boolean {
+  return (
+    Boolean(options.themeID) ||
+    options.darkThemeID != null ||
+    options.themeOverrides != null ||
+    options.darkThemeOverrides != null
+  )
 }
 
 function sourceSets(source: string, key: string): boolean {
@@ -144,7 +163,7 @@ async function compileAndRender(source: string): Promise<D2RenderResult> {
       ...(sourceSets(source, 'pad') ? {} : { pad: 16 })
     })
   )
-  return { ok: true, svg: sanitizeD2Svg(svg), ownTheme: d2SourceSetsTheme(source) }
+  return { ok: true, svg: sanitizeD2Svg(svg), ownTheme: d2OptionsSetTheme(compiled.renderOptions) }
 }
 
 let idSeq = 0

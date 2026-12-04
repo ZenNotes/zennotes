@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-// The real runtime is an 8 MB WebAssembly build; these tests drive a stand-in
-// with the same one-callback-per-worker contract, which is what the queue in
-// d2-render exists for.
+// The real runtime is a large WebAssembly build; these tests drive a stand-in
+// with the one-callback-per-worker contract of @terrastruct/d2 0.1, stricter
+// than 0.3's, which is what the queue in d2-render was built against.
 const runtime = vi.hoisted(() => {
   const calls: { kind: 'compile' | 'render'; arg: unknown }[] = []
   let pending: ((value: unknown) => void) | null = null
@@ -23,7 +23,8 @@ const runtime = vi.hoisted(() => {
     compile(source: string): Promise<unknown> {
       calls.push({ kind: 'compile', arg: source })
       if (source.includes('->-')) return Promise.reject(new Error(JSON.stringify([{ errmsg: 'index:2:3: unexpected text' }])))
-      return settle({ diagram: { source }, renderOptions: { pad: 100, themeID: 0 } })
+      const themeID = /theme: (\d+)/.exec(source)?.[1]
+      return settle({ diagram: { source }, renderOptions: { pad: 100, themeID: themeID ? Number(themeID) : 0, darkThemeID: null } })
     }
     render(diagram: { source: string }, options: unknown): Promise<unknown> {
       calls.push({ kind: 'render', arg: options })
@@ -38,7 +39,7 @@ const runtime = vi.hoisted(() => {
 
 vi.mock('./d2-runtime', () => ({ D2: runtime.D2, createD2: async () => new runtime.D2() }))
 
-import { d2SourceSetsTheme, formatD2Error, peekD2Svg, renderD2Svg, sanitizeD2Svg, withUniqueD2Ids } from './d2-render'
+import { d2OptionsSetTheme, formatD2Error, peekD2Svg, renderD2Svg, sanitizeD2Svg, withUniqueD2Ids } from './d2-render'
 
 beforeEach(() => {
   runtime.calls.length = 0
@@ -84,12 +85,27 @@ describe('renderD2Svg', () => {
   })
 })
 
-describe('d2SourceSetsTheme', () => {
+describe('d2OptionsSetTheme', () => {
+  // The shapes are what @terrastruct/d2 0.3 compiles out of each d2-config.
+  const unset = { themeID: 0, darkThemeID: null, themeOverrides: null, darkThemeOverrides: null }
+
   it('lets a diagram that picks a D2 theme keep it', () => {
-    expect(d2SourceSetsTheme('vars: {\n  d2-config: {\n    theme-id: 300\n  }\n}\na -> b')).toBe(true)
-    expect(d2SourceSetsTheme('vars: { d2-config: { dark-theme-id: 200 } }')).toBe(true)
-    expect(d2SourceSetsTheme('a -> b: theme-id is just words')).toBe(false)
-    expect(d2SourceSetsTheme('a -> b')).toBe(false)
+    expect(d2OptionsSetTheme({ ...unset, themeID: 300 })).toBe(true)
+    expect(d2OptionsSetTheme({ ...unset, darkThemeID: 200 })).toBe(true)
+    expect(d2OptionsSetTheme({ ...unset, themeOverrides: { b1: '#ff0000' } })).toBe(true)
+    expect(d2OptionsSetTheme({ ...unset, darkThemeOverrides: { b1: '#ff0000' } })).toBe(true)
+  })
+
+  it('leaves a diagram without one, or with D2\'s default, in the app palette', () => {
+    expect(d2OptionsSetTheme(unset)).toBe(false)
+    expect(d2OptionsSetTheme({})).toBe(false)
+  })
+
+  it('is what renderD2Svg reports', async () => {
+    const own = await renderD2Svg('vars: { d2-config: { theme: 300 } }\na -> b')
+    const plain = await renderD2Svg('theme: Theme\ntheme -> app')
+    expect(own.ok && own.ownTheme).toBe(true)
+    expect(plain.ok && plain.ownTheme).toBe(false)
   })
 })
 
