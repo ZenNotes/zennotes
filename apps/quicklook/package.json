@@ -53,15 +53,15 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
-    "@types/node": "^22.10.5",
+    "@types/node": "^22.20.7",
     "@types/react": "^18.3.17",
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^4.3.4",
-    "autoprefixer": "^10.7.0",
-    "postcss": "^8.5.10",
+    "autoprefixer": "^10.7.1",
+    "postcss": "^8.5.34",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.7.2",
-    "vite": "^6.4.3",
+    "vite": "^6.4.6",
     "vitest": "^3.2.6"
   }
 }
