@@ -43,7 +43,8 @@ jobs:
           echo "::group::layout"
           test -x "$bin" && echo "ok: wrapper executable ($bin)"
           test -x "$app" && echo "ok: app binary present"
-          test -f result-desktop/share/applications/zennotes-desktop.desktop && echo "ok: desktop entry installed"
+          test -f result-desktop/share/applications/zennotes.desktop && echo "ok: portal desktop entry installed"
+          grep -Fxq 'Exec=zennotes-desktop %U' result-desktop/share/applications/zennotes.desktop
           ls result-desktop/share/icons/hicolor/*/apps/zennotes-desktop.png >/dev/null && echo "ok: icons installed"
           if [ -e result-desktop/share/zennotes/chrome-sandbox ]; then
             echo "FAIL: SUID chrome-sandbox was not removed"; exit 1
