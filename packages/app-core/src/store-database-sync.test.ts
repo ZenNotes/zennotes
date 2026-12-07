@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // Record pages mirror their database row's fields as frontmatter (the table is
 // the source of truth). Editing the table — a cell value or an added field —
@@ -78,8 +78,18 @@ async function loadStore() {
   return import('./store')
 }
 
+// A table edit to an open record page schedules the page's debounced save.
+// The tests end before it fires, so with real timers it ran after jsdom was
+// torn down ("window is not defined") and failed the suite as an unhandled
+// rejection. Fake timers keep it inside the test and drop it afterwards.
 beforeEach(() => {
   vi.restoreAllMocks()
+  vi.useFakeTimers()
+})
+
+afterEach(() => {
+  vi.clearAllTimers()
+  vi.useRealTimers()
 })
 
 describe('record page ↔ table sync (table is the source)', () => {
