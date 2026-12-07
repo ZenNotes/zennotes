@@ -1580,3 +1580,70 @@ describe("cloudSyncNeedsUser (the status bar shows for it even when turned off)"
     expect(cloudSyncNeedsUser({ ...quiet, phase: "ready", settingsConflict: {} as never })).toBe(true);
   });
 });
+
+describe("a parked settings copy that only differs in its bytes (#1159)", () => {
+  const conflict = (cloudSettings: Record<string, unknown>) => ({
+    path: ".zennotes/vault.json",
+    cloud_path: ".zennotes/vault.cloud.json",
+    cloud_settings: cloudSettings,
+  });
+  const local = {
+    primaryNotesLocation: "root",
+    dailyNotes: { enabled: true, directory: "Journal" },
+  };
+
+  beforeEach(() => clearCloudSyncStatus());
+  afterEach(() => clearCloudSyncStatus());
+
+  function bridgeWith(cloudSettings: Record<string, unknown>) {
+    let parked: ReturnType<typeof conflict> | null = conflict(cloudSettings);
+    return {
+      syncCloudVault: async () =>
+        ({
+          cursor: 1,
+          pulled: 0,
+          pushed: 0,
+          conflicts: [],
+          bootstrap_conflicts: [],
+          local_conflicts: [],
+        }) as CloudSyncRunSummary,
+      getCloudSettingsConflict: async () => parked,
+      getVaultSettings: async () => local as never,
+      resolveCloudSettingsConflict: vi.fn(async () => {
+        parked = null;
+      }),
+    };
+  }
+
+  it("is taken without asking when it says what this device says", async () => {
+    // Same settings, other key order and defaults written out.
+    const bridge = bridgeWith({
+      dailyNotes: { directory: "Journal", enabled: true },
+      primaryNotesLocation: "root",
+      systemFolderPaths: {},
+    });
+    await syncCloudVaultWithStatus(bridge as never, "Notes");
+    expect(bridge.resolveCloudSettingsConflict).toHaveBeenCalledWith("cloud");
+    expect(useCloudSyncStatusStore.getState()).toMatchObject({
+      settingsConflict: null,
+      settingsConflictPromptOpen: false,
+    });
+  });
+
+  it("still asks when a setting differs", async () => {
+    const bridge = bridgeWith({
+      primaryNotesLocation: "root",
+      dailyNotes: { enabled: true, directory: "Daily" },
+    });
+    await syncCloudVaultWithStatus(bridge as never, "Notes");
+    expect(bridge.resolveCloudSettingsConflict).not.toHaveBeenCalled();
+    expect(useCloudSyncStatusStore.getState().settingsConflictPromptOpen).toBe(true);
+  });
+
+  it("still asks when the cloud copy carries a setting this client cannot show", async () => {
+    const bridge = bridgeWith({ ...local, someFutureSetting: true });
+    await syncCloudVaultWithStatus(bridge as never, "Notes");
+    expect(bridge.resolveCloudSettingsConflict).not.toHaveBeenCalled();
+    expect(useCloudSyncStatusStore.getState().settingsConflictPromptOpen).toBe(true);
+  });
+});

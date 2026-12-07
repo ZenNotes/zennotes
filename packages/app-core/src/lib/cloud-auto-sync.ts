@@ -35,11 +35,13 @@ import {
 } from "@zennotes/shared-domain/cloud-vault-availability";
 import { vaultSettingsValueEqual } from "@zennotes/shared-domain/vault-settings-conflict";
 import { useToastStore } from "./toast";
+import { describeVaultSettingsConflict } from "./vault-settings-conflict";
+import { normalizeVaultSettings } from "./vault-layout";
 
 /** A host without the settings question (the web client's bridge answers it
  *  with null; a test bridge may leave it out) simply never asks it. */
 type CloudSettingsConflictBridge = Partial<
-  Pick<ZenBridge, "getCloudSettingsConflict">
+  Pick<ZenBridge, "getCloudSettingsConflict" | "getVaultSettings" | "resolveCloudSettingsConflict">
 >;
 
 export type CloudAutoSyncBridge = Pick<
@@ -476,10 +478,30 @@ export async function refreshCloudSettingsConflict(
   let next: CloudSyncSettingsConflict | null;
   try {
     next = (await bridge.getCloudSettingsConflict()) ?? null;
+    if (next && (await parkedCopyMatchesLocal(next, bridge))) {
+      // The same settings in other bytes (key order, defaults written out):
+      // nothing to ask. Taking the cloud's file makes the local file match
+      // the copy sync tracks, so it is not parked again (#1159).
+      await bridge.resolveCloudSettingsConflict!("cloud");
+      next = (await bridge.getCloudSettingsConflict()) ?? null;
+    }
   } catch {
     next = null;
   }
   applyCloudSettingsConflict(next);
+}
+
+/** Whether a parked cloud copy says exactly what this device's settings say:
+ *  no section differs and it carries no setting this client cannot show. */
+async function parkedCopyMatchesLocal(
+  conflict: CloudSyncSettingsConflict,
+  bridge: CloudSettingsConflictBridge,
+): Promise<boolean> {
+  if (!conflict.cloud_settings) return false;
+  if (!bridge.getVaultSettings || !bridge.resolveCloudSettingsConflict) return false;
+  const local = normalizeVaultSettings(await bridge.getVaultSettings());
+  const description = describeVaultSettingsConflict(local, conflict.cloud_settings);
+  return description.differences.length === 0 && description.unknownKeys.length === 0;
 }
 
 function applyCloudSettingsConflict(next: CloudSyncSettingsConflict | null): void {

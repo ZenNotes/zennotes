@@ -6,6 +6,11 @@ import type {
   VaultSettings
 } from '@bridge-contract/ipc'
 import {
+  DEFAULT_DAILY_NOTES_DIRECTORY,
+  DEFAULT_MONTHLY_NOTES_DIRECTORY,
+  DEFAULT_WEEKLY_NOTES_DIRECTORY
+} from '@bridge-contract/ipc'
+import {
   csvPathForFormDir,
   databaseTabPath,
   formDirContaining,
@@ -23,7 +28,11 @@ import {
 } from './shell'
 import { parentDirOf } from './lib/manual-order'
 import { browseNoteComparator } from './lib/note-order'
-import { assetBelongsToFolderView, assetFolderSubpath } from './lib/vault-layout'
+import {
+  assetBelongsToFolderView,
+  assetFolderSubpath,
+  dateNoteDirectoryDisplayLabel
+} from './lib/vault-layout'
 import { assetTabPath } from './lib/asset-tabs'
 
 export interface BrowseFolder {
@@ -63,6 +72,15 @@ export interface BrowseSnapshot {
     weekly: string | null
     monthly: string | null
   }>
+  /** What the desktop sidebar calls each enabled directory (`Journal` for a
+   *  `Journal` directory, the first fixed segment of a dated one); null when
+   *  disabled. A phone's drawer names its rows with these, so a user who
+   *  files daily notes in `Journal` sees `Journal`, not "Daily Notes" (#1159). */
+  readonly dateDirectoryLabels: Readonly<{
+    daily: string | null
+    weekly: string | null
+    monthly: string | null
+  }>
 }
 
 export interface BrowsePins {
@@ -85,6 +103,11 @@ let fileSource: readonly AssetMeta[] | undefined
 let fileLayout = ''
 let files: readonly BrowseFile[] = Object.freeze([])
 let dates: BrowseSnapshot['dateDirectories'] = Object.freeze({
+  daily: null,
+  weekly: null,
+  monthly: null
+})
+let dateLabels: BrowseSnapshot['dateDirectoryLabels'] = Object.freeze({
   daily: null,
   weekly: null,
   monthly: null
@@ -145,8 +168,18 @@ export function getBrowseSnapshot(): BrowseSnapshot {
   const daily = settings.dailyNotes.enabled ? settings.dailyNotes.directory : null
   const weekly = settings.weeklyNotes.enabled ? settings.weeklyNotes.directory : null
   const monthly = settings.monthlyNotes.enabled ? settings.monthlyNotes.directory : null
-  if (daily !== dates.daily || weekly !== dates.weekly || monthly !== dates.monthly)
+  if (daily !== dates.daily || weekly !== dates.weekly || monthly !== dates.monthly) {
     dates = Object.freeze({ daily, weekly, monthly })
+    dateLabels = Object.freeze({
+      daily: daily === null ? null : dateNoteDirectoryDisplayLabel(daily, DEFAULT_DAILY_NOTES_DIRECTORY),
+      weekly:
+        weekly === null ? null : dateNoteDirectoryDisplayLabel(weekly, DEFAULT_WEEKLY_NOTES_DIRECTORY),
+      monthly:
+        monthly === null
+          ? null
+          : dateNoteDirectoryDisplayLabel(monthly, DEFAULT_MONTHLY_NOTES_DIRECTORY)
+    })
+  }
   const next: BrowseSnapshot = {
     vault: shell.vault,
     notes: shell.notes,
@@ -154,7 +187,8 @@ export function getBrowseSnapshot(): BrowseSnapshot {
     folders,
     databases,
     files,
-    dateDirectories: dates
+    dateDirectories: dates,
+    dateDirectoryLabels: dateLabels
   }
   if (
     !snapshot ||

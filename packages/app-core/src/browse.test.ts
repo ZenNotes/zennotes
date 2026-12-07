@@ -241,6 +241,24 @@ describe('public Browse model', () => {
     expect(before.dateDirectories.daily).toBe('Journal/Daily')
   })
 
+  it('names each enabled date directory the way the desktop sidebar does (#1159)', async () => {
+    const s = await setup()
+    const settings = s.useStore.getState().vaultSettings
+    s.useStore.setState({
+      vaultSettings: {
+        ...settings,
+        dailyNotes: { ...settings.dailyNotes, enabled: true, directory: 'Journal' },
+        weeklyNotes: { ...settings.weeklyNotes, enabled: true, directory: "'Reviews'/yyyy" },
+        monthlyNotes: { ...settings.monthlyNotes, enabled: false, directory: 'Months' }
+      }
+    })
+    expect(s.getBrowseSnapshot().dateDirectoryLabels).toEqual({
+      daily: 'Journal',
+      weekly: 'Reviews',
+      monthly: null
+    })
+  })
+
   it('retains identity during selection and editor changes and refreshes after folder changes', async () => {
     const s = await setup([folder('Work')])
     const before = s.getBrowseSnapshot()

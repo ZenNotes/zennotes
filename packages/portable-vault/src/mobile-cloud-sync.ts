@@ -155,9 +155,9 @@ export async function getMobileCloudSettingsConflict(
 }
 
 /** Answer it. Keeping this device's settings just drops the parked copy;
- *  the next sync pushes the local ones up. Taking the cloud's writes them
- *  through the vault's own normalizer, so a hand-edited or older-format
- *  file cannot land as broken settings. */
+ *  the next sync pushes the local ones up. Taking the cloud's puts the cloud
+ *  file in place byte for byte, so it matches the copy sync tracks and is not
+ *  parked again (#1159); every read still normalizes it. */
 export async function resolveMobileCloudSettingsConflict(
   vault: PortableVault,
   choice: CloudSyncSettingsChoice
@@ -168,9 +168,7 @@ export async function resolveMobileCloudSettingsConflict(
     if (!parsed) {
       throw new Error('The settings from the cloud could not be read, so nothing was changed.')
     }
-    await vault.setVaultSettings(
-      parsed as unknown as Parameters<PortableVault['setVaultSettings']>[0]
-    )
+    await vault.replaceVaultSettingsFile(raw!)
   }
   await vault.fs.deleteFile(CLOUD_SYNC_SETTINGS_CONFLICT_PATH).catch(() => {})
 }

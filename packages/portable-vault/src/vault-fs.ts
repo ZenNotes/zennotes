@@ -488,6 +488,40 @@ export class PortableVault<F extends PortableVaultFiles = PortableVaultFiles> {
       JSON.stringify(normalized, null, 2)
     )
     this.settingsCache = normalized
+    return await this.settleVaultSettingsWrite(before, normalized)
+  }
+
+  /**
+   * Put another copy's settings file in place byte for byte: Cloud's, when
+   * this device takes the cloud's settings. Writing it through the normalizer
+   * reordered keys and added defaults, so the file no longer matched the
+   * cloud copy sync tracks, and the next cloud change parked the same
+   * settings again: "use the cloud's settings" kept coming back (#1159).
+   * Every read normalizes, so the raw bytes cannot land as broken settings;
+   * text that is not a settings object is refused.
+   */
+  async replaceVaultSettingsFile(raw: string): Promise<VaultSettings> {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      throw new Error('The settings file could not be read.')
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('The settings file could not be read.')
+    }
+    const before = await this.getVaultSettings()
+    const normalized = this.normalizeVaultSettings(parsed, 'inbox')
+    await this.fs.mkdir(INTERNAL_VAULT_DIR)
+    await this.fs.writeText(`${INTERNAL_VAULT_DIR}/vault.json`, raw)
+    this.settingsCache = normalized
+    return await this.settleVaultSettingsWrite(before, normalized)
+  }
+
+  private async settleVaultSettingsWrite(
+    before: VaultSettings,
+    normalized: VaultSettings
+  ): Promise<VaultSettings> {
     if (normalized.primaryNotesLocation === 'inbox') {
       // The RESOLVED inbox, not the literal one (see ensureVaultLayout).
       await this.fs.mkdir(resolveFolderPath('inbox', normalized.systemFolderPaths))
