@@ -7,13 +7,15 @@
  * The trigger is mechanism-agnostic: the DOM `paste` handler covers Cmd/Ctrl+V,
  * and a transactionExtender catches the same single-URL-on-an-empty-line insert
  * from vim's `p`/`P` (which never fires a DOM paste event) or any programmatic
- * paste. Both converge on the one `setPasteMenu` effect.
+ * paste. Both converge on the one `setPasteMenu` effect. Text the user did not
+ * paste (clips, the file changing on disk) is left alone.
  *
  * Scoped to the empty-line case so a fence always lands on its own lines and we
  * never hijack a paste into the middle of a sentence.
  */
 import { EditorState, Prec, StateEffect, StateField, type Extension } from '@codemirror/state'
 import { EditorView, keymap, showTooltip, type Tooltip } from '@codemirror/view'
+import { noteEditingSync } from './note-lifecycle-lock'
 
 interface PasteMenu {
   from: number
@@ -168,6 +170,12 @@ const pasteHandler = EditorView.domEventHandlers({
 const pasteMenuExtender = EditorState.transactionExtender.of((tr) => {
   if (!tr.docChanged) return null
   if (tr.effects.some((e) => e.is(setPasteMenu))) return null
+  // Only a link the user pasted gets the menu. A clip (a phone share or a
+  // clipper link added to the open note) and the editor catching up with its
+  // file on disk (a note switch, `zn append`, an agent's edit, a sync) also
+  // put whole lines into the document, and a bare link among them is not the
+  // user's to rewrite into an embed.
+  if (tr.isUserEvent('input.clip') || tr.annotation(noteEditingSync)) return null
 
   const inserts: Array<{ fromB: number; raw: string }> = []
   tr.changes.iterChanges((_fromA, _toA, fromB, _toB, inserted) => {
