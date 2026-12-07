@@ -10,7 +10,7 @@
 
 pkgname=zennotes-bin
 _appname=ZenNotes
-pkgver=2.97.0
+pkgver=2.98.0
 pkgrel=1
 pkgdesc="Keyboard-first, local-first Markdown notes with vim motions and live preview"
 arch=('x86_64')
@@ -30,7 +30,7 @@ source=(
 
 # sha256 of the uploaded ZenNotes-${pkgver}-linux-x64.tar.gz release asset
 # (GitHub's authoritative asset digest; no Arch tooling needed).
-sha256sums=('7aabcd5809d81ac271fd4b2d1f101b810eba8983ad1a9bc7feadecf9365d13d3')
+sha256sums=('5a1c2fa58a893822b54f8ebc1eebbb9ff208de5e5c457905aca42a9d124f2783')
 
 package() {
   cd "${srcdir}"

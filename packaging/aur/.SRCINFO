@@ -1,6 +1,6 @@
 pkgbase = zennotes-bin
 	pkgdesc = Keyboard-first, local-first Markdown notes with vim motions and live preview
-	pkgver = 2.97.0
+	pkgver = 2.98.0
 	pkgrel = 1
 	url = https://github.com/ZenNotes/zennotes
 	arch = x86_64
@@ -14,7 +14,7 @@ pkgbase = zennotes-bin
 	conflicts = zennotes
 	conflicts = ZenNotes
 	options = !strip
-	source = ZenNotes-2.97.0-linux-x64.tar.gz::https://github.com/ZenNotes/zennotes/releases/download/v2.97.0/ZenNotes-2.97.0-linux-x64.tar.gz
-	sha256sums = 7aabcd5809d81ac271fd4b2d1f101b810eba8983ad1a9bc7feadecf9365d13d3
+	source = ZenNotes-2.98.0-linux-x64.tar.gz::https://github.com/ZenNotes/zennotes/releases/download/v2.98.0/ZenNotes-2.98.0-linux-x64.tar.gz
+	sha256sums = 5a1c2fa58a893822b54f8ebc1eebbb9ff208de5e5c457905aca42a9d124f2783
 
 pkgname = zennotes-bin
