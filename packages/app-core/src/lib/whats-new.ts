@@ -40,6 +40,23 @@ export const CLOUD_ANNOUNCEMENT = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: '2.98.0',
+    highlights: [
+      {
+        title: 'New tasks land where Tasks shows them',
+        body: 'With Task folders set, + New task, :newtask and the a key in Vim mode put a new task in the first Task folder when the default tasks location is outside them, so it appears in Tasks at once. A specific folder you chose in Settings is kept, and the notice says when Tasks will not show the task.'
+      },
+      {
+        title: 'Linux keeps running when notifications do not',
+        body: 'On Linux, a desktop notification service that never answered froze ZenNotes a few seconds after launch on any day an update was out. ZenNotes now asks the service first and skips the system notification when it stays silent; the update notice in the app still appears.'
+      },
+      {
+        title: 'Links added for you stay plain links',
+        body: 'A link that lands in the open note without a paste, from a Web Clipper capture, an Android share, zn append or a sync, no longer opens the Embed, Bookmark or URL menu. Pasting a link still offers it.'
+      }
+    ]
+  },
+  {
     version: '2.97.0',
     highlights: [
       {
