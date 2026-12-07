@@ -26,8 +26,10 @@ import {
   systemFolderForDirName
 } from '@shared/system-folder-paths'
 import {
+  isPathExcludedFromTasks,
   normalizeTasksExcludedFolders,
-  normalizeTasksIncludedFolders
+  normalizeTasksIncludedFolders,
+  tasksFolderListsForSettings
 } from '@shared/tasks-excluded-folders'
 import { normalizeTypstPreambleSettings } from '@shared/typst-preamble-folder'
 import { normalizeTemplateFolderSettings } from '@shared/template-folder'
@@ -560,6 +562,61 @@ export function resolveCreateLocation(
     return { folder: 'inbox', subpath: normalized.folder }
   }
   return { folder: 'inbox', subpath: '' }
+}
+
+/** Whether a note filed in `dir` (vault-relative, '' for the root) would show
+ *  in Tasks under the vault's folder lists. */
+export function isDirectoryInTasksScope(
+  dir: string,
+  settings: VaultSettings | null | undefined
+): boolean {
+  const { excluded, included } = tasksFolderListsForSettings(settings)
+  const probe = dir ? `${dir}/task.md` : 'task.md'
+  return !isPathExcludedFromTasks(probe, excluded, included)
+}
+
+/**
+ * Where a new task file goes, and whether Tasks will show it there. The Task
+ * folders (#962) narrow Tasks to themselves, while the tasks location defaults
+ * to the primary notes area, so with `Tasks` as the only Task folder every new
+ * task landed at the root where Tasks could not see it, and the New task
+ * button seemed to do nothing (#1157). A location the user did not name
+ * (Primary location, Active note's folder) now gives way to the first Task
+ * folder that can hold notes. A Specific folder is the user's own choice and
+ * is kept; `inScope` false lets the caller say the task is out of view.
+ */
+export function resolveNewTaskLocation(
+  activeNote: Pick<NoteMeta, 'folder' | 'path'> | null | undefined,
+  settings: VaultSettings | null | undefined
+): { folder: NoteFolder; subpath: string; inScope: boolean } {
+  const location = resolveCreateLocation(settings?.tasksLocation, activeNote, settings)
+  const dir = vaultRelativeFolderPath(location.folder, location.subpath, settings)
+  if (isDirectoryInTasksScope(dir, settings)) return { ...location, inScope: true }
+  const explicit = normalizeFileLocation(settings?.tasksLocation)
+  const named =
+    explicit.mode === 'folder' &&
+    !!explicit.folder &&
+    !reservedCreateFolderTop(explicit.folder, settings)
+  if (!named) {
+    const { included } = tasksFolderListsForSettings(settings)
+    for (const taskFolder of included) {
+      if (!isDirectoryInTasksScope(taskFolder, settings)) continue
+      const folder = folderForVaultRelativePath(taskFolder, settings)
+      if (!folder || folder === 'trash') continue
+      const base = vaultRelativeFolderPath(folder, '', settings)
+      const subpath =
+        base === ''
+          ? taskFolder
+          : taskFolder.toLowerCase() === base.toLowerCase()
+            ? ''
+            : taskFolder.toLowerCase().startsWith(`${base.toLowerCase()}/`)
+              ? taskFolder.slice(base.length + 1)
+              : null
+      if (subpath == null) continue
+      return { folder, subpath, inScope: true }
+    }
+  }
+  return { ...location, inScope: false }
 }
 
 /**

@@ -156,7 +156,10 @@ import {
   normalizeMonthlyNoteTitlePattern,
   normalizeMonthlyNotesDirectory,
   reservedCreateFolderTop,
+  resolveNewTaskLocation,
+  isDirectoryInTasksScope,
   specificFolderDestination,
+  vaultRelativeFolderPath,
 } from "../lib/vault-layout";
 import { BUILTIN_TEMPLATES } from "@shared/builtin-templates";
 import {
@@ -427,6 +430,21 @@ function specificFolderOutcome(
   if (!reserved) return `New ${files} go to ${where}.`;
   const why = reserved.startsWith(".") ? "is hidden" : "holds attachments";
   return `\`${reserved}/\` ${why}, so new ${files} go to ${where}.`;
+}
+
+/** The tasks location row's copy. With Task folders set (#962), a location
+ *  Tasks cannot see either gives way to a Task folder or, when the user named
+ *  it, keeps its tasks out of Tasks; the row says which (#1157). */
+function newTasksLocationDescription(settings: VaultSettings): string {
+  const base = "Where new task files are created.";
+  if (!settings.tasks?.includedFolders?.length) return base;
+  const location = resolveNewTaskLocation(null, settings);
+  if (!location.inScope) return `${base} Tasks does not show this folder: it lists only your Task folders.`;
+  const mode = settings.tasksLocation?.mode ?? "primary";
+  if (mode === "folder") return base;
+  if (mode === "primary" && isDirectoryInTasksScope(vaultRelativeFolderPath("inbox", "", settings), settings)) return base;
+  const where = vaultRelativeFolderPath(location.folder, location.subpath, settings);
+  return `${base} Outside your Task folders, they go to \`${where || "/"}\`.`;
 }
 
 function resolveVaultTextSearchBackend(
@@ -5287,7 +5305,7 @@ export function SettingsModal(): JSX.Element {
                 )}
                 <SegmentedRow
                   label="Default tasks location"
-                  description="Where new task files are created."
+                  description={newTasksLocationDescription(vaultSettings)}
                   value={vaultSettings.tasksLocation?.mode ?? "primary"}
                   settingId="tasks-location"
                   options={[

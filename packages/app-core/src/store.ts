@@ -208,6 +208,8 @@ import {
   noteFolderSubpath,
   vaultRelativeFolderPath,
   resolveCreateLocation,
+  resolveNewTaskLocation,
+  isDirectoryInTasksScope,
   rewriteFavoriteNotePath,
   rewriteFavoritesForFolderRename,
   toggleFavorite as toggleFavoriteKey,
@@ -7472,11 +7474,18 @@ export const useStore = create<Store>((set, get) => {
     if (!title) return null
     const s = get()
     const settings = normalizeVaultSettings(s.vaultSettings)
-    // An explicit destination wins; otherwise fall back to the configured tasks
-    // location (the inbox by default).
-    const { folder, subpath } = opts
-      ? { folder: opts.folder, subpath: opts.subpath ?? '' }
-      : resolveCreateLocation(settings.tasksLocation, s.activeNote, settings)
+    // An explicit destination wins; otherwise the configured tasks location,
+    // moved into a Task folder when Tasks would not show it there (#1157).
+    const { folder, subpath, inScope } = opts
+      ? {
+          folder: opts.folder,
+          subpath: opts.subpath ?? '',
+          inScope: isDirectoryInTasksScope(
+            vaultRelativeFolderPath(opts.folder, opts.subpath ?? '', settings),
+            settings
+          )
+        }
+      : resolveNewTaskLocation(s.activeNote, settings)
     try {
       const meta = await window.zen.createNote(folder, title, subpath)
       rememberEditModeForCreatedNote(meta.path)
@@ -7496,13 +7505,14 @@ export const useStore = create<Store>((set, get) => {
       else void get().refreshTasks()
       // On the Tasks view the new task shows up in the list. Anywhere else (the
       // palette, `:newtask`, a phone's Action Button) nothing on screen
-      // changes, so say it landed and offer the note.
-      if (!isTasksViewActive(get())) {
+      // changes, so say it landed and offer the note. A task filed outside the
+      // Task folders never shows in Tasks, so that is said everywhere.
+      if (!inScope || !isTasksViewActive(get())) {
         useToastStore
           .getState()
           .addToast(
-            'Task added',
-            'success',
+            inScope ? 'Task added' : 'Task added outside your Task folders',
+            inScope ? 'success' : 'info',
             { label: 'Open', onClick: () => void get().selectNote(meta.path) },
             6000
           )

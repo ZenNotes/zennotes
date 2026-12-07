@@ -17,6 +17,7 @@ import {
   normalizeVaultSettings,
   reservedCreateFolderTop,
   resolveCreateLocation,
+  resolveNewTaskLocation,
   specificFolderDestination,
   parseFavoriteFolderKey,
   removeFavoritesForFolder,
@@ -863,6 +864,75 @@ describe('a specific folder in a reserved root folder', () => {
     expect(
       resolveCreateLocation({ mode: 'folder', folder: 'assets/drawings' }, null, inboxVault)
     ).toEqual({ folder: 'inbox', subpath: 'assets/drawings' })
+  })
+})
+
+describe('resolveNewTaskLocation: new tasks land where Tasks can see them (#1157)', () => {
+  const root = (extra: Partial<VaultSettings>) =>
+    normalizeVaultSettings({ primaryNotesLocation: 'root', ...extra } as VaultSettings)
+  const inbox = (extra: Partial<VaultSettings>) =>
+    normalizeVaultSettings({ ...extra } as VaultSettings)
+
+  it('keeps the configured location when no Task folders are set', () => {
+    expect(resolveNewTaskLocation(null, root({}))).toEqual({
+      folder: 'inbox',
+      subpath: '',
+      inScope: true
+    })
+  })
+
+  it('moves a Primary location task into the first Task folder of a root vault', () => {
+    const settings = root({ tasks: { includedFolders: ['Tasks'] } })
+    expect(resolveNewTaskLocation(null, settings)).toEqual({
+      folder: 'inbox',
+      subpath: 'Tasks',
+      inScope: true
+    })
+  })
+
+  it('maps a Task folder inside an Inbox vault to its inbox subpath', () => {
+    const settings = inbox({ tasks: { includedFolders: ['inbox/Work/Tasks'] } })
+    expect(resolveNewTaskLocation(null, settings)).toEqual({
+      folder: 'inbox',
+      subpath: 'Work/Tasks',
+      inScope: true
+    })
+  })
+
+  it('skips Task folders that cannot hold a new note, and excluded ones', () => {
+    const settings = inbox({
+      tasks: { includedFolders: ['Elsewhere', 'trash', 'inbox/Old', 'inbox/Now'], excludedFolders: ['inbox/Old'] }
+    })
+    expect(resolveNewTaskLocation(null, settings)).toEqual({
+      folder: 'inbox',
+      subpath: 'Now',
+      inScope: true
+    })
+  })
+
+  it("keeps the active note's folder when Tasks shows it", () => {
+    const settings = root({
+      tasksLocation: { mode: 'active-note' },
+      tasks: { includedFolders: ['Projects'] }
+    })
+    const active = { folder: 'inbox', path: 'Projects/Site/plan.md' } as NoteMeta
+    expect(resolveNewTaskLocation(active, settings)).toEqual({
+      folder: 'inbox',
+      subpath: 'Projects/Site',
+      inScope: true
+    })
+  })
+
+  it('keeps a Specific folder the user named and reports it out of view', () => {
+    const settings = root({
+      tasksLocation: { mode: 'folder', folder: 'Inbox' },
+      tasks: { includedFolders: ['Tasks'] }
+    })
+    expect(resolveNewTaskLocation(null, settings)).toEqual({
+      folder: 'inbox',
+      subpath: 'Inbox',
+      inScope: false
+    })
   })
 })
 
