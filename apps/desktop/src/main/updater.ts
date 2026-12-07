@@ -1,4 +1,5 @@
 import { app, BrowserWindow, net, Notification, shell } from 'electron'
+import { showNativeNotification } from './native-notification'
 import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { fetchLatestRelease, isNewerVersion } from './update-feed'
@@ -281,7 +282,7 @@ function showNativeUpdateNotification(title: string, body: string): void {
     body
   })
   notification.on('click', focusAppAndOpenSettings)
-  notification.show()
+  showNativeNotification(notification)
 }
 
 function handleDownloadProgress(progress: ProgressInfo): void {

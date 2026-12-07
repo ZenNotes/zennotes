@@ -45,6 +45,7 @@ import {
   setNotionTokenSecret
 } from './secret-store'
 import { folderRoot } from './vault'
+import { showNativeNotification } from './native-notification'
 
 /** Notion's address, or the stand-in an override names for a test run. As with
  *  the other overrides, a packaged app honors it only with ZEN_PERF=1. */
@@ -95,7 +96,7 @@ function broadcast(progress: NotionImportProgress): void {
 /** A run can take hours, and nobody watches a progress bar that long. */
 function notifyIfAway(title: string, body: string): void {
   if (BrowserWindow.getFocusedWindow() || !Notification.isSupported()) return
-  new Notification({ title, body }).show()
+  showNativeNotification(new Notification({ title, body }))
 }
 
 /** Per vault, so two vaults' half-finished imports can't mix. */
