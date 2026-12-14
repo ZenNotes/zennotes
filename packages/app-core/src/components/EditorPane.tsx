@@ -369,6 +369,14 @@ import {
   noteUndoHistoryKey,
   setAsideNoteUndoHistory
 } from '../lib/note-undo-history'
+import {
+  changesFolds,
+  followPathRewritesInNoteFolds,
+  noteFoldsKey,
+  recallNoteFolds,
+  rememberFoldsOf,
+  restoreNoteFolds
+} from '../lib/note-folds'
 import { noteUndoHistoryFromFile, serializeNoteUndoHistory } from '../lib/note-undo-file'
 import { latestPathRewriteSeq, pathAfterRewrites } from '../lib/path-rewrites'
 import { minimalTextChange } from '../lib/minimal-text-change'
@@ -2312,6 +2320,7 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
             existingView.state
           )
           saveNoteUndoFile(viewPathRef.current, existingView.state)
+          rememberFoldsOf(noteFoldsKeyFor(viewPathRef.current), existingView.state)
         }
         if (
           existingView &&
@@ -2631,6 +2640,9 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
             if (upd.selectionSet || upd.docChanged || upd.focusChanged || upd.viewportChanged || upd.geometryChanged) {
               scheduleSelectionCommentAction(upd.view)
             }
+            if (viewPathRef.current && upd.transactions.some(changesFolds)) {
+              rememberFoldsOf(noteFoldsKeyFor(viewPathRef.current), upd.state)
+            }
             if (upd.viewportChanged || upd.geometryChanged) {
               schedulePreviewSyncFromEditorViewport()
             }
@@ -2667,6 +2679,10 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
         () => viewRef.current === view && viewPathRef.current === initialPath
       )
       registerNoteEditor(view, () => viewPathRef.current, paneId)
+      if (initialPath) {
+        followPathRewritesInNoteFolds(s0.recentPathRewrites)
+        restoreNoteFolds(view, recallNoteFolds(noteFoldsKeyFor(initialPath)))
+      }
       if (initialContent && useStore.getState().activePaneId === paneId) {
         setEditorViewRef(view)
       }
@@ -2688,6 +2704,8 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
             )
           }
           view.dispatch({ effects: restoreEffects })
+          // Folding arrives with the markdown support, so the note's folds can too.
+          restoreNoteFolds(view, recallNoteFolds(noteFoldsKeyFor(initialPath)))
         }, LARGE_DOC_LIVE_PREVIEW_DEFER_MS)
       }
     },
@@ -2712,6 +2730,9 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
     const save = (): void => {
       const view = viewRef.current
       if (view) saveNoteUndoFile(viewPathRef.current, view.state)
+      if (view && viewPathRef.current) {
+        rememberFoldsOf(noteFoldsKeyFor(viewPathRef.current), view.state)
+      }
     }
     window.addEventListener('beforeunload', save)
     return () => window.removeEventListener('beforeunload', save)
@@ -2782,6 +2803,7 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
     seenDiskRevisionRef.current = diskRevision
     if (!pathChanged && !bodyChanged) return
     followPathRewritesInNoteUndoHistories(rewrites)
+    followPathRewritesInNoteFolds(rewrites)
     if (renamed && prevPath && nextPath) {
       // The remembered caret and scroll follow the note. The restore effect
       // below must not run for this path change at all: it re-applies the
@@ -2846,7 +2868,12 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
     if (switched && prevPath) {
       setAsideNoteUndoHistory(noteUndoHistoryKey(vaultRoot, prevPath), view.state)
       saveNoteUndoFile(prevPath, view.state)
+      rememberFoldsOf(noteFoldsKey(vaultRoot, prevPath), view.state)
     }
+    // Read before the swap: nothing the swap sets off may speak for the
+    // incoming note's folds first.
+    const incomingFolds =
+      switched && nextPath ? recallNoteFolds(noteFoldsKey(vaultRoot, nextPath)) : null
     viewPathRef.current = nextPath
     refreshNoteEditingLock(view)
     // The same note changed underneath the editor (another pane typed, a
@@ -2915,6 +2942,9 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
           () => viewRef.current === view && viewPathRef.current === nextPath
         )
       }
+      // Before the remembered scroll is put back below, which was measured
+      // with these folds closed.
+      restoreNoteFolds(view, incomingFolds)
     }
     if (switched && pendingJumpLocation?.path !== nextPath) {
       // Clear scroll on a genuine tab switch; the activation effect below
@@ -2962,6 +2992,8 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
         view.dispatch({
           effects: restoreEffects
         })
+        // Folding arrives with the markdown support, so the note's folds can too.
+        restoreNoteFolds(view, recallNoteFolds(noteFoldsKeyFor(nextPath)))
       }, LARGE_DOC_LIVE_PREVIEW_DEFER_MS)
     }
   }, [content?.body, content?.path, livePreview, pendingJumpLocation?.path])
@@ -5571,6 +5603,11 @@ function EmptyPaneState({
       </div>
     </div>
   )
+}
+
+/** Where the folds of `path` in the open vault are kept (lib/note-folds). */
+function noteFoldsKeyFor(path: string): string {
+  return noteFoldsKey(useStore.getState().vault?.root, path)
 }
 
 /**

@@ -200,6 +200,22 @@ function foldsSharingStart(state: EditorState, range: FoldRange): FoldRange[] {
 }
 
 /**
+ * What a fold on line `lineNumber` covers: the heading's section, the list
+ * item or callout the line starts, else anything CodeMirror folds from that
+ * line (a code block, a table). Null when nothing folds from there.
+ */
+export function foldRangeAtLine(state: EditorState, lineNumber: number): FoldRange | null {
+  if (lineNumber < 1 || lineNumber > state.doc.lines) return null
+  const level = headingLevelAt(state, lineNumber)
+  const line = state.doc.line(lineNumber)
+  const own =
+    level !== null
+      ? rangeForHeading(state, lineNumber, level)
+      : (listItemAtLine(state, lineNumber)?.range ?? calloutAtLine(state, lineNumber)?.range)
+  return own ?? foldable(state, line.from, line.to)
+}
+
+/**
  * Fold what the cursor is on: the heading or list item its line starts,
  * else anything CodeMirror folds from that line (a code block, a table),
  * else the list item the line sits in, the way Vim's zc closes the fold
@@ -210,15 +226,8 @@ export function foldAtCursor(view: EditorView): boolean {
   const { state } = view
   const head = state.selection.main.head
   const line = state.doc.lineAt(head)
-  const level = headingLevelAt(state, line.number)
-  let range: FoldRange | null =
-    level !== null
-      ? rangeForHeading(state, line.number, level)
-      : (listItemAtLine(state, line.number)?.range ??
-        calloutAtLine(state, line.number)?.range ??
-        null)
+  let range = foldRangeAtLine(state, line.number)
   let caret: number | null = null
-  if (!range) range = foldable(state, line.from, line.to)
   if (!range) {
     // On a line inside a list item or a foldable callout, fold the innermost
     // of the two and bring the caret up to its first line.
