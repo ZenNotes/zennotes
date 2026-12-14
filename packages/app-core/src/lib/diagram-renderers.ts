@@ -559,7 +559,32 @@ async function renderJsxGraphBlock(el: HTMLElement): Promise<void> {
 // function-plot — Cartesian function plotting
 // ---------------------------------------------------------------------------
 
-type FunctionPlotModule = typeof import("function-plot");
+/**
+ * The function a lazily imported CommonJS package exports as its default.
+ *
+ * function-plot ships CommonJS (`exports.default = functionPlot` beside
+ * `exports.Chart` and friends), and bundlers disagree on what `import()`
+ * hands back for it. Electron's renderer build gives the function as
+ * `default`. The phone shells' build converts it the way Node does, where
+ * `default` is the whole `module.exports` object, so the function sits one
+ * `default` deeper, and calling the object failed every plot on the phones
+ * with "is not a function". Follow `default` until something callable turns
+ * up, and say plainly when nothing does.
+ */
+export function callableDefaultExport<T extends (...args: never[]) => unknown>(
+  mod: unknown,
+  name: string,
+): T {
+  let value = mod;
+  for (let depth = 0; depth < 3; depth++) {
+    if (typeof value === "function") return value as T;
+    if (!value || typeof value !== "object" || !("default" in value)) break;
+    value = (value as { default: unknown }).default;
+  }
+  if (typeof value === "function") return value as T;
+  throw new Error(`${name} did not load as a function`);
+}
+
 let functionPlotPromise: Promise<
   (options: Record<string, unknown>) => unknown
 > | null = null;
@@ -567,12 +592,18 @@ function loadFunctionPlot(): Promise<
   (options: Record<string, unknown>) => unknown
 > {
   if (!functionPlotPromise) {
-    functionPlotPromise = import("function-plot").then((mod) => {
-      const fn =
-        (mod as unknown as { default?: unknown }).default ??
-        (mod as unknown as FunctionPlotModule);
-      return fn as (options: Record<string, unknown>) => unknown;
-    });
+    functionPlotPromise = import("function-plot")
+      .then((mod) =>
+        callableDefaultExport<(options: Record<string, unknown>) => unknown>(
+          mod,
+          "function-plot",
+        ),
+      )
+      .catch((err: unknown) => {
+        // A failed load is tried again on the next render rather than cached.
+        functionPlotPromise = null;
+        throw err;
+      });
   }
   return functionPlotPromise;
 }
