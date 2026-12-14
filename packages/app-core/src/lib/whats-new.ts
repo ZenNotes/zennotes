@@ -40,6 +40,23 @@ export const CLOUD_ANNOUNCEMENT = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: '2.99.0',
+    highlights: [
+      {
+        title: 'Folds stay folded',
+        body: 'Headings and list items you fold in Edit stay folded when you switch notes, close the tab or quit, and are folded again the next time you open the note on this device. A fold whose line was deleted or reworded in the meantime is dropped.'
+      },
+      {
+        title: 'Assistants work with your databases',
+        body: 'Over MCP, an assistant can list your databases and read, add, change and delete their records by id. Every value is checked against its field the way the grid does, so a bad one writes nothing, and a record page stays a note unless the assistant asks to trash it.'
+      },
+      {
+        title: 'Reconnecting shows its progress',
+        body: 'When ZenNotes reopens a vault on a self-hosted server, it says Connecting to server… while it connects, instead of showing the connection error first. Try again still appears if the connection fails.'
+      }
+    ]
+  },
+  {
     version: '2.98.0',
     highlights: [
       {
