@@ -68,7 +68,7 @@
     "test:terminal": "node --test tooling/scripts/terminal-artifact.test.mjs tooling/scripts/terminal-launcher.test.mjs"
   },
   "devDependencies": {
-    "turbo": "^2.11.13",
+    "turbo": "^2.11.14",
     "vite": "^6.4.6"
   }
 }
