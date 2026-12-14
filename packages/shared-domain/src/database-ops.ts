@@ -77,6 +77,10 @@ export interface DatabaseFileOps {
 
 export interface DatabaseOps {
   openDatabase(csvPath: string): Promise<DatabaseDoc>
+  /** The schema as stored, or null when there is none or it does not parse:
+   *  the case openDatabase infers one for and writes it. A caller that must not
+   *  write on a read (the MCP database tools) asks this first. */
+  readDatabaseSchema(csvPath: string): Promise<DatabaseSidecar | null>
   writeDatabaseRows(csvPath: string, rows: DbRow[]): Promise<DatabaseDoc>
   writeDatabaseSchema(csvPath: string, sidecar: DatabaseSidecar, rows: DbRow[]): Promise<DatabaseDoc>
   createDatabase(
@@ -370,6 +374,7 @@ export function createDatabaseOps(io: DatabaseFileOps): DatabaseOps {
 
   return {
     openDatabase,
+    readDatabaseSchema: dbReadSidecar,
     writeDatabaseRows,
     writeDatabaseSchema,
     createDatabase,

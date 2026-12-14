@@ -148,7 +148,14 @@ describe('tools run through the backend', () => {
       'update_task',
       'daily_note',
       'note_sections',
-      'edit_section'
+      'edit_section',
+      'list_databases',
+      'describe_database',
+      'list_records',
+      'read_record',
+      'create_record',
+      'update_record',
+      'delete_record'
     ])
   })
 })

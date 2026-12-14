@@ -1188,9 +1188,28 @@ export class ScopedBackend implements VaultBackend {
   writeComments = async (rel: string, comments: NoteCommentInput[]): Promise<NoteComment[]> =>
     await this.inner.writeComments((await this.noteFor(rel, 'comment')).path, comments)
 
-  /** No MCP tool reaches databases. */
+  /** No tool reaches databases through the backend's own surface: the database
+   *  tools go through databaseAccess, which says what the call may see. */
   databaseOps = (): DatabaseOps => {
     throw new Error(NOT_OFFERED)
+  }
+
+  /** The vault's own database operations after the access check, with this
+   *  call's view of the vault. A page goes through the vault itself, past the
+   *  record page rule of the note tools: its database is one the client sees. */
+  async databaseAccess(access: McpAccess): Promise<DatabaseAccess> {
+    this.need(access)
+    const v = await this.load()
+    const restricted = isMcpScopeRestricted(this.scope)
+    return {
+      ops: this.inner.databaseOps(),
+      vault: this.inner,
+      visible: v.visible,
+      // A link is out of a path scope's view, and a write would land wherever
+      // it leads.
+      writablePage: (rel) => v.visible(rel) && (!restricted || v.byPath.has(rel)),
+      refuseHiddenPage: (dir, title) => v.refuseHiddenLanding(dir, title)
+    }
   }
 
   /** The scope as vault_info reports it, with entries in the vault's
@@ -1207,6 +1226,34 @@ export class ScopedBackend implements VaultBackend {
         err instanceof Error ? err.message : String(err)
       )
     }
+  }
+}
+
+/** What the database tools work with. A backend with no scope sees it all. */
+export interface DatabaseAccess {
+  ops: DatabaseOps
+  /** Reads, writes and trashes record pages. */
+  vault: VaultBackend
+  /** Whether a vault path is shared: a database's folder, a record's page. */
+  visible: (rel: string) => boolean
+  /** Whether a record page may be rewritten or trashed. */
+  writablePage: (rel: string) => boolean
+  /** Refuses a new record page whose free name is a hidden path. */
+  refuseHiddenPage: (dir: string, title: string) => Promise<void>
+}
+
+/** The database tools' view of a backend, scoped or not. */
+export async function databaseAccess(
+  backend: VaultBackend,
+  access: McpAccess
+): Promise<DatabaseAccess> {
+  if (backend instanceof ScopedBackend) return await backend.databaseAccess(access)
+  return {
+    ops: backend.databaseOps(),
+    vault: backend,
+    visible: () => true,
+    writablePage: () => true,
+    refuseHiddenPage: async () => undefined
   }
 }
 

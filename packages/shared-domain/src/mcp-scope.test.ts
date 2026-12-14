@@ -93,6 +93,20 @@ describe('MCP tools under a scope', () => {
     expect(mcpToolAnnotations('append_to_note')).toMatchObject({ destructiveHint: false })
   })
 
+  it('reads databases at any level and writes them with write access, paths and all', () => {
+    for (const name of ['list_databases', 'describe_database', 'list_records', 'read_record']) {
+      expect(isMcpToolOffered(name, read)).toBe(true)
+      expect(mcpToolAnnotations(name)).toMatchObject({ readOnlyHint: true })
+    }
+    for (const name of ['create_record', 'update_record', 'delete_record']) {
+      expect(isMcpToolOffered(name, comment)).toBe(false)
+      expect(isMcpToolOffered(name, write)).toBe(true)
+    }
+    expect(mcpToolAnnotations('create_record')).toMatchObject({ destructiveHint: false })
+    expect(mcpToolAnnotations('update_record')).toMatchObject({ destructiveHint: true })
+    expect(mcpToolAnnotations('delete_record')).toMatchObject({ destructiveHint: true })
+  })
+
   it('refuses a tool above the access level without naming a path', () => {
     expect(mcpAccessRefusal(read)).toBe('This assistant can only read this vault.')
     expect(mcpAccessRefusal(comment)).toBe(

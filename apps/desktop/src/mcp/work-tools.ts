@@ -59,7 +59,7 @@ import { splitTaskId, type NoteMeta, type VaultTask } from './vault-ops.js'
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 
 /** `YYYY-MM-DD` that names a real day. */
-function isValidIsoDate(value: string): boolean {
+export function isValidIsoDate(value: string): boolean {
   if (!ISO_DATE_RE.test(value)) return false
   const [year, month, day] = value.split('-').map(Number)
   const date = new Date(Date.UTC(year, month - 1, day))

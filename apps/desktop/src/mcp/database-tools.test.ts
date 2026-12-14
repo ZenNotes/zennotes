@@ -1,0 +1,471 @@
+// The database tools beyond the shared fixture: each field type's write and
+// read rules, the refusals, and that nothing is written that no call asked for.
+import { promises as fsp } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { newMcpScope, type McpScopeFlags } from '@shared/mcp-scope'
+import { createBackend, type VaultBackend } from '../cli/backend'
+import { callTool, runMcpServer } from './server'
+import { treatRecordPagesAsNotes } from './vault-ops'
+
+const SCHEMA = {
+  version: 1,
+  idFieldId: 'f-id',
+  fields: [
+    { id: 'f-id', name: 'id', type: 'text', hidden: true },
+    { id: 'f-name', name: 'Name', type: 'text' },
+    { id: 'f-status', name: 'Status', type: 'select', options: [{ id: 'o1', value: 'Todo' }] },
+    { id: 'f-done', name: 'Done', type: 'checkbox' },
+    { id: 'f-due', name: 'Due', type: 'date' },
+    { id: 'f-points', name: 'Points', type: 'number' },
+    { id: 'f-tags', name: 'Tags', type: 'multiSelect', options: [{ id: 'o2', value: 'web' }] },
+    { id: 'f-owner', name: 'Owner', type: 'note' },
+    { id: 'f-related', name: 'Related', type: 'noteMulti' }
+  ],
+  views: [{ id: 'v1', name: 'Table', type: 'table', filters: [], sorts: [] }],
+  activeViewId: 'v1',
+  pages: { r1: 'Ship it.md' }
+}
+
+const CSV = 'id,Name,Status,Done,Due,Points,Tags,Owner,Related\nr1,Ship it,Todo,false,,3,web,,\n'
+const PAGE = '---\nStatus: Todo\n---\n# Ship it\n\nShip notes\n'
+
+let root: string
+const clients: Client[] = []
+
+const at = (rel: string): string => path.join(root, ...rel.split('/'))
+const read = (rel: string): Promise<string> => fsp.readFile(at(rel), 'utf8')
+const exists = (rel: string): Promise<boolean> =>
+  fsp.lstat(at(rel)).then(
+    () => true,
+    () => false
+  )
+
+async function write(files: Record<string, string>): Promise<void> {
+  for (const [rel, body] of Object.entries(files)) {
+    await fsp.mkdir(path.dirname(at(rel)), { recursive: true })
+    await fsp.writeFile(at(rel), body)
+  }
+}
+
+async function connect(flags?: McpScopeFlags): Promise<Client> {
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+  await runMcpServer({
+    resolveTarget: async () => ({ kind: 'local', root }),
+    scope: flags ? newMcpScope(flags) : null,
+    transport: serverTransport
+  })
+  const client = new Client({ name: 'database-tools', version: '0' })
+  await client.connect(clientTransport)
+  clients.push(client)
+  return client
+}
+
+async function call(
+  client: Client,
+  name: string,
+  args: Record<string, unknown>
+): Promise<{ text: string; isError: boolean }> {
+  const result = await client.callTool({ name, arguments: args })
+  const parts = result.content as { text?: string }[]
+  return { text: parts[0]?.text ?? '', isError: !!result.isError }
+}
+
+async function ok(client: Client, name: string, args: Record<string, unknown>): Promise<any> {
+  const { text, isError } = await call(client, name, args)
+  expect(isError, text).toBe(false)
+  return JSON.parse(text)
+}
+
+async function refused(client: Client, name: string, args: Record<string, unknown>): Promise<string> {
+  const { text, isError } = await call(client, name, args)
+  expect(isError, text).toBe(true)
+  return text.replace(/^Error: /, '')
+}
+
+/** Sets one field of r1 and answers the cell as stored and as read back. */
+async function roundTrip(
+  client: Client,
+  field: string,
+  value: unknown
+): Promise<{ cell: string; value: unknown }> {
+  const record = await ok(client, 'update_record', {
+    database: 'Tracker',
+    id: 'r1',
+    values: { [field]: value }
+  })
+  const [header, row] = (await read('Projects/Tracker.base/data.csv')).split('\n')
+  const columns = header.split(',')
+  // The cells this test stores hold no commas or quotes, bar multiSelect's.
+  const cells = row.match(/("[^"]*"|[^,]*)(,|$)/g)!.map((c) => c.replace(/,$/, '').replace(/^"|"$/g, ''))
+  return { cell: cells[columns.indexOf(field)], value: record.values[field] }
+}
+
+beforeEach(async () => {
+  root = await fsp.realpath(await fsp.mkdtemp(path.join(os.tmpdir(), 'zen-db-tools-')))
+  vi.stubEnv('ZENNOTES_CONFIG_DIR', path.join(root, '.config-for-test'))
+  vi.stubEnv('ZENNOTES_USER_DATA_PATH', path.join(root, '.config-for-test'))
+  vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+  await write({
+    '.zennotes/vault.json': '{"primaryNotesLocation":"root"}',
+    'Projects/Tracker.base/data.csv': CSV,
+    'Projects/Tracker.base/schema.json': `${JSON.stringify(SCHEMA, null, 2)}\n`,
+    'Projects/Tracker.base/Ship it.md': PAGE
+  })
+})
+
+afterEach(async () => {
+  for (const client of clients.splice(0)) await client.close()
+  vi.unstubAllEnvs()
+  vi.restoreAllMocks()
+  await fsp.rm(root, { recursive: true, force: true })
+})
+
+describe('values as the grid stores them', () => {
+  it('writes text as given and other scalars as their JSON text', async () => {
+    const client = await connect()
+    expect(await roundTrip(client, 'Name', 42)).toEqual({ cell: '42', value: '42' })
+    expect(await roundTrip(client, 'Name', true)).toEqual({ cell: 'true', value: 'true' })
+    expect(await roundTrip(client, 'Name', null)).toEqual({ cell: '', value: '' })
+  })
+
+  it('takes a number or a numeric string, trimmed, and clears on null or ""', async () => {
+    const client = await connect()
+    expect(await roundTrip(client, 'Points', ' 7 ')).toEqual({ cell: '7', value: 7 })
+    expect(await roundTrip(client, 'Points', '.5')).toEqual({ cell: '.5', value: 0.5 })
+    expect(await roundTrip(client, 'Points', '-1e3')).toEqual({ cell: '-1e3', value: -1000 })
+    expect(await roundTrip(client, 'Points', 0.1)).toEqual({ cell: '0.1', value: 0.1 })
+    expect(await roundTrip(client, 'Points', '')).toEqual({ cell: '', value: null })
+    expect(await roundTrip(client, 'Points', 2)).toEqual({ cell: '2', value: 2 })
+    expect(await roundTrip(client, 'Points', null)).toEqual({ cell: '', value: null })
+    expect(await refused(client, 'update_record', { database: 'Tracker', id: 'r1', values: { Points: '1,5' } })).toBe(
+      'Points takes a number, not "1,5".'
+    )
+  })
+
+  it('reads a number cell that is not one as the text it holds', async () => {
+    await write({ 'Projects/Tracker.base/data.csv': CSV.replace(',3,', ',lots,') })
+    const client = await connect()
+    const record = await ok(client, 'read_record', { database: 'Tracker', id: 'r1' })
+    expect(record.values.Points).toBe('lots')
+  })
+
+  it('takes checkbox words and booleans, null as false, and nothing else', async () => {
+    const client = await connect()
+    expect(await roundTrip(client, 'Done', ' Checked ')).toEqual({ cell: 'true', value: true })
+    expect(await roundTrip(client, 'Done', 'no')).toEqual({ cell: 'false', value: false })
+    expect(await roundTrip(client, 'Done', 'x')).toEqual({ cell: 'true', value: true })
+    expect(await roundTrip(client, 'Done', '')).toEqual({ cell: 'false', value: false })
+    expect(await roundTrip(client, 'Done', true)).toEqual({ cell: 'true', value: true })
+    expect(await roundTrip(client, 'Done', null)).toEqual({ cell: 'false', value: false })
+    expect(await refused(client, 'update_record', { database: 'Tracker', id: 'r1', values: { Done: 1 } })).toBe(
+      'Done takes true or false, not "1".'
+    )
+  })
+
+  it('takes a real calendar date only', async () => {
+    const client = await connect()
+    expect(await roundTrip(client, 'Due', '2028-02-29')).toEqual({ cell: '2028-02-29', value: '2028-02-29' })
+    expect(await roundTrip(client, 'Due', '')).toEqual({ cell: '', value: '' })
+    for (const bad of ['2027-02-29', '2026-1-05', ' 2026-01-05']) {
+      expect(await refused(client, 'update_record', { database: 'Tracker', id: 'r1', values: { Due: bad } })).toBe(
+        `Due takes a date as YYYY-MM-DD, not "${bad}".`
+      )
+    }
+  })
+
+  it('makes an option for a new select value, trimmed and without commas', async () => {
+    const client = await connect()
+    expect(await roundTrip(client, 'Status', ' Blocked,later ')).toEqual({
+      cell: 'Blocked later',
+      value: 'Blocked later'
+    })
+    expect(await roundTrip(client, 'Status', 'Todo')).toEqual({ cell: 'Todo', value: 'Todo' })
+    const described = await ok(client, 'describe_database', { database: 'Tracker' })
+    expect(described.fields.find((f: { name: string }) => f.name === 'Status').options).toEqual([
+      'Todo',
+      'Blocked later'
+    ])
+  })
+
+  it('takes multiSelect values as a list or one comma string, without blanks or repeats', async () => {
+    const client = await connect()
+    expect(await roundTrip(client, 'Tags', ['qa', ' web ', 'qa', ''])).toEqual({
+      cell: 'qa, web',
+      value: ['qa', 'web']
+    })
+    expect(await roundTrip(client, 'Tags', 'a, ,b,a')).toEqual({ cell: 'a, b', value: ['a', 'b'] })
+    expect(await roundTrip(client, 'Tags', null)).toEqual({ cell: '', value: [] })
+    const described = await ok(client, 'describe_database', { database: 'Tracker' })
+    expect(described.fields.find((f: { name: string }) => f.name === 'Tags').options).toEqual([
+      'web',
+      'qa',
+      'a',
+      'b'
+    ])
+    expect(
+      await refused(client, 'update_record', { database: 'Tracker', id: 'r1', values: { Tags: [{ a: 1 }] } })
+    ).toBe('Tags takes one value, not an object.')
+  })
+
+  it('stores one note link from a title, a path, a link or a list of one', async () => {
+    const client = await connect()
+    expect(await roundTrip(client, 'Owner', 'Plan')).toEqual({ cell: '[[Plan]]', value: 'Plan' })
+    expect(await roundTrip(client, 'Owner', ['Projects/Plan.md'])).toEqual({
+      cell: '[[Projects/Plan.md]]',
+      value: 'Projects/Plan.md'
+    })
+    expect(await roundTrip(client, 'Owner', '[[ Notes ]]')).toEqual({ cell: '[[Notes]]', value: 'Notes' })
+    expect(await roundTrip(client, 'Owner', [])).toEqual({ cell: '', value: null })
+    expect(
+      await refused(client, 'update_record', { database: 'Tracker', id: 'r1', values: { Owner: '[[A]] [[B]]' } })
+    ).toBe('Owner takes note titles or paths, not "[[A]] [[B]]".')
+  })
+
+  it('stores note links from a list, a string of links, or one bare target', async () => {
+    const client = await connect()
+    expect(await roundTrip(client, 'Related', ['A', '[[B]]'])).toEqual({
+      cell: '[[A]] [[B]]',
+      value: ['A', 'B']
+    })
+    expect(await roundTrip(client, 'Related', '[[C]]  [[D, E]]')).toEqual({
+      cell: '[[C]] [[D, E]]',
+      value: ['C', 'D, E']
+    })
+    expect(await roundTrip(client, 'Related', 'Plain title')).toEqual({
+      cell: '[[Plain title]]',
+      value: ['Plain title']
+    })
+    for (const bad of ['see [[A]]', '[[A|alias]]', 'two\nlines']) {
+      expect(
+        await refused(client, 'update_record', { database: 'Tracker', id: 'r1', values: { Related: bad } })
+      ).toBe(`Related takes note titles or paths, not "${bad}".`)
+    }
+  })
+
+  it('takes a field by id, and never the id field', async () => {
+    const client = await connect()
+    expect(await roundTrip(client, 'Name', 'Renamed')).toMatchObject({ value: 'Renamed' })
+    const record = await ok(client, 'update_record', {
+      database: 'Tracker',
+      id: 'r1',
+      values: { 'f-name': 'By id' }
+    })
+    expect(record.values.Name).toBe('By id')
+    expect(
+      await refused(client, 'update_record', { database: 'Tracker', id: 'r1', values: { 'f-id': 'x' } })
+    ).toBe('The id field cannot be set.')
+  })
+
+  it('writes nothing when one value of several does not fit', async () => {
+    const client = await connect()
+    const before = await read('Projects/Tracker.base/data.csv')
+    const schema = await read('Projects/Tracker.base/schema.json')
+    await refused(client, 'update_record', {
+      database: 'Tracker',
+      id: 'r1',
+      values: { Status: 'Brand new', Points: 'many' }
+    })
+    expect(await read('Projects/Tracker.base/data.csv')).toBe(before)
+    expect(await read('Projects/Tracker.base/schema.json')).toBe(schema)
+  })
+})
+
+describe('records', () => {
+  it("re-mirrors a page's properties and keeps its text", async () => {
+    const client = await connect()
+    await ok(client, 'update_record', { database: 'Tracker', id: 'r1', values: { Status: 'Done' } })
+    const page = await read('Projects/Tracker.base/Ship it.md')
+    expect(page).toContain('Status: Done')
+    expect(page).toContain('Ship notes')
+    expect(page).not.toContain('Status: Todo')
+  })
+
+  it('joins the picks of the active view, as + Row does', async () => {
+    const picked = {
+      ...SCHEMA,
+      views: [{ id: 'v1', name: 'Mine', type: 'table', filters: [], sorts: [], pickedRowIds: ['r1'] }]
+    }
+    await write({ 'Projects/Tracker.base/schema.json': JSON.stringify(picked) })
+    const client = await connect()
+    const created = await ok(client, 'create_record', { database: 'Tracker', values: { Name: 'New' } })
+    const schema = JSON.parse(await read('Projects/Tracker.base/schema.json'))
+    expect(schema.views[0].pickedRowIds).toEqual(['r1', created.id])
+    expect(created).not.toHaveProperty('page')
+  })
+
+  it('makes a page with `page: true`, titled by the record', async () => {
+    const client = await connect()
+    const created = await ok(client, 'create_record', { database: 'Tracker', page: true })
+    expect(created).toMatchObject({ title: 'Untitled', page: 'Projects/Tracker.base/Untitled.md' })
+    expect(await read('Projects/Tracker.base/Untitled.md')).toContain('# Untitled\n\n')
+  })
+
+  it('leaves a page another row maps where and as it is', async () => {
+    await write({
+      'Projects/Tracker.base/data.csv': `${CSV}r2,Twin,,,,,,,\n`,
+      'Projects/Tracker.base/schema.json': JSON.stringify({
+        ...SCHEMA,
+        pages: { r1: 'Ship it.md', r2: 'Ship it.md' }
+      })
+    })
+    const client = await connect()
+    expect(await ok(client, 'delete_record', { database: 'Tracker', id: 'r1', trashPage: true })).toEqual({
+      deleted: 'r1',
+      page: 'Projects/Tracker.base/Ship it.md',
+      pageTrashed: false
+    })
+    expect(await read('Projects/Tracker.base/Ship it.md')).toBe(PAGE)
+    expect(JSON.parse(await read('Projects/Tracker.base/schema.json')).pages).toEqual({ r2: 'Ship it.md' })
+  })
+
+  it('pages through records, and refuses a limit or offset out of range', async () => {
+    const client = await connect()
+    expect(await ok(client, 'list_records', { database: 'Tracker', offset: 5 })).toMatchObject({
+      total: 1,
+      offset: 5,
+      records: []
+    })
+    for (const limit of [0, 1001, 1.5, -1]) {
+      expect(await refused(client, 'list_records', { database: 'Tracker', limit })).toBe(
+        'limit must be a whole number from 1 to 1000'
+      )
+    }
+    expect(await refused(client, 'list_records', { database: 'Tracker', offset: -1 })).toBe(
+      'offset must be a whole number, 0 or more'
+    )
+    expect(await refused(client, 'list_records', { database: 'Tracker', limit: '5' })).toBe(
+      'limit must be a number'
+    )
+  })
+
+  it('asks for values to change, and names the fields there are', async () => {
+    const client = await connect()
+    expect(await refused(client, 'update_record', { database: 'Tracker', id: 'r1' })).toBe(
+      'Give values to change.'
+    )
+    expect(
+      await refused(client, 'update_record', { database: 'Tracker', id: 'r1', values: { Nope: 1 } })
+    ).toBe('No field named "Nope" in Tracker. Fields: Name, Status, Done, Due, Points, Tags, Owner, Related')
+  })
+})
+
+describe('finding a database', () => {
+  it('refuses a title two databases share, and takes either path', async () => {
+    await write({
+      'Archive2/Tracker.base/data.csv': CSV,
+      'Archive2/Tracker.base/schema.json': JSON.stringify(SCHEMA)
+    })
+    const client = await connect()
+    expect(await refused(client, 'describe_database', { database: 'TRACKER' })).toBe(
+      '"TRACKER" names more than one database. Use its path from list_databases.'
+    )
+    expect(await ok(client, 'describe_database', { database: 'Archive2\\Tracker.base' })).toMatchObject({
+      path: 'Archive2/Tracker.base/data.csv'
+    })
+  })
+
+  it('leaves a database in the trash out', async () => {
+    await write({
+      'trash/Old.base/data.csv': CSV,
+      'trash/Old.base/schema.json': JSON.stringify(SCHEMA)
+    })
+    const client = await connect()
+    expect(await ok(client, 'list_databases', {})).toEqual([
+      { title: 'Tracker', path: 'Projects/Tracker.base/data.csv' }
+    ])
+    expect(await refused(client, 'read_record', { database: 'Old', id: 'r1' })).toBe(
+      'No database matches "Old". Call list_databases to see the databases you can reach.'
+    )
+  })
+
+  it('writes no schema for a database whose schema does not parse, or is empty', async () => {
+    for (const schema of ['{not json', '{}']) {
+      await write({ 'Projects/Broken.base/data.csv': 'Name\na\n', 'Projects/Broken.base/schema.json': schema })
+      const client = await connect()
+      for (const [tool, args] of [
+        ['describe_database', {}],
+        ['list_records', {}],
+        ['read_record', { id: 'a' }],
+        ['create_record', { values: { Name: 'b' } }],
+        ['delete_record', { id: 'a' }]
+      ] as const) {
+        expect(await refused(client, tool, { database: 'Broken', ...args })).toBe(
+          'Broken has no schema yet. Open it in ZenNotes once, then try again.'
+        )
+      }
+      expect(await read('Projects/Broken.base/schema.json')).toBe(schema)
+      expect(await read('Projects/Broken.base/data.csv')).toBe('Name\na\n')
+    }
+  })
+})
+
+describe('a record page the scope hides', () => {
+  const flags = { access: 'write', deny: ['Projects/Tracker.base/Ship it.md'] } as const
+
+  it('is not reported, rewritten or trashed', async () => {
+    const client = await connect(flags)
+    const record = await ok(client, 'read_record', { database: 'Tracker', id: 'r1' })
+    expect(record).not.toHaveProperty('page')
+    await ok(client, 'update_record', { database: 'Tracker', id: 'r1', values: { Status: 'Done' } })
+    expect(await read('Projects/Tracker.base/Ship it.md')).toBe(PAGE)
+    expect(await ok(client, 'delete_record', { database: 'Tracker', id: 'r1', trashPage: true })).toEqual({
+      deleted: 'r1',
+      pageTrashed: false
+    })
+    expect(await read('Projects/Tracker.base/Ship it.md')).toBe(PAGE)
+  })
+
+  it('is stepped past by a new page of the same name', async () => {
+    const client = await connect(flags)
+    const created = await ok(client, 'create_record', {
+      database: 'Tracker',
+      values: { Name: 'Ship it' },
+      page: true
+    })
+    expect(created.page).toBe('Projects/Tracker.base/Ship it 2.md')
+    expect(await read('Projects/Tracker.base/Ship it.md')).toBe(PAGE)
+    expect(await exists('Projects/Tracker.base/Ship it 2.md')).toBe(true)
+  })
+})
+
+describe('on a ZenNotes server', () => {
+  /** A local vault dressed as a server's, as the scoped-backend tests do. */
+  function serverBacked(): VaultBackend {
+    treatRecordPagesAsNotes(root)
+    const local = createBackend({ kind: 'local', root })
+    return { ...local, kind: 'remote', root: '', label: 'home (http://10.0.0.5:7878)' } as VaultBackend
+  }
+
+  it('reads, creates, updates and deletes through the vault the server serves', async () => {
+    const backend = serverBacked()
+    const scope = newMcpScope({ access: 'write', allow: ['Projects'] })
+    expect(await callTool('list_databases', {}, backend, scope)).toEqual([
+      { title: 'Tracker', path: 'Projects/Tracker.base/data.csv' }
+    ])
+    const created = (await callTool(
+      'create_record',
+      { database: 'Tracker', values: { Name: 'Remote', Tags: 'api' }, body: 'From afar' },
+      backend,
+      scope
+    )) as { id: string; page: string; values: Record<string, unknown> }
+    expect(created).toMatchObject({ page: 'Projects/Tracker.base/Remote.md', values: { Tags: ['api'] } })
+    await callTool('update_record', { database: 'Tracker', id: created.id, values: { Done: 'yes' } }, backend, scope)
+    expect(await read('Projects/Tracker.base/Remote.md')).toContain('Done: true')
+    expect(await read('Projects/Tracker.base/Remote.md')).toContain('From afar')
+    await expect(
+      callTool('delete_record', { database: 'Tracker', id: created.id }, backend, scope)
+    ).resolves.toEqual({ deleted: created.id, page: 'Projects/Tracker.base/Remote.md', pageTrashed: false })
+    expect(JSON.parse(await read('Projects/Tracker.base/schema.json')).pages).toEqual({ r1: 'Ship it.md' })
+  })
+
+  it('offers no write to a client that may only read', async () => {
+    const scope = newMcpScope({ access: 'read' })
+    await expect(
+      callTool('create_record', { database: 'Tracker', values: { Name: 'x' } }, serverBacked(), scope)
+    ).rejects.toThrow('Unknown tool: create_record')
+  })
+})

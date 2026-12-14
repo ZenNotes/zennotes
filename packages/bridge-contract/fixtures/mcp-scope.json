@@ -94,6 +94,21 @@
         "Projects/alias.md": "../Journal/Diary.md",
         "Projects/alias.png": "../Journal/secret.png"
       }
+    },
+    "databases": {
+      "files": {
+        ".zennotes/vault.json": "{\"primaryNotesLocation\":\"root\"}",
+        "Projects/Plan.md": "# Plan\n",
+        "Projects/Tracker.base/data.csv": "id,Name,Status,Done,Due,Points,Tags,Owner,Related,Area\nr1,Ship it,Doing,false,2026-12-01,3,\"web, api\",[[Plan]],[[Plan]] [[Notes]],\nr2,Write docs,Todo,true,,,docs,,,\n",
+        "Projects/Tracker.base/schema.json": "{\n  \"version\": 1,\n  \"idFieldId\": \"f-id\",\n  \"fields\": [\n    {\n      \"id\": \"f-id\",\n      \"name\": \"id\",\n      \"type\": \"text\",\n      \"hidden\": true\n    },\n    {\n      \"id\": \"f-name\",\n      \"name\": \"Name\",\n      \"type\": \"text\"\n    },\n    {\n      \"id\": \"f-status\",\n      \"name\": \"Status\",\n      \"type\": \"select\",\n      \"options\": [\n        {\n          \"id\": \"o1\",\n          \"value\": \"Todo\"\n        },\n        {\n          \"id\": \"o2\",\n          \"value\": \"Doing\"\n        },\n        {\n          \"id\": \"o3\",\n          \"value\": \"Done\"\n        }\n      ]\n    },\n    {\n      \"id\": \"f-done\",\n      \"name\": \"Done\",\n      \"type\": \"checkbox\"\n    },\n    {\n      \"id\": \"f-due\",\n      \"name\": \"Due\",\n      \"type\": \"date\"\n    },\n    {\n      \"id\": \"f-points\",\n      \"name\": \"Points\",\n      \"type\": \"number\"\n    },\n    {\n      \"id\": \"f-tags\",\n      \"name\": \"Tags\",\n      \"type\": \"multiSelect\",\n      \"options\": [\n        {\n          \"id\": \"o4\",\n          \"value\": \"web\"\n        },\n        {\n          \"id\": \"o5\",\n          \"value\": \"api\"\n        },\n        {\n          \"id\": \"o6\",\n          \"value\": \"docs\"\n        }\n      ]\n    },\n    {\n      \"id\": \"f-owner\",\n      \"name\": \"Owner\",\n      \"type\": \"note\"\n    },\n    {\n      \"id\": \"f-related\",\n      \"name\": \"Related\",\n      \"type\": \"noteMulti\"\n    },\n    {\n      \"id\": \"f-area\",\n      \"name\": \"Area\",\n      \"type\": \"select\",\n      \"optionsSource\": {\n        \"kind\": \"folder\",\n        \"path\": \"Journal\"\n      }\n    }\n  ],\n  \"views\": [\n    {\n      \"id\": \"v1\",\n      \"name\": \"Table\",\n      \"type\": \"table\"\n    }\n  ],\n  \"activeViewId\": \"v1\",\n  \"pages\": {\n    \"r1\": \"Ship it.md\"\n  }\n}\n",
+        "Projects/Tracker.base/Ship it.md": "---\nStatus: Doing\nDone: false\nDue: 2026-12-01\nPoints: 3\nTags: web, api\nOwner: \"[[Plan]]\"\nRelated: \"[[Plan]] [[Notes]]\"\nArea:\n---\n# Ship it\n\nShip notes\n",
+        "Projects/Fresh.base/data.csv": "Name\nalpha\n",
+        "Private/Secrets.base/data.csv": "id,Name\ns1,Hidden row\n",
+        "Private/Secrets.base/schema.json": "{\n  \"version\": 1,\n  \"idFieldId\": \"f-id\",\n  \"fields\": [\n    {\n      \"id\": \"f-id\",\n      \"name\": \"id\",\n      \"type\": \"text\",\n      \"hidden\": true\n    },\n    {\n      \"id\": \"f-name\",\n      \"name\": \"Name\",\n      \"type\": \"text\"\n    }\n  ],\n  \"views\": [\n    {\n      \"id\": \"v1\",\n      \"name\": \"Table\",\n      \"type\": \"table\"\n    }\n  ],\n  \"activeViewId\": \"v1\"\n}\n",
+        "Journal/Diary.md": "# Diary\n",
+        "Data/loose.csv": "id,Name\nl1,Loose row\n",
+        "Data/loose.csv.base.json": "{\n  \"version\": 1,\n  \"idFieldId\": \"f-id\",\n  \"fields\": [\n    {\n      \"id\": \"f-id\",\n      \"name\": \"id\",\n      \"type\": \"text\",\n      \"hidden\": true\n    },\n    {\n      \"id\": \"f-name\",\n      \"name\": \"Name\",\n      \"type\": \"text\"\n    }\n  ],\n  \"views\": [\n    {\n      \"id\": \"v1\",\n      \"name\": \"Table\",\n      \"type\": \"table\"\n    }\n  ],\n  \"activeViewId\": \"v1\"\n}\n"
+      }
     }
   },
   "flagCases": [
@@ -158,7 +173,7 @@
       "id": "listings-show-only-what-is-shared",
       "vault": "root",
       "flags": { "access": "write", "allow": ["/projects", "Areas/Health"], "deny": ["Projects/Clients"] },
-      "tools": { "count": 44, "absent": ["empty_trash"] },
+      "tools": { "count": 51, "absent": ["empty_trash"] },
       "calls": [
         {
           "tool": "list_notes",
@@ -440,15 +455,19 @@
         "exactly": [
           "backlinks",
           "daily_note",
+          "describe_database",
           "list_assets",
           "list_comments",
+          "list_databases",
           "list_folders",
           "list_notes",
+          "list_records",
           "list_tags",
           "list_tasks",
           "note_sections",
           "read_asset",
           "read_note",
+          "read_record",
           "search_by_tag",
           "search_by_title",
           "search_text",
@@ -478,15 +497,19 @@
           "add_comment",
           "backlinks",
           "daily_note",
+          "describe_database",
           "list_assets",
           "list_comments",
+          "list_databases",
           "list_folders",
           "list_notes",
+          "list_records",
           "list_tags",
           "list_tasks",
           "note_sections",
           "read_asset",
           "read_note",
+          "read_record",
           "reply_to_comment",
           "resolve_comment",
           "search_by_tag",
@@ -513,7 +536,7 @@
       "vault": "root",
       "flags": { "access": "write" },
       "tools": {
-        "count": 45,
+        "count": 52,
         "include": ["empty_trash", "delete_folder", "upload_asset", "update_task"],
         "annotations": {
           "list_notes": { "readOnlyHint": true, "idempotentHint": false, "openWorldHint": false },
@@ -542,7 +565,7 @@
       "id": "deny-only-keeps-the-rest-of-the-vault",
       "vault": "root",
       "flags": { "deny": ["Journal"] },
-      "tools": { "count": 44, "absent": ["empty_trash"] },
+      "tools": { "count": 51, "absent": ["empty_trash"] },
       "calls": [
         {
           "tool": "list_notes",
@@ -1717,6 +1740,883 @@
         "equals": {
           "Data/t.csv": "a\n1\n",
           "Data/t.csv.base.json": "{}"
+        }
+      }
+    },
+    {
+      "id": "databases-answer-through-the-scope",
+      "vault": "databases",
+      "flags": {
+        "access": "read",
+        "allow": [
+          "Projects"
+        ]
+      },
+      "tools": {
+        "include": [
+          "list_databases",
+          "describe_database",
+          "list_records",
+          "read_record"
+        ],
+        "absent": [
+          "create_record",
+          "update_record",
+          "delete_record"
+        ],
+        "annotations": {
+          "list_records": {
+            "readOnlyHint": true,
+            "idempotentHint": false,
+            "openWorldHint": false
+          }
+        }
+      },
+      "calls": [
+        {
+          "tool": "list_databases",
+          "args": {},
+          "expect": {
+            "paths": [
+              "Projects/Fresh.base/data.csv",
+              "Projects/Tracker.base/data.csv"
+            ],
+            "match": [
+              {
+                "title": "Fresh",
+                "path": "Projects/Fresh.base/data.csv"
+              },
+              {
+                "title": "Tracker",
+                "path": "Projects/Tracker.base/data.csv"
+              }
+            ]
+          }
+        },
+        {
+          "tool": "describe_database",
+          "args": {
+            "database": "tracker"
+          },
+          "expect": {
+            "match": {
+              "title": "Tracker",
+              "path": "Projects/Tracker.base/data.csv",
+              "rowCount": 2,
+              "titleField": "Name",
+              "fields": [
+                {
+                  "id": "f-name",
+                  "name": "Name",
+                  "type": "text"
+                },
+                {
+                  "id": "f-status",
+                  "name": "Status",
+                  "type": "select",
+                  "options": [
+                    "Todo",
+                    "Doing",
+                    "Done"
+                  ]
+                },
+                {
+                  "id": "f-done",
+                  "name": "Done",
+                  "type": "checkbox"
+                },
+                {
+                  "id": "f-due",
+                  "name": "Due",
+                  "type": "date"
+                },
+                {
+                  "id": "f-points",
+                  "name": "Points",
+                  "type": "number"
+                },
+                {
+                  "id": "f-tags",
+                  "name": "Tags",
+                  "type": "multiSelect",
+                  "options": [
+                    "web",
+                    "api",
+                    "docs"
+                  ]
+                },
+                {
+                  "id": "f-owner",
+                  "name": "Owner",
+                  "type": "note"
+                },
+                {
+                  "id": "f-related",
+                  "name": "Related",
+                  "type": "noteMulti"
+                },
+                {
+                  "id": "f-area",
+                  "name": "Area",
+                  "type": "select",
+                  "optionsFrom": "folder"
+                }
+              ],
+              "views": [
+                {
+                  "name": "Table",
+                  "type": "table"
+                }
+              ]
+            },
+            "excludes": [
+              "Journal",
+              "f-id"
+            ]
+          }
+        },
+        {
+          "tool": "describe_database",
+          "args": {
+            "database": "Secrets"
+          },
+          "expect": {
+            "error": "No database matches \"Secrets\". Call list_databases to see the databases you can reach."
+          }
+        },
+        {
+          "tool": "describe_database",
+          "args": {
+            "database": "Private/Secrets.base"
+          },
+          "expect": {
+            "error": "No database matches \"Private/Secrets.base\". Call list_databases to see the databases you can reach."
+          }
+        },
+        {
+          "tool": "describe_database",
+          "args": {
+            "database": "Data/loose.csv"
+          },
+          "expect": {
+            "error": "No database matches \"Data/loose.csv\". Call list_databases to see the databases you can reach."
+          }
+        },
+        {
+          "tool": "describe_database",
+          "args": {
+            "database": "Fresh"
+          },
+          "expect": {
+            "error": "Fresh has no schema yet. Open it in ZenNotes once, then try again."
+          }
+        },
+        {
+          "tool": "list_records",
+          "args": {
+            "database": "Projects/Tracker.base"
+          },
+          "expect": {
+            "match": {
+              "database": "Projects/Tracker.base/data.csv",
+              "total": 2,
+              "offset": 0,
+              "records": [
+                {
+                  "id": "r1",
+                  "title": "Ship it",
+                  "values": {
+                    "Name": "Ship it",
+                    "Status": "Doing",
+                    "Done": false,
+                    "Due": "2026-12-01",
+                    "Points": 3,
+                    "Tags": [
+                      "web",
+                      "api"
+                    ],
+                    "Owner": "Plan",
+                    "Related": [
+                      "Plan",
+                      "Notes"
+                    ],
+                    "Area": ""
+                  },
+                  "page": "Projects/Tracker.base/Ship it.md"
+                },
+                {
+                  "id": "r2",
+                  "title": "Write docs",
+                  "values": {
+                    "Name": "Write docs",
+                    "Status": "Todo",
+                    "Done": true,
+                    "Due": "",
+                    "Points": null,
+                    "Tags": [
+                      "docs"
+                    ],
+                    "Owner": null,
+                    "Related": [],
+                    "Area": ""
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "tool": "list_records",
+          "args": {
+            "database": "/Projects/Tracker.base/data.csv/",
+            "limit": 1,
+            "offset": 1
+          },
+          "expect": {
+            "match": {
+              "total": 2,
+              "offset": 1,
+              "records": [
+                {
+                  "id": "r2"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "tool": "read_record",
+          "args": {
+            "database": "Tracker",
+            "id": "r1"
+          },
+          "expect": {
+            "match": {
+              "id": "r1",
+              "title": "Ship it",
+              "values": {
+                "Name": "Ship it",
+                "Status": "Doing",
+                "Done": false,
+                "Due": "2026-12-01",
+                "Points": 3,
+                "Tags": [
+                  "web",
+                  "api"
+                ],
+                "Owner": "Plan",
+                "Related": [
+                  "Plan",
+                  "Notes"
+                ],
+                "Area": ""
+              },
+              "page": "Projects/Tracker.base/Ship it.md"
+            }
+          }
+        },
+        {
+          "tool": "read_record",
+          "args": {
+            "database": "Tracker",
+            "id": "r9"
+          },
+          "expect": {
+            "error": "No record with id \"r9\" in Tracker."
+          }
+        },
+        {
+          "tool": "create_record",
+          "args": {
+            "database": "Tracker",
+            "values": {
+              "Name": "x"
+            }
+          },
+          "expect": {
+            "notOffered": true
+          }
+        }
+      ],
+      "disk": {
+        "absent": [
+          "Projects/Fresh.base/schema.json"
+        ],
+        "equals": {
+          "Projects/Fresh.base/data.csv": "Name\nalpha\n",
+          "Projects/Tracker.base/schema.json": "{\n  \"version\": 1,\n  \"idFieldId\": \"f-id\",\n  \"fields\": [\n    {\n      \"id\": \"f-id\",\n      \"name\": \"id\",\n      \"type\": \"text\",\n      \"hidden\": true\n    },\n    {\n      \"id\": \"f-name\",\n      \"name\": \"Name\",\n      \"type\": \"text\"\n    },\n    {\n      \"id\": \"f-status\",\n      \"name\": \"Status\",\n      \"type\": \"select\",\n      \"options\": [\n        {\n          \"id\": \"o1\",\n          \"value\": \"Todo\"\n        },\n        {\n          \"id\": \"o2\",\n          \"value\": \"Doing\"\n        },\n        {\n          \"id\": \"o3\",\n          \"value\": \"Done\"\n        }\n      ]\n    },\n    {\n      \"id\": \"f-done\",\n      \"name\": \"Done\",\n      \"type\": \"checkbox\"\n    },\n    {\n      \"id\": \"f-due\",\n      \"name\": \"Due\",\n      \"type\": \"date\"\n    },\n    {\n      \"id\": \"f-points\",\n      \"name\": \"Points\",\n      \"type\": \"number\"\n    },\n    {\n      \"id\": \"f-tags\",\n      \"name\": \"Tags\",\n      \"type\": \"multiSelect\",\n      \"options\": [\n        {\n          \"id\": \"o4\",\n          \"value\": \"web\"\n        },\n        {\n          \"id\": \"o5\",\n          \"value\": \"api\"\n        },\n        {\n          \"id\": \"o6\",\n          \"value\": \"docs\"\n        }\n      ]\n    },\n    {\n      \"id\": \"f-owner\",\n      \"name\": \"Owner\",\n      \"type\": \"note\"\n    },\n    {\n      \"id\": \"f-related\",\n      \"name\": \"Related\",\n      \"type\": \"noteMulti\"\n    },\n    {\n      \"id\": \"f-area\",\n      \"name\": \"Area\",\n      \"type\": \"select\",\n      \"optionsSource\": {\n        \"kind\": \"folder\",\n        \"path\": \"Journal\"\n      }\n    }\n  ],\n  \"views\": [\n    {\n      \"id\": \"v1\",\n      \"name\": \"Table\",\n      \"type\": \"table\"\n    }\n  ],\n  \"activeViewId\": \"v1\",\n  \"pages\": {\n    \"r1\": \"Ship it.md\"\n  }\n}\n"
+        }
+      }
+    },
+    {
+      "id": "record-writes-follow-the-ui-rules",
+      "vault": "databases",
+      "flags": {
+        "access": "write",
+        "allow": [
+          "Projects"
+        ]
+      },
+      "tools": {
+        "include": [
+          "create_record",
+          "update_record",
+          "delete_record"
+        ],
+        "annotations": {
+          "create_record": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": false
+          },
+          "update_record": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "idempotentHint": false,
+            "openWorldHint": false
+          },
+          "delete_record": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "idempotentHint": false,
+            "openWorldHint": false
+          }
+        }
+      },
+      "calls": [
+        {
+          "tool": "create_record",
+          "args": {
+            "database": "Tracker",
+            "values": {
+              "Name": "Write tests",
+              "Status": "Review",
+              "Done": "yes",
+              "Due": "2026-12-24",
+              "Points": "5",
+              "Tags": "web, qa",
+              "Owner": "[[Plan]]",
+              "Related": [
+                "Plan"
+              ]
+            },
+            "body": "Cover the edge cases."
+          },
+          "expect": {
+            "match": {
+              "title": "Write tests",
+              "values": {
+                "Name": "Write tests",
+                "Status": "Review",
+                "Done": true,
+                "Due": "2026-12-24",
+                "Points": 5,
+                "Tags": [
+                  "web",
+                  "qa"
+                ],
+                "Owner": "Plan",
+                "Related": [
+                  "Plan"
+                ],
+                "Area": ""
+              },
+              "page": "Projects/Tracker.base/Write tests.md"
+            }
+          }
+        },
+        {
+          "tool": "describe_database",
+          "args": {
+            "database": "Tracker"
+          },
+          "expect": {
+            "match": {
+              "rowCount": 3,
+              "fields": [
+                {
+                  "name": "Name"
+                },
+                {
+                  "name": "Status",
+                  "options": [
+                    "Todo",
+                    "Doing",
+                    "Done",
+                    "Review"
+                  ]
+                },
+                {
+                  "name": "Done"
+                },
+                {
+                  "name": "Due"
+                },
+                {
+                  "name": "Points"
+                },
+                {
+                  "name": "Tags",
+                  "options": [
+                    "web",
+                    "api",
+                    "docs",
+                    "qa"
+                  ]
+                },
+                {
+                  "name": "Owner"
+                },
+                {
+                  "name": "Related"
+                },
+                {
+                  "name": "Area"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "tool": "read_note",
+          "args": {
+            "path": "Projects/Tracker.base/Write tests.md"
+          },
+          "expect": {
+            "contains": [
+              "# Write tests",
+              "Cover the edge cases.",
+              "Status: Review"
+            ]
+          }
+        },
+        {
+          "tool": "create_record",
+          "args": {
+            "database": "Secrets",
+            "values": {
+              "Name": "x"
+            }
+          },
+          "expect": {
+            "error": "No database matches \"Secrets\". Call list_databases to see the databases you can reach."
+          }
+        },
+        {
+          "tool": "update_record",
+          "args": {
+            "database": "Tracker",
+            "id": "r1",
+            "values": {
+              "Points": "many"
+            }
+          },
+          "expect": {
+            "error": "Points takes a number, not \"many\"."
+          }
+        },
+        {
+          "tool": "update_record",
+          "args": {
+            "database": "Tracker",
+            "id": "r1",
+            "values": {
+              "Points": true
+            }
+          },
+          "expect": {
+            "error": "Points takes a number, not \"true\"."
+          }
+        },
+        {
+          "tool": "update_record",
+          "args": {
+            "database": "Tracker",
+            "id": "r1",
+            "values": {
+              "Due": "2026-02-30"
+            }
+          },
+          "expect": {
+            "error": "Due takes a date as YYYY-MM-DD, not \"2026-02-30\"."
+          }
+        },
+        {
+          "tool": "update_record",
+          "args": {
+            "database": "Tracker",
+            "id": "r1",
+            "values": {
+              "Done": "maybe"
+            }
+          },
+          "expect": {
+            "error": "Done takes true or false, not \"maybe\"."
+          }
+        },
+        {
+          "tool": "update_record",
+          "args": {
+            "database": "Tracker",
+            "id": "r1",
+            "values": {
+              "Owner": [
+                "Plan",
+                "Notes"
+              ]
+            }
+          },
+          "expect": {
+            "error": "Owner takes one note link, not 2."
+          }
+        },
+        {
+          "tool": "update_record",
+          "args": {
+            "database": "Tracker",
+            "id": "r1",
+            "values": {
+              "Related": [
+                "a|b"
+              ]
+            }
+          },
+          "expect": {
+            "error": "Related takes note titles or paths, not \"a|b\"."
+          }
+        },
+        {
+          "tool": "update_record",
+          "args": {
+            "database": "Tracker",
+            "id": "r1",
+            "values": {
+              "Status": [
+                "a",
+                "b"
+              ]
+            }
+          },
+          "expect": {
+            "error": "Status takes one value, not a list."
+          }
+        },
+        {
+          "tool": "update_record",
+          "args": {
+            "database": "Tracker",
+            "id": "r1",
+            "values": {
+              "Status": {
+                "a": 1
+              }
+            }
+          },
+          "expect": {
+            "error": "Status takes one value, not an object."
+          }
+        },
+        {
+          "tool": "update_record",
+          "args": {
+            "database": "Tracker",
+            "id": "r1",
+            "values": {
+              "Nope": "x"
+            }
+          },
+          "expect": {
+            "error": "No field named \"Nope\" in Tracker. Fields: Name, Status, Done, Due, Points, Tags, Owner, Related, Area"
+          }
+        },
+        {
+          "tool": "update_record",
+          "args": {
+            "database": "Tracker",
+            "id": "r1",
+            "values": {
+              "id": "x"
+            }
+          },
+          "expect": {
+            "error": "The id field cannot be set."
+          }
+        },
+        {
+          "tool": "update_record",
+          "args": {
+            "database": "Tracker",
+            "id": "r1",
+            "values": {}
+          },
+          "expect": {
+            "error": "Give values to change."
+          }
+        },
+        {
+          "tool": "update_record",
+          "args": {
+            "database": "Tracker",
+            "id": "r1",
+            "values": {
+              "status": "Done",
+              "f-done": true,
+              "Points": 4.5,
+              "Due": null
+            }
+          },
+          "expect": {
+            "match": {
+              "id": "r1",
+              "values": {
+                "Status": "Done",
+                "Done": true,
+                "Points": 4.5,
+                "Due": "",
+                "Tags": [
+                  "web",
+                  "api"
+                ]
+              },
+              "page": "Projects/Tracker.base/Ship it.md"
+            }
+          }
+        },
+        {
+          "tool": "read_note",
+          "args": {
+            "path": "Projects/Tracker.base/Ship it.md"
+          },
+          "expect": {
+            "contains": [
+              "Status: Done",
+              "Points: 4.5",
+              "Ship notes"
+            ],
+            "excludes": [
+              "Doing"
+            ]
+          }
+        },
+        {
+          "tool": "delete_record",
+          "args": {
+            "database": "Tracker",
+            "id": "r1"
+          },
+          "expect": {
+            "match": {
+              "deleted": "r1",
+              "page": "Projects/Tracker.base/Ship it.md",
+              "pageTrashed": false
+            }
+          }
+        },
+        {
+          "tool": "read_record",
+          "args": {
+            "database": "Tracker",
+            "id": "r1"
+          },
+          "expect": {
+            "error": "No record with id \"r1\" in Tracker."
+          }
+        },
+        {
+          "tool": "read_note",
+          "args": {
+            "path": "Projects/Tracker.base/Ship it.md"
+          },
+          "expect": {
+            "contains": [
+              "Status: Done",
+              "Ship notes"
+            ]
+          }
+        },
+        {
+          "tool": "delete_record",
+          "args": {
+            "database": "Tracker",
+            "id": "r2",
+            "trashPage": true
+          },
+          "expect": {
+            "match": {
+              "deleted": "r2",
+              "pageTrashed": false
+            },
+            "absentKeys": [
+              "page"
+            ]
+          }
+        },
+        {
+          "tool": "list_records",
+          "args": {
+            "database": "Tracker"
+          },
+          "expect": {
+            "match": {
+              "total": 1,
+              "records": [
+                {
+                  "title": "Write tests"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "tool": "update_record",
+          "args": {
+            "database": "Fresh",
+            "id": "x",
+            "values": {
+              "Name": "y"
+            }
+          },
+          "expect": {
+            "error": "Fresh has no schema yet. Open it in ZenNotes once, then try again."
+          }
+        }
+      ],
+      "disk": {
+        "exists": [
+          "Projects/Tracker.base/Ship it.md",
+          "Projects/Tracker.base/Write tests.md"
+        ],
+        "absent": [
+          "Projects/Fresh.base/schema.json"
+        ],
+        "equals": {
+          "Projects/Fresh.base/data.csv": "Name\nalpha\n",
+          "Private/Secrets.base/data.csv": "id,Name\ns1,Hidden row\n",
+          "Data/loose.csv": "id,Name\nl1,Loose row\n"
+        }
+      }
+    },
+    {
+      "id": "deleting-a-record-can-trash-its-page",
+      "vault": "databases",
+      "flags": {
+        "access": "write"
+      },
+      "calls": [
+        {
+          "tool": "delete_record",
+          "args": {
+            "database": "Projects/Tracker.base/data.csv",
+            "id": "r1",
+            "trashPage": true
+          },
+          "expect": {
+            "match": {
+              "deleted": "r1",
+              "page": "Projects/Tracker.base/Ship it.md",
+              "pageTrashed": true
+            }
+          }
+        },
+        {
+          "tool": "list_records",
+          "args": {
+            "database": "Tracker"
+          },
+          "expect": {
+            "match": {
+              "total": 1,
+              "records": [
+                {
+                  "id": "r2"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "tool": "list_databases",
+          "args": {},
+          "expect": {
+            "paths": [
+              "Private/Secrets.base/data.csv",
+              "Projects/Fresh.base/data.csv",
+              "Projects/Tracker.base/data.csv"
+            ]
+          }
+        }
+      ],
+      "disk": {
+        "absent": [
+          "Projects/Tracker.base/Ship it.md"
+        ]
+      }
+    },
+    {
+      "id": "a-denied-database-is-not-there",
+      "vault": "databases",
+      "flags": {
+        "access": "write",
+        "deny": [
+          "Projects/Tracker.base"
+        ]
+      },
+      "calls": [
+        {
+          "tool": "list_databases",
+          "args": {},
+          "expect": {
+            "paths": [
+              "Private/Secrets.base/data.csv",
+              "Projects/Fresh.base/data.csv"
+            ]
+          }
+        },
+        {
+          "tool": "read_record",
+          "args": {
+            "database": "Tracker",
+            "id": "r1"
+          },
+          "expect": {
+            "error": "No database matches \"Tracker\". Call list_databases to see the databases you can reach."
+          }
+        },
+        {
+          "tool": "delete_record",
+          "args": {
+            "database": "Projects/Tracker.base",
+            "id": "r1"
+          },
+          "expect": {
+            "error": "No database matches \"Projects/Tracker.base\". Call list_databases to see the databases you can reach."
+          }
+        },
+        {
+          "tool": "create_record",
+          "args": {
+            "database": "Secrets",
+            "values": {
+              "Name": "Visible now"
+            }
+          },
+          "expect": {
+            "match": {
+              "title": "Visible now",
+              "values": {
+                "Name": "Visible now"
+              }
+            },
+            "absentKeys": [
+              "page"
+            ]
+          }
+        }
+      ],
+      "disk": {
+        "equals": {
+          "Projects/Tracker.base/data.csv": "id,Name,Status,Done,Due,Points,Tags,Owner,Related,Area\nr1,Ship it,Doing,false,2026-12-01,3,\"web, api\",[[Plan]],[[Plan]] [[Notes]],\nr2,Write docs,Todo,true,,,docs,,,\n"
         }
       }
     }

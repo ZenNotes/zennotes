@@ -202,6 +202,10 @@ export const MCP_TOOL_ACCESS: Readonly<Record<string, McpToolClass>> = {
   backlinks: 'read',
   list_tasks: 'read',
   list_comments: 'read',
+  list_databases: 'read',
+  describe_database: 'read',
+  list_records: 'read',
+  read_record: 'read',
   add_comment: 'comment',
   reply_to_comment: 'comment',
   resolve_comment: 'comment',
@@ -231,6 +235,9 @@ export const MCP_TOOL_ACCESS: Readonly<Record<string, McpToolClass>> = {
   create_folder: 'write',
   rename_folder: 'write',
   delete_folder: 'write',
+  create_record: 'write',
+  update_record: 'write',
+  delete_record: 'write',
   empty_trash: 'unscopedWrite'
 }
 
@@ -241,6 +248,8 @@ export const MCP_DESTRUCTIVE_TOOLS: ReadonlySet<string> = new Set([
   'edit_section',
   'delete_note',
   'delete_folder',
+  'update_record',
+  'delete_record',
   'empty_trash'
 ])
 

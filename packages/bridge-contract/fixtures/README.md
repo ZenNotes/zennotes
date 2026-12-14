@@ -56,7 +56,12 @@ vault with remapped system folders), builds a scope from flags, and drives the
 MCP server the way a client does: the tools it lists with their annotations,
 each call's result or exact error text (`Error: ` plus `error`), and what is on
 disk afterwards. `$VAULT` in `contains` / `excludes` is the vault's absolute
-path. `flagCases` hold the flag validation, refusals byte for byte. The
+path. The `databases` vault and its cases hold the database tools
+(ZenNotes/znserver#109) to it too: a database is one only when its `.base`
+folder is shared and not in the trash (a loose `.csv` never is), one the app
+never opened (no `schema.json`) is refused without a write, and each value is
+stored as the app's grid stores it, with the exact refusal for one that does
+not fit its field. `flagCases` hold the flag validation, refusals byte for byte. The
 desktop's bundled server runs it in `apps/desktop/src/mcp/scope-contract.test.ts`
 and the Go `zn mcp` in ZenNotes/tui `internal/mcp/scope_contract_test.go`; the
 rules themselves live in `packages/shared-domain/src/mcp-scope.ts`.

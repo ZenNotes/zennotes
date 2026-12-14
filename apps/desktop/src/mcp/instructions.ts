@@ -247,6 +247,16 @@ list_assets; read_asset shows you one, up to 5 MiB.
   Permanently deleting one is the user's to do, in the app. Notes keep their
   links to a deleted file, so tell the user which ones.
 
+## Databases
+
+A \`.base\` folder is a ZenNotes database: rows in \`data.csv\`, field
+types and views in \`schema.json\`. Never edit those files with the note or
+asset tools: use list_databases and describe_database, then list_records,
+read_record, create_record, update_record or delete_record.
+
+- Address a record by its \`id\`, which never changes.
+- Call describe_database before writing, so each value fits its field's type.
+
 ## Comments: reviewing a note together
 
 Notes carry comment threads, kept beside the note and shown in the app's
