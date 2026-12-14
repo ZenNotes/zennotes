@@ -9,12 +9,21 @@ export function EmptyVault(): JSX.Element {
   const retryWorkspaceBoot = useStore((s) => s.retryWorkspaceBoot)
   const remoteWorkspaceInfo = useStore((s) => s.remoteWorkspaceInfo)
   const workspaceSetupError = useStore((s) => s.workspaceSetupError)
+  const workspaceRestored = useStore((s) => s.workspaceRestored)
   const [retrying, setRetrying] = useState(false)
   const capabilities = window.zen.getCapabilities()
   const appInfo = window.zen.getAppInfo()
   const isServerVaultSetup =
     appInfo.runtime === 'web' && !capabilities.supportsLocalFilesystemPickers
   const canConnectRemote = appInfo.runtime === 'desktop' && capabilities.supportsRemoteWorkspace
+
+  if (appInfo.runtime === 'desktop' && !workspaceRestored) {
+    return (
+      <div role="status" className="flex h-[calc(100vh-2.75rem)] items-center justify-center">
+        {remoteWorkspaceInfo?.mode === 'remote' ? 'Connecting to server…' : 'Opening workspace…'}
+      </div>
+    )
+  }
 
   // A remote workspace IS configured; it just could not be reached. That is
   // a reconnect situation, not a first boot: showing "Welcome to ZenNotes"
