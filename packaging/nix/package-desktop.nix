@@ -158,7 +158,8 @@ stdenv.mkDerivation (finalAttrs: {
 
   desktopItems = [
     (makeDesktopItem {
-      name = finalAttrs.pname;
+      # Electron registers "zennotes" with the portal, which must match the desktop file basename.
+      name = "zennotes";
       desktopName = "ZenNotes";
       exec = "${finalAttrs.pname} %U";
       icon = finalAttrs.pname;
