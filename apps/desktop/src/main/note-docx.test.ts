@@ -1,7 +1,4 @@
-import { execFileSync } from 'node:child_process'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import os from 'node:os'
-import path from 'node:path'
+import { strFromU8, unzipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
 import { noteMarkdownToIR, renderNoteDocx } from './note-docx'
 import type { IRBlock } from './note-docx'
@@ -13,6 +10,18 @@ import type { IRBlock } from './note-docx'
 
 function ir(markdown: string): IRBlock[] {
   return noteMarkdownToIR(markdown)
+}
+
+/** The package's files by path, read in memory: the `unzip` these tests used
+ *  to run is missing on Windows, which left Word's output untested there. */
+function docxFiles(buffer: Buffer): Record<string, Uint8Array> {
+  return unzipSync(new Uint8Array(buffer))
+}
+
+function docxText(buffer: Buffer, file: string): string {
+  const entry = docxFiles(buffer)[file]
+  if (!entry) throw new Error(`${file} is missing from the package`)
+  return strFromU8(entry)
 }
 
 describe('noteMarkdownToIR', () => {
@@ -104,36 +113,27 @@ describe('renderNoteDocx', () => {
   // The whole point of this exporter versus pasted HTML: the document uses
   // Word's OWN styles, so a recipient restyles it by editing Heading 2, not
   // by reformatting runs. Pinned by reading the actual OOXML out of the zip.
-  it.skipIf(process.platform === 'win32')(
+  it(
     'emits real Word structure: heading styles, hyperlink style, list numbering',
     async () => {
       const markdown =
         '---\ntitle: Quarterly Report\n---\n\n## Findings\n\n- first\n- second\n\n' +
         'See [the site](https://example.com).\n\n| a | b |\n| - | - |\n| 1 | 2 |\n'
       const buffer = await renderNoteDocx(markdown, 'file', async () => null)
-      const dir = await mkdtemp(path.join(os.tmpdir(), 'zennotes-docx-'))
-      try {
-        const file = path.join(dir, 'out.docx')
-        await writeFile(file, buffer)
-        const xml = execFileSync('unzip', ['-p', file, 'word/document.xml'], {
-          encoding: 'utf8'
-        })
-        expect(xml).toContain('w:val="Heading1"') // the stated frontmatter title
-        expect(xml).toContain('Quarterly Report')
-        expect(xml).toContain('w:val="Heading2"')
-        expect(xml).toContain('w:val="Hyperlink"')
-        expect(xml).toContain('<w:numPr>') // real list numbering, not dashes
-        expect(xml).toContain('<w:tbl>') // a real table
-      } finally {
-        await rm(dir, { recursive: true, force: true })
-      }
+      const xml = docxText(buffer, 'word/document.xml')
+      expect(xml).toContain('w:val="Heading1"') // the stated frontmatter title
+      expect(xml).toContain('Quarterly Report')
+      expect(xml).toContain('w:val="Heading2"')
+      expect(xml).toContain('w:val="Hyperlink"')
+      expect(xml).toContain('<w:numPr>') // real list numbering, not dashes
+      expect(xml).toContain('<w:tbl>') // a real table
     }
   )
 
   // C0 control characters are illegal in XML 1.0, and docx writes run text
   // into document.xml verbatim: one stray \x01 pasted from a terminal capture
   // used to be enough for Word to reject the whole file as unreadable.
-  it.skipIf(process.platform === 'win32')(
+  it(
     'strips XML-illegal control characters out of runs, code, and alt text',
     async () => {
       const markdown =
@@ -142,21 +142,12 @@ describe('renderNoteDocx', () => {
         '![al\x03t](missing.png)\n\n' +
         '| a\x04 | b |\n| - | - |\n| 1\x05 | 2 |\n'
       const buffer = await renderNoteDocx(markdown, 'file', async () => null)
-      const dir = await mkdtemp(path.join(os.tmpdir(), 'zennotes-docx-ctrl-'))
-      try {
-        const file = path.join(dir, 'out.docx')
-        await writeFile(file, buffer)
-        const xml = execFileSync('unzip', ['-p', file, 'word/document.xml'], {
-          encoding: 'utf8'
-        })
-        expect(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/.test(xml)).toBe(false)
-        // The surrounding text is untouched; only the control bytes go.
-        expect(xml).toContain('bell')
-        expect(xml).toContain('logline')
-        expect(xml).toContain('alt')
-      } finally {
-        await rm(dir, { recursive: true, force: true })
-      }
+      const xml = docxText(buffer, 'word/document.xml')
+      expect(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/.test(xml)).toBe(false)
+      // The surrounding text is untouched; only the control bytes go.
+      expect(xml).toContain('bell')
+      expect(xml).toContain('logline')
+      expect(xml).toContain('alt')
     }
   )
 
@@ -173,49 +164,35 @@ describe('renderNoteDocx heading styles', () => {
   // Settings → Typography → Headings travels as Word's own Heading styles, so
   // a recipient still restyles a level by editing the style, and a level with
   // nothing set keeps Word's default size and color.
-  it.skipIf(process.platform === 'win32')(
+  it(
     'writes a picked color and font into the Heading style, keeping its size',
     async () => {
       const buffer = await renderNoteDocx('# One\n\n## Two\n\n### Three\n', 'n', async () => null, [
         { level: 1, color: 'E06C75', font: 'Georgia' },
         { level: 2, color: '9A6700' }
       ])
-      const dir = await mkdtemp(path.join(os.tmpdir(), 'zennotes-docx-'))
-      try {
-        const file = path.join(dir, 'out.docx')
-        await writeFile(file, buffer)
-        const styles = execFileSync('unzip', ['-p', file, 'word/styles.xml'], { encoding: 'utf8' })
-        const style = (id: string): string => {
-          const start = styles.indexOf(`w:styleId="${id}"`)
-          return styles.slice(start, styles.indexOf('</w:style>', start))
-        }
-        expect(style('Heading1')).toContain('w:val="E06C75"')
-        expect(style('Heading1')).toContain('w:ascii="Georgia"')
-        expect(style('Heading1')).toContain('w:val="32"') // docx's own H1 size survives
-        expect(style('Heading2')).toContain('w:val="9A6700"')
-        expect(style('Heading3')).toContain('w:val="1F4D78"') // untouched level keeps its default
-      } finally {
-        await rm(dir, { recursive: true, force: true })
+      const styles = docxText(buffer, 'word/styles.xml')
+      const style = (id: string): string => {
+        const start = styles.indexOf(`w:styleId="${id}"`)
+        return styles.slice(start, styles.indexOf('</w:style>', start))
       }
+      expect(style('Heading1')).toContain('w:val="E06C75"')
+      expect(style('Heading1')).toContain('w:ascii="Georgia"')
+      expect(style('Heading1')).toContain('w:val="32"') // docx's own H1 size survives
+      expect(style('Heading2')).toContain('w:val="9A6700"')
+      expect(style('Heading3')).toContain('w:val="1F4D78"') // untouched level keeps its default
     }
   )
 
-  it.skipIf(process.platform === 'win32')(
+  it(
     'leaves Word\'s own heading look alone when no level is styled',
     async () => {
       const buffer = await renderNoteDocx('# One\n', 'n', async () => null, [])
-      const dir = await mkdtemp(path.join(os.tmpdir(), 'zennotes-docx-'))
-      try {
-        const file = path.join(dir, 'out.docx')
-        await writeFile(file, buffer)
-        const styles = execFileSync('unzip', ['-p', file, 'word/styles.xml'], { encoding: 'utf8' })
-        const start = styles.indexOf('w:styleId="Heading1"')
-        const heading1 = styles.slice(start, styles.indexOf('</w:style>', start))
-        expect(heading1).toContain('w:val="2E74B5"')
-        expect(heading1).not.toContain('w:ascii=')
-      } finally {
-        await rm(dir, { recursive: true, force: true })
-      }
+      const styles = docxText(buffer, 'word/styles.xml')
+      const start = styles.indexOf('w:styleId="Heading1"')
+      const heading1 = styles.slice(start, styles.indexOf('</w:style>', start))
+      expect(heading1).toContain('w:val="2E74B5"')
+      expect(heading1).not.toContain('w:ascii=')
     }
   )
 })
@@ -250,30 +227,20 @@ describe('renderNoteDocx wikilink embeds', () => {
     expect(seen).toEqual(['diagram.excalidraw', 'Old.excalidraw.md'])
   })
 
-  // Reads the zip with `unzip`, which the Windows runners do not have, like the
-  // other package tests above.
-  it.skipIf(process.platform === 'win32')(
+  it(
     'writes the wikilink-embedded picture into the package as media (#629)',
     async () => {
-      const dir = await mkdtemp(path.join(os.tmpdir(), 'zen-docx-'))
-      try {
-        const png = Buffer.from(
-          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
-          'base64'
-        )
-        const buffer = await renderNoteDocx('Chart:\n\n![[chart.png|320]]\n', 'T', async (src) =>
-          src === 'chart.png' ? { data: png, width: 320, height: 107, type: 'png' } : null
-        )
-        const file = path.join(dir, 'note.docx')
-        await writeFile(file, buffer)
-        const listing = execFileSync('unzip', ['-l', file], { encoding: 'utf8' })
-        expect(listing).toMatch(/word\/media\/[^\s]+\.png/)
-        const xml = execFileSync('unzip', ['-p', file, 'word/document.xml'], { encoding: 'utf8' })
-        expect(xml).toContain('<w:drawing>')
-        expect(xml).not.toContain('![[chart.png')
-      } finally {
-        await rm(dir, { recursive: true, force: true })
-      }
+      const png = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+        'base64'
+      )
+      const buffer = await renderNoteDocx('Chart:\n\n![[chart.png|320]]\n', 'T', async (src) =>
+        src === 'chart.png' ? { data: png, width: 320, height: 107, type: 'png' } : null
+      )
+      expect(Object.keys(docxFiles(buffer)).some((name) => /^word\/media\/[^/]+\.png$/.test(name))).toBe(true)
+      const xml = docxText(buffer, 'word/document.xml')
+      expect(xml).toContain('<w:drawing>')
+      expect(xml).not.toContain('![[chart.png')
     }
   )
 })
