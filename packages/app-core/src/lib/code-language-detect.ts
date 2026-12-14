@@ -117,11 +117,16 @@ const NESTED_KEY_LINE = /^[ \t]+(?:- )?["']?[A-Za-z_][\w.-]*["']?[ \t]*:(?:[ \t]
 const HALLMARK: Readonly<Record<string, (text: string) => boolean>> = {
   // Markup opens with a tag and says `class="…"`; Lua shares `function` and
   // `return` and closes blocks with `end`; Scala shares `=>` and declares
-  // with `val` and `def`; pseudocode assigns with `<-`.
+  // with `val` and `def`; pseudocode assigns with `<-`. A line that is only
+  // `package a.b` or `import a.b.C` is Java, Kotlin, Go or Python: JavaScript
+  // imports from a quoted module, so it is never one of ours. highlight.js
+  // 11.12.0 scored a Java class one point lower, close enough to TypeScript
+  // that the tie rule gave up on it.
   javascript: (t) =>
     !/^\s*</.test(t) &&
     /\b(?:const|let|var|function|return|import|export|require|async|await|console|document|window)\b|\bclass\s+[A-Za-z_$]|=>/.test(t) &&
-    !/^[ \t]*end\b|\bthen[ \t]*$|\blocal\s+\w+|\b(?:val|def)\s+\w+|\bcase\s+class\b|\s<-\s/m.test(t),
+    !/^[ \t]*end\b|\bthen[ \t]*$|\blocal\s+\w+|\b(?:val|def)\s+\w+|\bcase\s+class\b|\s<-\s/m.test(t) &&
+    !/^[ \t]*(?:package|import(?:\s+static)?)\s+[A-Za-z_][\w]*(?:\.[\w]+)*(?:\.\*)?[ \t]*;?[ \t]*$/m.test(t),
   typescript: (t) => HALLMARK.javascript(t),
   // Python never closes a block with `end`, and seldom ends two lines with
   // a semicolon, which is how Perl and C read under its keywords.
