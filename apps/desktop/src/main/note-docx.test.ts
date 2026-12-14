@@ -250,27 +250,32 @@ describe('renderNoteDocx wikilink embeds', () => {
     expect(seen).toEqual(['diagram.excalidraw', 'Old.excalidraw.md'])
   })
 
-  it('writes the wikilink-embedded picture into the package as media (#629)', async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), 'zen-docx-'))
-    try {
-      const png = Buffer.from(
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
-        'base64'
-      )
-      const buffer = await renderNoteDocx('Chart:\n\n![[chart.png|320]]\n', 'T', async (src) =>
-        src === 'chart.png' ? { data: png, width: 320, height: 107, type: 'png' } : null
-      )
-      const file = path.join(dir, 'note.docx')
-      await writeFile(file, buffer)
-      const listing = execFileSync('unzip', ['-l', file], { encoding: 'utf8' })
-      expect(listing).toMatch(/word\/media\/[^\s]+\.png/)
-      const xml = execFileSync('unzip', ['-p', file, 'word/document.xml'], { encoding: 'utf8' })
-      expect(xml).toContain('<w:drawing>')
-      expect(xml).not.toContain('![[chart.png')
-    } finally {
-      await rm(dir, { recursive: true, force: true })
+  // Reads the zip with `unzip`, which the Windows runners do not have, like the
+  // other package tests above.
+  it.skipIf(process.platform === 'win32')(
+    'writes the wikilink-embedded picture into the package as media (#629)',
+    async () => {
+      const dir = await mkdtemp(path.join(os.tmpdir(), 'zen-docx-'))
+      try {
+        const png = Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+          'base64'
+        )
+        const buffer = await renderNoteDocx('Chart:\n\n![[chart.png|320]]\n', 'T', async (src) =>
+          src === 'chart.png' ? { data: png, width: 320, height: 107, type: 'png' } : null
+        )
+        const file = path.join(dir, 'note.docx')
+        await writeFile(file, buffer)
+        const listing = execFileSync('unzip', ['-l', file], { encoding: 'utf8' })
+        expect(listing).toMatch(/word\/media\/[^\s]+\.png/)
+        const xml = execFileSync('unzip', ['-p', file, 'word/document.xml'], { encoding: 'utf8' })
+        expect(xml).toContain('<w:drawing>')
+        expect(xml).not.toContain('![[chart.png')
+      } finally {
+        await rm(dir, { recursive: true, force: true })
+      }
     }
-  })
+  )
 })
 
 describe('noteMarkdownToIR: a lone dash under a line (#898)', () => {
