@@ -1922,40 +1922,38 @@ textarea,
   outline-offset: 2px;
 }
 
-/* Live-preview task checkboxes: the `[ ]` / `[x]` marker on GFM task list
-   items is replaced by this widget when the cursor isn't on the marker. */
-.cm-editor .cm-task-checkbox {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  vertical-align: text-bottom;
-  width: 1.05em;
-  height: 1.05em;
-  margin-right: 0.15em;
+/* CodeMirror moves vertically by screen x before the destination reveals its
+   Markdown. Let the font lay out the exact text each widget replaces, including
+   the hidden bullet and space. The glyphs sit over it without adding width. */
+.cm-editor [data-task-source]::after {
+  content: attr(data-task-source);
+  visibility: hidden;
+  white-space: pre;
 }
 
-/* Forwarded (`- [>]`, #316), cancelled (`- [-]`, #450) and in-progress
-   (`- [/]`, #512) task markers: an inline-flex box sized and centred exactly
-   like `.cm-task-checkbox` (the list bullet is hidden for these lines). The
-   glyph is a mask-clipped solid box — NOT a font character — because the
-   `→`/`✕` glyphs in many monospace fonts carry heavy side-bearings that paint
-   the character well left of its advance box (~15px off from the checkbox
-   column). An SVG mask is geometric, so it centres perfectly in the column no
-   matter which editor font the user picks. */
+.cm-editor .cm-task-checkbox,
 .cm-editor .cm-task-forwarded,
 .cm-editor .cm-task-cancelled-marker,
 .cm-editor .cm-task-in-progress-marker {
   display: inline-flex;
+  position: relative;
   align-items: center;
   justify-content: center;
   vertical-align: text-bottom;
-  width: 1.05em;
   height: 1.05em;
-  margin-right: 0.15em;
+  text-indent: 0;
 }
+
+/* The arrow is normally its own widget, but some parsers return a TaskMarker. */
+.cm-editor .cm-task-checkbox > .cm-task-forwarded {
+  position: absolute;
+  width: 100%;
+}
+
 .cm-editor .cm-task-forwarded::before,
 .cm-editor .cm-task-cancelled-marker::before,
 .cm-editor .cm-task-in-progress-marker::before {
+  position: absolute;
   content: "";
   width: 0.9em;
   height: 0.9em;
@@ -2016,7 +2014,7 @@ textarea,
   border-radius: 4px;
   background: rgb(var(--z-bg));
   cursor: pointer;
-  position: relative;
+  position: absolute;
   transition:
     border-color 120ms ease,
     background 120ms ease;

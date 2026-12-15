@@ -98,7 +98,10 @@ async function seedVault(vaultRoot) {
       ''
     ].join('\n')
   )
-  await writeFile(join(vaultRoot, secondPath), '# Second Note\n\nSecond body\n')
+  await writeFile(
+    join(vaultRoot, secondPath),
+    '# Second Note\n\nSecond body\n\n- [ ] something first\n- [ ] something other\n'
+  )
 }
 
 async function seedUserData(userDataRoot, configRoot, vaultRoot) {
@@ -650,6 +653,33 @@ async function main() {
 
     const secondReady = await openNote(client, secondPath, 'Second Note')
     check('second note opens', secondReady)
+
+    // Hit-test a rendered checkbox, then read the actual caret after its row
+    // reveals the source. An end-of-line caret would mask drift by clamping.
+    await clickExpression(client, lineExpression('something first'))
+    await press(client, 'End')
+    for (let i = 0; i < 6; i++) await press(client, 'ArrowLeft', { windowsVirtualKeyCode: 37 })
+    const taskCaret = () => evaluate(client, `(() => {
+      const line = document.querySelector('.cm-activeLine')
+      const sel = document.getSelection()
+      if (!line || !sel?.isCollapsed || !line.contains(sel.focusNode)) return null
+      const range = document.createRange()
+      range.setStart(line, 0)
+      range.setEnd(sel.focusNode, sel.focusOffset)
+      return { text: line.textContent, before: range.toString() }
+    })()`)
+    const start = await taskCaret()
+    await press(client, 'ArrowDown', { windowsVirtualKeyCode: 40 })
+    const down = await taskCaret()
+    await press(client, 'ArrowUp', { windowsVirtualKeyCode: 38 })
+    const back = await taskCaret()
+    check(
+      'Up and Down keep the same column as task checkboxes reveal their source',
+      start?.text.endsWith('first') && down?.text.endsWith('other') && back?.text === start.text &&
+        [start, down, back].every((point) => point.before === '- [ ] something'),
+      JSON.stringify({ start, down, back })
+    )
+
     await press(client, 'Tab', { code: 'Tab', ctrl: true })
     const toggledFirst = await until(
       client,

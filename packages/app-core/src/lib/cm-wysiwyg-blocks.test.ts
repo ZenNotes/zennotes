@@ -139,6 +139,8 @@ describe('wysiwygBlocksPlugin', () => {
     expect(view.dom.querySelectorAll('.cm-wq-bullet').length).toBe(1)
     // The task markers' dashes are hidden (no "- [" left in the rendered text).
     expect(view.dom.textContent).not.toContain('- [')
+    const spacers = view.dom.querySelectorAll<HTMLElement>('[data-task-source]')
+    expect([...spacers].map((node) => node.dataset.taskSource)).toEqual(['- ', '- '])
     view.destroy()
   })
 })

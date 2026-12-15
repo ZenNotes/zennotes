@@ -222,6 +222,23 @@ describe('livePreviewPlugin', () => {
     view.destroy()
   })
 
+  it('reserves each folded marker’s literal width as the caret changes lines', () => {
+    const markers = ['[ ]', '[x]', '[X]', '[/]', '[-]', '[>]']
+    const doc = 'Intro\n\n' + markers.map((marker) => '- ' + marker + ' task').join('\n')
+    const view = mountEditor(doc, 0)
+    const folded = () => [...view.dom.querySelectorAll<HTMLElement>('[data-task-source]')]
+      .map((widget) => widget.dataset.taskSource)
+    try {
+      expect(folded()).toEqual(markers)
+      view.dispatch({ selection: { anchor: doc.indexOf('task') } })
+      expect(folded()).toEqual(markers.slice(1))
+      view.dispatch({ selection: { anchor: doc.lastIndexOf('task') } })
+      expect(folded()).toEqual(markers.slice(0, -1))
+    } finally {
+      view.destroy()
+    }
+  })
+
   it('replaces an unchecked task marker with a checkbox widget', () => {
     // Cursor on the intro line — the task line is inactive, so it renders.
     const doc = 'intro\n\n- [ ] Buy milk'

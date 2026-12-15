@@ -114,8 +114,7 @@ export function listGuideStyle(depth: number, width: number): string {
  *
  * Null for a line whose prefix is not pure whitespace (a list in a quote or a
  * callout, where `>` has rendering of its own). A task's marker gets no cells:
- * live preview hides its `- ` and draws a checkbox narrower than the six
- * columns the hanging indent counts, a separate mismatch this does not touch.
+ * the live-preview widgets reserve the width of their own source text.
  */
 export function listPrefixCells(
   lineText: string,

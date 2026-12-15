@@ -1144,27 +1144,22 @@ class TaskCheckboxWidget extends WidgetType {
      *  chars (`[ ]`, `[x]`, `[X]`, `[>]`), so the inner state char is at
      *  `from + 1`. */
     private readonly from: number,
-    private readonly checked: boolean,
-    /** `[>]` — forwarded to another note (#316); shown as an arrow, not a box. */
-    private readonly forwarded = false
+    private readonly marker: string
   ) {
     super()
   }
 
   eq(other: TaskCheckboxWidget): boolean {
-    return (
-      other.from === this.from &&
-      other.checked === this.checked &&
-      other.forwarded === this.forwarded
-    )
+    return other.from === this.from && other.marker === this.marker
   }
 
   toDOM(view: EditorView): HTMLElement {
     const wrap = document.createElement('span')
     wrap.className = 'cm-task-checkbox'
+    wrap.dataset.taskSource = this.marker
     wrap.setAttribute('contenteditable', 'false')
 
-    if (this.forwarded) {
+    if (this.marker === '[>]') {
       const marker = document.createElement('span')
       marker.className = 'cm-task-forwarded'
       // The arrow glyph is drawn via the `.cm-task-forwarded::before` rule
@@ -1177,9 +1172,10 @@ class TaskCheckboxWidget extends WidgetType {
 
     const input = document.createElement('input')
     input.type = 'checkbox'
-    input.checked = this.checked
+    const checked = /[xX]/.test(this.marker)
+    input.checked = checked
     input.className = 'cm-task-checkbox-input'
-    input.setAttribute('aria-label', this.checked ? 'Uncheck task' : 'Check task')
+    input.setAttribute('aria-label', checked ? 'Uncheck task' : 'Check task')
 
     // Stop the editor from moving the selection or losing focus on the
     // pointer-down phase. Toggling on click keeps the cursor wherever
@@ -1194,7 +1190,7 @@ class TaskCheckboxWidget extends WidgetType {
       // The state char sits at offset 1 inside the marker. Replace it in
       // place: width stays 3, so no doc positions downstream shift. Checking
       // off a recurring task instead writes its next occurrence (#1036).
-      if (!this.checked) {
+      if (!checked) {
         checkOffTaskAtMarker(view, this.from)
         return
       }
@@ -1225,6 +1221,7 @@ class ForwardedMarkerWidget extends WidgetType {
     // with the checkbox column regardless of the arrow glyph's font metrics.
     const span = document.createElement('span')
     span.className = 'cm-task-forwarded'
+    span.dataset.taskSource = '[>]'
     span.title = 'Forwarded to another note'
     span.setAttribute('contenteditable', 'false')
     return span
@@ -1239,6 +1236,7 @@ class CancelledMarkerWidget extends WidgetType {
   toDOM(): HTMLElement {
     const span = document.createElement('span')
     span.className = 'cm-task-cancelled-marker'
+    span.dataset.taskSource = '[-]'
     span.title = 'Cancelled'
     span.setAttribute('contenteditable', 'false')
     return span
@@ -1270,6 +1268,7 @@ class InProgressMarkerWidget extends WidgetType {
   toDOM(view: EditorView): HTMLElement {
     const span = document.createElement('span')
     span.className = 'cm-task-in-progress-marker'
+    span.dataset.taskSource = '[/]'
     span.title = 'In progress. Click to mark done.'
     span.setAttribute('contenteditable', 'false')
     span.setAttribute('role', 'checkbox')
@@ -1673,7 +1672,6 @@ function computeDecorations(view: EditorView): DecorationSet {
           // the parser ever hands us something unexpected.
           const stateChar = markerText[1] ?? ''
           const checked = markerText.length >= 2 && /[xX]/.test(stateChar)
-          const forwarded = stateChar === '>'
           // Mark a completed task's text so CSS can strike/gray it (gated by the
           // `completedTaskStyle` setting). Applied on the active line too, so it
           // doesn't flip as the cursor moves; the checkbox itself is untouched.
@@ -1689,7 +1687,7 @@ function computeDecorations(view: EditorView): DecorationSet {
             from: node.from,
             to: node.to,
             deco: Decoration.replace({
-              widget: new TaskCheckboxWidget(node.from, checked, forwarded)
+              widget: new TaskCheckboxWidget(node.from, markerText)
             })
           })
           return

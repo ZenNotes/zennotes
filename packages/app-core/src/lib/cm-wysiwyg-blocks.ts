@@ -40,6 +40,25 @@ class BulletWidget extends WidgetType {
   }
 }
 
+/** Preserve the bullet's advance when the task folds. Vertical movement
+ * hit-tests this row before it reveals the source under the new caret. */
+class TaskBulletWidget extends WidgetType {
+  constructor(private readonly marker: string) {
+    super()
+  }
+
+  eq(other: TaskBulletWidget): boolean {
+    return this.marker === other.marker
+  }
+
+  toDOM(): HTMLElement {
+    const span = document.createElement('span')
+    span.dataset.taskSource = this.marker
+    span.setAttribute('aria-hidden', 'true')
+    return span
+  }
+}
+
 /** A horizontal rule rendered in place of `---` / `***` / `___`. */
 class HrWidget extends WidgetType {
   eq(): boolean {
@@ -261,7 +280,13 @@ function buildDecorations(view: EditorView): DecorationSet {
           if (/^\s*\[[ xX>/-]\]/.test(afterMark)) {
             let to = node.to
             if (state.doc.sliceString(to, to + 1) === ' ') to += 1
-            pending.push({ from: node.from, to, deco: hideInline, line: false })
+            const marker = state.doc.sliceString(node.from, to)
+            pending.push({
+              from: node.from,
+              to,
+              deco: Decoration.replace({ widget: new TaskBulletWidget(marker) }),
+              line: false
+            })
             return
           }
           pending.push({ from: node.from, to: node.to, deco: bullet, line: false })
