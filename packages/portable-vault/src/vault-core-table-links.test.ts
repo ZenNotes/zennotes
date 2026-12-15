@@ -25,7 +25,7 @@ describe('a wikilink escaped for a table', () => {
   it('makes every vault re-read its notes once', () => {
     // The package's copy of the phones' vault-fs.ts.
     const vaultFs = readFileSync(new URL('./vault-fs.ts', import.meta.url), 'utf8')
-    assert.match(vaultFs, /const META_CACHE_VERSION = 2/)
+    assert.match(vaultFs, /const META_CACHE_VERSION = 3/)
     assert.doesNotMatch(vaultFs, /parsed\.version === 1/)
   })
 })
