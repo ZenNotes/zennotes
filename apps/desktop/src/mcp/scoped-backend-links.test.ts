@@ -56,6 +56,14 @@ const LISTINGS: [string, Record<string, unknown>][] = [
   ['backlinks', { path: 'Projects/Plan.md' }]
 ]
 
+// Check the contents of nested listings. The field name "aliases" itself
+// contains the name of the forbidden link, even when its array is empty.
+function listingStrings(value: unknown): string[] {
+  if (typeof value === 'string') return [value]
+  if (value === null || typeof value !== 'object') return []
+  return Object.values(value).flatMap(listingStrings)
+}
+
 async function expectLinksRefused(backend: VaultBackend): Promise<void> {
   for (const [tool, args] of THROUGH_A_FOLDER_LINK) {
     await expect(callTool(tool, args, backend, SCOPE), `${tool} ${JSON.stringify(args)}`).rejects.toThrow(
@@ -68,7 +76,7 @@ async function expectLinksRefused(backend: VaultBackend): Promise<void> {
     )
   }
   for (const [tool, args] of LISTINGS) {
-    const text = JSON.stringify(await callTool(tool, args, backend, SCOPE))
+    const text = listingStrings(await callTool(tool, args, backend, SCOPE)).join('\n')
     for (const leak of ['alias', 'needle', 'call mum']) {
       expect(text, `${tool} shows ${leak}`).not.toContain(leak)
     }
@@ -103,6 +111,7 @@ describe('a scoped client on a server that answers like znserver', () => {
     updatedAt: 2,
     size: body.length,
     tags: [],
+    aliases: [],
     wikilinks: [...body.matchAll(/\[\[([^\]]+)\]\]/g)].map((m) => m[1]),
     excerpt: body.slice(0, 40),
     ...(symlink ? { symlink: true } : {})
