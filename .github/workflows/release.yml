@@ -182,12 +182,19 @@ jobs:
           sudo apt-get update
           # libarchive-tools -> bsdtar (pacman .MTREE); rpm -> rpmbuild (rpm
           # target); ruby toolchain -> a current fpm from RubyGems.
-          sudo apt-get install -y libarchive-tools rpm ruby ruby-dev build-essential
+          # readelf locates the AppImage runtime's update slot. zsyncmake
+          # indexes the final installer, including electron-builder's block map.
+          sudo apt-get install -y libarchive-tools rpm ruby ruby-dev build-essential binutils zsync squashfs-tools
           sudo gem install fpm --no-document
           echo "USE_SYSTEM_FPM=true" >> "$GITHUB_ENV"
 
       - name: Build release artifacts
         run: ${{ matrix.command }}
+
+      # A dispatch may rebuild a tag that predates AppImage update metadata.
+      - name: Verify AppImage update metadata and checksums
+        if: startsWith(matrix.name, 'Linux') && hashFiles('apps/desktop/scripts/appimage.test.cjs') != ''
+        run: node --test apps/desktop/scripts/appimage.test.cjs
 
       - name: Collect release artifacts
         id: collect
@@ -197,7 +204,7 @@ jobs:
         run: |
           mkdir -p release-assets
           find dist -maxdepth 1 -type f \
-            \( -name '*.dmg' -o -name '*.zip' -o -name '*.exe' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.pacman' -o -name '*.rpm' -o -name '*.tar.gz' -o -name '*.blockmap' -o -name 'latest*.yml' -o -name 'latest*.yaml' \) \
+            \( -name '*.dmg' -o -name '*.zip' -o -name '*.exe' -o -name '*.AppImage' -o -name '*.AppImage.zsync' -o -name '*.deb' -o -name '*.pacman' -o -name '*.rpm' -o -name '*.tar.gz' -o -name '*.blockmap' -o -name 'latest*.yml' -o -name 'latest*.yaml' \) \
             -exec mv {} release-assets/ \;
           if [ -z "$(ls -A release-assets)" ]; then
             echo "No release artifacts found in dist/" >&2
@@ -260,10 +267,15 @@ jobs:
           set +f
           for file in release-assets/*; do
             name=$(basename "${file}")
+            # Keep the image and its checksums together on partial rebuilds.
+            partner=$name
+            case "$name" in
+              *.AppImage) partner="$name.zsync" ;;
+              *.AppImage.zsync) partner=${name%.zsync} ;;
+            esac
             kept=false
             for glob in "${keep[@]}"; do
-              # shellcheck disable=SC2254
-              case "${name}" in ${glob}) kept=true ;; esac
+              if [[ "$name" == $glob || "$partner" == $glob ]]; then kept=true; fi
             done
             if [ "${kept}" = true ]; then
               echo "Leaving ${name} as it is on the release."

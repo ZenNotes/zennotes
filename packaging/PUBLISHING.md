@@ -39,41 +39,25 @@ Do **not** start 4a/4b until the v`X.Y.Z` assets have finished uploading.
 
 ---
 
-## 0. Pre-flight fix (do once) — upload the tar.gz
-
-⚠️ **Current gap:** electron-builder builds `tar.gz`, and the AUR PKGBUILD
-sources `ZenNotes-<ver>-linux-x64.tar.gz` from the release — but
-`.github/workflows/release.yml`'s upload step does **not** include `*.tar.gz` in
-its `find` glob, so the tarball is built and then dropped. `yay -S zennotes-bin`
-will 404 on the source until this is fixed.
-
-In `release.yml`, add `*.tar.gz` to the upload glob:
-
-```sh
-find dist -maxdepth 1 -type f \
-  \( -name '*.dmg' -o -name '*.zip' -o -name '*.exe' -o -name '*.AppImage' \
-     -o -name '*.deb' -o -name '*.pacman' -o -name '*.tar.gz' \
-     -o -name '*.blockmap' -o -name 'latest*.yml' -o -name 'latest*.yaml' \)
-```
-
----
-
 ## 1. GitHub Release installers — automatic
 
 - **Trigger:** push a tag matching `v*` (e.g. `v2.4.0`).
-- **What runs:** `release.yml` → creates the release, then `npm run dist:linux`
-  (electron-builder) on `ubuntu-latest` and uploads the assets. macOS/Windows
-  build in parallel on their own runners. CI does the Linux build, so you don't
-  need a Linux box.
-- **Your job:** push the tag, then **verify all four Linux assets attached:**
+- **Builds** run through `release.yml`, which builds the Linux installers on native x64 and
+  arm64 runners. macOS and Windows build in parallel on their own runners.
+- **AppImage updates** require `binutils` and `zsync` for `npm run dist:linux`.
+  Verification uses `squashfs-tools`. The build adds the desktop
+  metadata and GitHub update pattern before electron-builder computes the
+  embedded block map. It then runs `zsyncmake` on the finished AppImage.
+  Upload each image and its matching control file together. The release
+  workflow keeps both if either matches a manual rebuild's `keep` glob.
+- **Verify** both architectures alongside the other Linux packages and feeds.
 
   ```sh
-  gh release view vX.Y.Z --repo ZenNotes/zennotes | grep -i linux
-  # expect:
-  #   ZenNotes-X.Y.Z-linux-x86_64.AppImage
-  #   ZenNotes-X.Y.Z-linux-amd64.deb
-  #   ZenNotes-X.Y.Z-linux-x86_64.pacman
-  #   ZenNotes-X.Y.Z-linux-x64.tar.gz      ← only after step 0 is fixed
+  gh release view vX.Y.Z --repo ZenNotes/zennotes --json assets --jq '.assets[].name' | grep AppImage
+  # ZenNotes-X.Y.Z-linux-x86_64.AppImage
+  # ZenNotes-X.Y.Z-linux-x86_64.AppImage.zsync
+  # ZenNotes-X.Y.Z-linux-arm64.AppImage
+  # ZenNotes-X.Y.Z-linux-arm64.AppImage.zsync
   ```
 
 ---
@@ -177,11 +161,11 @@ source) and is mirrored into the **`ZenNotes/homebrew-tap`** repo, which is what
 
 ## TL;DR — v2.4.0 release runbook
 
-1. **(once)** Add `*.tar.gz` to the `release.yml` upload glob (§0).
+1. Check that the Linux jobs build and verify both AppImage architectures (§1).
 2. Bump version across the 8 `package.json` + lockfile, commit.
 3. Merge `release/v2.4.0` → `main` (carries Nix + new AUR PKGBUILD into main).
 4. Tag `v2.4.0`, push the tag → CI builds & uploads installers.
-5. **Verify** the four Linux assets are attached (§1).
+5. **Verify** both AppImages, their matching `.zsync` files and the other Linux assets (§1).
 6. **AUR:** copy the new PKGBUILD to the AUR clone, pin sha256 (`shasum`), sync
    `.SRCINFO`, `git push origin main:master` (§2).
 7. **Nix:** bump `release-data.json`'s 3 hashes — on your Mac with Nix, or a
@@ -190,6 +174,6 @@ source) and is mirrored into the **`ZenNotes/homebrew-tap`** repo, which is what
 9. **Homebrew (macOS):** `packaging/homebrew/update-cask.sh X.Y.Z`, commit, then
    mirror `Casks/zennotes.rb` into `ZenNotes/homebrew-tap` and push (§4).
 
-**Fully automatic:** GitHub installers (incl. tar.gz once §0 lands).
+**Fully automatic:** GitHub installers and AppImage update files.
 **Needs you every release:** AUR push, Nix hash bump, Homebrew push.
 **One-time future setups:** nixpkgs submission, create the Homebrew tap.
