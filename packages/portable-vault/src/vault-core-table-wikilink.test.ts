@@ -55,7 +55,11 @@ describe('the note metadata cache', () => {
     assert.equal(await loaded({ version: 2, entries: { 'a.md': {} } }), 0)
   })
 
+  it('invalidates version 3 entries without frontmatter tags', async () => {
+    assert.equal(await loaded({ version: 3, entries: { 'a.md': {} } }), 0)
+  })
+
   it('keeps what this build wrote', async () => {
-    assert.equal(await loaded({ version: 3, entries: { 'a.md': {} } }), 1)
+    assert.equal(await loaded({ version: 4, entries: { 'a.md': {} } }), 1)
   })
 })

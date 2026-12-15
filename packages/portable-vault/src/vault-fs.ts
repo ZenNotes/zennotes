@@ -121,8 +121,8 @@ import {
 const META_CACHE_FILE = `${INTERNAL_VAULT_DIR}/mobile-note-meta-cache-v1.json`
 /** Bump when what a note's meta holds changes, so every vault re-reads its notes
  *  once. Version 2: `[[C\|d]]` in a table links to C, not to `C\`. */
-// Version 3 includes aliases and Markdown link targets for Connections.
-const META_CACHE_VERSION = 3
+// Version 4 adds frontmatter tags to the version 3 alias and Markdown link index.
+const META_CACHE_VERSION = 4
 /** Restore metadata written next to each deleted asset (desktop parity). */
 const DELETED_ASSET_META = '.zn-deleted.json'
 

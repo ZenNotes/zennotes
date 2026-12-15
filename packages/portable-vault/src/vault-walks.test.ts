@@ -58,11 +58,12 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-test('lists aliases and Markdown links in the same read and reuses them on refresh', async () => {
+test('lists YAML tags, aliases and Markdown links in the same read and reuses them on refresh', async () => {
   const { fs, vault } = fixture()
-  fs.put('inbox/Nara.md', '---\naliases: [Deer Park, Nara, Deer Park]\n---\n[map](<City map.md>) [train](Kyoto.md "trip") `[skip](Code.md)`')
+  fs.put('inbox/Nara.md', '---\naliases: [Deer Park, Nara, Deer Park]\ntags: [travel, rail]\n---\n[map](<City map.md>) [train](Kyoto.md "trip") `[skip](Code.md)`')
   for (let pass = 0; pass < 2; pass++) {
     const note = (await vault.listNotes()).find((n) => n.path === 'inbox/Nara.md')
+    assert.deepEqual(note?.tags, ['travel', 'rail'])
     assert.deepEqual(note?.aliases, ['Deer Park', 'Nara'])
     assert.deepEqual(note?.markdownHrefs, ['City map.md', 'Kyoto.md'])
     assert.equal(fs.reads.get('inbox/Nara.md'), 1)
