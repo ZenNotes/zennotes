@@ -40,6 +40,23 @@ export const CLOUD_ANNOUNCEMENT = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: '2.100.0',
+    highlights: [
+      {
+        title: 'Switch notes while Connections scans',
+        body: 'Backlinks appear as you open a note. The search for unlinked mentions runs in small batches, so you can move to another note without waiting for the whole vault.'
+      },
+      {
+        title: 'Find notes and save your place',
+        body: 'Search by alias, keep text results beside your note, or save a search, heading or layout in Bookmarks and Layouts. In Settings → Keymap, you can switch to Obsidian shortcuts.'
+      },
+      {
+        title: 'Make the note toolbar yours',
+        body: 'In Live Preview, click the table icon to edit Markdown in just this tab. Right-click the note header to choose which buttons appear. You can also run Customize Note Toolbar from the command palette.'
+      }
+    ]
+  },
+  {
     version: '2.99.0',
     highlights: [
       {
