@@ -220,7 +220,7 @@ import { ArchiveView } from './ArchiveView'
 import { TrashView } from './TrashView'
 import { AssetsView } from './AssetsView'
 import { QuickNotesView } from './QuickNotesView'
-import type { MathRenderer } from '@shared/app-config'
+import type { MathRenderer, NoteToolbarButton } from '@shared/app-config'
 import { isTasksTabPath } from '@shared/tasks'
 import { isWorkflowsTabPath } from '@shared/workflows-view'
 import { isAtlasTabPath } from '@shared/atlas-view'
@@ -4300,6 +4300,25 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
     return () => window.removeEventListener('zen:toggle-table-rendering', toggleTables)
   }, [isActive, canToggleTables, toggleTables])
 
+  const hiddenButtons = useStore((s) => s.hiddenNoteToolbarButtons)
+  const setHiddenButtons = useStore((s) => s.setHiddenNoteToolbarButtons)
+  const noteHeaderRef = useRef<HTMLElement>(null)
+  const [toolbarMenu, setToolbarMenu] = useState<{
+    x: number
+    y: number
+    button?: string
+  } | null>(null)
+
+  useEffect(() => {
+    if (!isActive || zenMode) return
+    const open = (): void => {
+      const rect = noteHeaderRef.current?.getBoundingClientRect()
+      if (rect) setToolbarMenu({ x: rect.right, y: rect.bottom + 4 })
+    }
+    window.addEventListener('zen:customize-note-toolbar', open)
+    return () => window.removeEventListener('zen:customize-note-toolbar', open)
+  }, [isActive, zenMode])
+
   const toolbar = useMemo(() => {
     if (!content) return null
     const folder = content.folder
@@ -4310,118 +4329,148 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
     // A tucked panel is open, but the button brings it forward rather than
     // closing it, so its tooltip has to say so.
     const tucked = sidePanelFit.tucked
+    const panelTitle = (name: (typeof tucked)[number], open: boolean): string =>
+      open && !tucked.includes(name) ? 'Hide ' + name : 'Show ' + name
+    const inTrash = folder === 'trash'
+    const inArchive = folder === 'archive'
+    const actions: Array<{
+      id: NoteToolbarButton
+      label: string
+      title?: string
+      icon: JSX.Element
+      active?: boolean
+      onClick: () => void
+    }> = []
+    if (!isDrawing) {
+      if (canToggleTables) actions.push({
+        id: 'tables', label: 'Table rendering', icon: <TableIcon />,
+        title: renderTablesInLivePreview ? 'Show table source in this tab' : 'Render tables in this tab',
+        active: renderTablesInLivePreview, onClick: toggleTables
+      })
+      actions.push(
+        {
+          id: 'connections', label: 'Connections', icon: <PanelRightIcon />,
+          title: panelTitle('connections', connectionsOpen),
+          active: connectionsOpen, onClick: toggleConnectionsPanel
+        },
+        {
+          id: 'comments', label: 'Comments', icon: <FeedbackIcon />,
+          title: commentsOpen && !tucked.includes('comments')
+            ? 'Hide comments'
+            : 'Show comments' + (openCommentCount > 0 ? ' (' + openCommentCount + ')' : ''),
+          active: commentsOpen, onClick: toggleCommentsPanel
+        },
+        {
+          id: 'outline', label: 'Outline', icon: <ListTreeIcon />,
+          title: panelTitle('outline', outlineOpen),
+          active: outlineOpen, onClick: toggleOutlinePanel
+        }
+      )
+      if (calendarAvailable) actions.push({
+        id: 'calendar', label: 'Calendar', icon: <CalendarIcon />,
+        title: panelTitle('calendar', calendarOpen),
+        active: calendarOpen, onClick: toggleCalendarPanel
+      })
+      actions.push(
+        {
+          id: 'timeline', label: 'Timeline', icon: <TimelineIcon />,
+          title: panelTitle('timeline', timelineOpen),
+          active: timelineOpen, onClick: toggleTimelinePanel
+        },
+        {
+          id: 'export-pdf', label: 'Export as PDF', icon: <FileDownIcon />,
+          title: labelWithShortcut('Export as PDF', getKeymapDisplay(tabNavOverrides, 'global.exportNotePdf')),
+          onClick: () => void exportActiveNotePdf()
+        }
+      )
+    }
+    actions.push(
+      {
+        id: 'archive',
+        label: inTrash ? 'Restore' : inArchive ? 'Unarchive' : folderLabels.archive,
+        icon: inTrash || inArchive ? <ArrowUpRightIcon /> : <ArchiveIcon />,
+        onClick: inTrash ? restoreActive : inArchive ? unarchiveActive : archiveActive
+      },
+      {
+        id: 'trash', icon: <TrashIcon />,
+        label: inTrash ? 'Delete permanently' : 'Move to ' + folderLabels.trash.toLowerCase(),
+        onClick: inTrash ? deleteActivePermanently : trashActive
+      }
+    )
+
+    const modes = isDrawing ? [] : MODE_OPTIONS.filter(({ mode }) => !hiddenButtons.includes(mode))
+    const visible = actions.filter(({ id }) => !hiddenButtons.includes(id))
+    const divider = visible.findIndex(({ id }) => id !== 'tables')
+    const menuItems: ContextMenuItem[] = []
+    let initialIndex = 0
+    if (toolbarMenu) {
+      const add = (id: NoteToolbarButton, label: string, icon?: JSX.Element): void => {
+        if (toolbarMenu.button === id) initialIndex = menuItems.length
+        const hidden = hiddenButtons.includes(id)
+        menuItems.push({
+          label, icon, checked: !hidden,
+          onSelect: () => setHiddenButtons(
+            hidden ? hiddenButtons.filter((button) => button !== id) : [...hiddenButtons, id]
+          )
+        })
+      }
+      if (!isDrawing) {
+        for (const option of MODE_OPTIONS) add(option.mode, option.label)
+        menuItems.push({ kind: 'separator' })
+      }
+      for (const action of actions) add(action.id, action.label, action.icon)
+      menuItems.push(
+        { kind: 'separator' },
+        { label: 'Restore defaults', disabled: !hiddenButtons.length, onSelect: () => setHiddenButtons([]) }
+      )
+    }
     return (
-      <div className="flex items-center gap-1 text-ink-500">
-        {!isDrawing && (
-          <>
-            <ToggleGroup mode={mode} onChange={applyPaneMode} />
-            {canToggleTables && (
-              <IconBtn
-                title={renderTablesInLivePreview ? 'Show table source in this tab' : 'Render tables in this tab'}
-                active={renderTablesInLivePreview}
-                onClick={toggleTables}
-              >
-                <TableIcon />
-              </IconBtn>
-            )}
-            <div className="mx-2 h-4 w-px bg-paper-300" />
-            <IconBtn
-              title={
-                connectionsOpen && !tucked.includes('connections')
-                  ? 'Hide connections'
-                  : 'Show connections'
-              }
-              active={connectionsOpen}
-              onClick={toggleConnectionsPanel}
-            >
-              <PanelRightIcon />
-            </IconBtn>
-            <IconBtn
-              title={
-                commentsOpen && !tucked.includes('comments')
-                  ? 'Hide comments'
-                  : `Show comments${openCommentCount > 0 ? ` (${openCommentCount})` : ''}`
-              }
-              active={commentsOpen}
-              onClick={toggleCommentsPanel}
-            >
-              <FeedbackIcon />
-            </IconBtn>
-            <IconBtn
-              title={outlineOpen && !tucked.includes('outline') ? 'Hide outline' : 'Show outline'}
-              active={outlineOpen}
-              onClick={toggleOutlinePanel}
-            >
-              <ListTreeIcon />
-            </IconBtn>
-            {calendarAvailable && (
-              <IconBtn
-                title={
-                  calendarOpen && !tucked.includes('calendar') ? 'Hide calendar' : 'Show calendar'
-                }
-                active={calendarOpen}
-                onClick={toggleCalendarPanel}
-              >
-                <CalendarIcon />
-              </IconBtn>
-            )}
-            <IconBtn
-              title={
-                timelineOpen && !tucked.includes('timeline') ? 'Hide timeline' : 'Show timeline'
-              }
-              active={timelineOpen}
-              onClick={toggleTimelinePanel}
-            >
-              <TimelineIcon />
-            </IconBtn>
-            <IconBtn
-              title={labelWithShortcut(
-                'Export as PDF',
-                getKeymapDisplay(tabNavOverrides, 'global.exportNotePdf')
+      <>
+        <div
+          data-note-toolbar
+          className="no-drag flex h-7 min-w-7 shrink-0 items-center gap-1 text-ink-500"
+        >
+          {modes.length > 0 && <ToggleGroup options={modes} mode={mode} onChange={applyPaneMode} />}
+          {visible.map((action, index) => (
+            <Fragment key={action.id}>
+              {index === divider && (modes.length > 0 || index > 0) && (
+                <div className="mx-2 h-4 w-px bg-paper-300" />
               )}
-              onClick={() => void exportActiveNotePdf()}
-            >
-              <FileDownIcon />
-            </IconBtn>
-          </>
+              <IconBtn
+                toolbarButton={action.id}
+                hideTooltip={!!toolbarMenu}
+                title={action.title ?? action.label}
+                active={action.active}
+                onClick={action.onClick}
+                tooltipAlign={index === visible.length - 1 ? 'right' : 'center'}
+              >
+                {action.icon}
+              </IconBtn>
+            </Fragment>
+          ))}
+        </div>
+        {toolbarMenu && (
+          <ContextMenu
+            multiple
+            title="Customize note toolbar"
+            x={toolbarMenu.x}
+            y={toolbarMenu.y}
+            initialIndex={initialIndex}
+            items={menuItems}
+            onClose={() => setToolbarMenu(null)}
+          />
         )}
-        {folder === 'trash' ? (
-          <IconBtn title="Restore" onClick={() => void restoreActive()}>
-            <ArrowUpRightIcon />
-          </IconBtn>
-        ) : folder === 'archive' ? (
-          <IconBtn title="Unarchive" onClick={() => void unarchiveActive()}>
-            <ArrowUpRightIcon />
-          </IconBtn>
-        ) : (
-          <IconBtn title={folderLabels.archive} onClick={() => void archiveActive()}>
-            <ArchiveIcon />
-          </IconBtn>
-        )}
-        {folder === 'trash' ? (
-          // A trashed note cannot be trashed again; here the bin icon means the
-          // only thing left that it can mean (#712).
-          <IconBtn
-            title="Delete permanently"
-            onClick={() => void deleteActivePermanently()}
-            tooltipAlign="right"
-          >
-            <TrashIcon />
-          </IconBtn>
-        ) : (
-          <IconBtn
-            title={`Move to ${folderLabels.trash.toLowerCase()}`}
-            onClick={() => void trashActive()}
-            tooltipAlign="right"
-          >
-            <TrashIcon />
-          </IconBtn>
-        )}
-      </div>
+      </>
     )
   }, [
     content,
     mode,
+    hiddenButtons,
+    setHiddenButtons,
+    toolbarMenu,
+    folderLabels.archive,
+    folderLabels.trash,
+    tabNavOverrides,
     applyPaneMode,
     canToggleTables,
     renderTablesInLivePreview,
@@ -4901,6 +4950,18 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
       )}
       {content && !zenMode && (
         <header
+          ref={noteHeaderRef}
+          onContextMenu={(e) => {
+            const target = e.target as HTMLElement
+            if (e.defaultPrevented || target.closest('input, textarea, [contenteditable="true"]')) return
+            e.preventDefault()
+            e.stopPropagation()
+            setToolbarMenu({
+              x: e.clientX,
+              y: e.currentTarget.getBoundingClientRect().bottom + 4,
+              button: target.closest<HTMLElement>('[data-toolbar-button]')?.dataset.toolbarButton
+            })
+          }}
           className={`glass-header flex h-12 shrink-0 items-center justify-between gap-3 px-4${
             dragsWindow && !hasTabs ? ' drag-region' : ''
           }`}
@@ -5713,6 +5774,8 @@ function loadNoteUndoFile(
 }
 
 function IconBtn({
+  toolbarButton,
+  hideTooltip,
   children,
   onClick,
   title,
@@ -5720,6 +5783,8 @@ function IconBtn({
   disabled = false,
   tooltipAlign = 'center'
 }: {
+  toolbarButton?: NoteToolbarButton
+  hideTooltip?: boolean
   children: JSX.Element
   onClick: () => void
   title: string
@@ -5737,6 +5802,7 @@ function IconBtn({
       disabled={disabled}
       aria-label={title}
       aria-pressed={active}
+      data-toolbar-button={toolbarButton}
       className={[
         'group relative flex h-7 w-7 items-center justify-center rounded-md',
         disabled
@@ -5749,7 +5815,8 @@ function IconBtn({
       <span className="pointer-events-none">{children}</span>
       <span
         className={[
-          'pointer-events-none absolute top-full z-30 mt-1.5 hidden whitespace-nowrap rounded-md border border-paper-300 bg-paper-50 px-2 py-1 text-xs font-medium text-ink-800 shadow-panel group-hover:block group-focus-visible:block',
+          'pointer-events-none absolute top-full z-30 mt-1.5 hidden whitespace-nowrap rounded-md border border-paper-300 bg-paper-50 px-2 py-1 text-xs font-medium text-ink-800 shadow-panel',
+          hideTooltip ? '' : 'group-hover:block group-focus-visible:block',
           tooltipAlign === 'left'
             ? 'left-0'
             : tooltipAlign === 'right'
@@ -5764,16 +5831,18 @@ function IconBtn({
 }
 
 function ToggleGroup({
+  options,
   mode,
   onChange
 }: {
+  options: typeof MODE_OPTIONS
   mode: PaneMode
   onChange: (m: PaneMode) => void
 }): JSX.Element {
   const keymapOverrides = useStore((s) => s.keymapOverrides)
   return (
     <div className="flex items-center gap-1 rounded-md bg-paper-200/70 p-0.5 text-xs">
-      {MODE_OPTIONS.map((option) => {
+      {options.map((option) => {
         const label = labelWithShortcut(
           option.tooltipLabel,
           getKeymapDisplay(keymapOverrides, option.keymapId)
@@ -5781,6 +5850,7 @@ function ToggleGroup({
         return (
           <button
             key={option.mode}
+            data-toolbar-button={option.mode}
             onClick={() => onChange(option.mode)}
             title={label}
             aria-label={label}

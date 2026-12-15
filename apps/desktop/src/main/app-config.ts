@@ -15,6 +15,7 @@ import chokidar, { type FSWatcher } from 'chokidar'
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml'
 import {
   CONFIG_VERSION,
+  NOTE_TOOLBAR_BUTTONS,
   PORTABLE_DEFAULTS,
   type AppConfigPortable,
   type PortablePrefKey
@@ -530,6 +531,11 @@ const LIST_FIELDS: Partial<Record<PortablePrefKey, ListFieldMap>> = {
     tomlKey: 'ignored_keys',
     comment:
       'keys the app ignores entirely, by DOM key or code, e.g. ["KanaMode"] for the no-op a Kanata/QMK tap-hold layer sends with every keystroke'
+  },
+  hiddenNoteToolbarButtons: {
+    section: 'appearance',
+    tomlKey: 'hidden_note_toolbar_buttons',
+    comment: 'hide note toolbar buttons by ID (' + NOTE_TOOLBAR_BUTTONS.join(', ') + ')'
   },
   kanbanStatuses: {
     section: 'view',

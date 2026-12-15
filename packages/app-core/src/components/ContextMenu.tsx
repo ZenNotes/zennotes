@@ -40,6 +40,9 @@ interface Props {
   x: number
   y: number
   items: ContextMenuItem[]
+  /** Independent checkboxes remain open for more choices. */
+  multiple?: boolean
+  initialIndex?: number
   /** A heading above the items, for a menu that picks one of a set. */
   title?: string
   /** A find field above the items, with this placeholder, for a long list:
@@ -88,7 +91,7 @@ function coarsePointer(): boolean {
  * the rows scroll under it with the best matches first, and Ctrl+N / Ctrl+P
  * and the arrows move from inside the field, where every letter is text.
  */
-export function ContextMenu({ x, y, items, title, findPlaceholder, anchorTop, onClose }: Props): JSX.Element {
+export function ContextMenu({ x, y, items, title, multiple, initialIndex, findPlaceholder, anchorTop, onClose }: Props): JSX.Element {
   const ref = useRef<HTMLDivElement | null>(null)
   const findRef = useRef<HTMLInputElement | null>(null)
   const listRef = useRef<HTMLDivElement | null>(null)
@@ -125,16 +128,20 @@ export function ContextMenu({ x, y, items, title, findPlaceholder, anchorTop, on
 
   // Track the cursor as an index into the *visible* list so filtering
   // doesn't send us to a separator / hidden row.
-  const [visibleActive, setVisibleActive] = useState(0)
+  const [visibleActive, setVisibleActive] = useState(initialIndex ?? 0)
+  const previousQuery = useRef(query)
   useEffect(() => {
     // Snap to the first enabled row whenever filtering changes the set; with
     // no filter, a menu that picks one of a set starts on the current one.
     const enabled = (v: { item: ContextMenuItem }): boolean =>
       v.item.kind !== 'separator' && !v.item.disabled
-    const checked = query ? -1 : visible.findIndex((v) => enabled(v) && v.item.checked)
+    // A checkbox updates the items in place. Keep the keyboard on that row.
+    if (multiple && previousQuery.current === query) return
+    previousQuery.current = query
+    const checked = query || multiple ? -1 : visible.findIndex((v) => enabled(v) && v.item.checked)
     const firstEnabled = visible.findIndex(enabled)
     setVisibleActive(checked >= 0 ? checked : firstEnabled >= 0 ? firstEnabled : 0)
-  }, [visible, query])
+  }, [visible, query, multiple])
 
   // Clamp inside the viewport so the menu never spills off-screen.
   useLayoutEffect(() => {
@@ -202,6 +209,12 @@ export function ContextMenu({ x, y, items, title, findPlaceholder, anchorTop, on
     row?.scrollIntoView?.({ block: 'nearest' })
   }, [visible, visibleActive])
 
+  const select = (item: ContextMenuItem): void => {
+    if (item.disabled || item.kind === 'separator') return
+    if (!multiple || item.checked === undefined) onClose()
+    void Promise.resolve(item.onSelect?.())
+  }
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>): void => {
     // Typing in the find field is the field's: every letter is text there, j
     // and k too. Only the keys that act on the list come through.
@@ -249,7 +262,7 @@ export function ContextMenu({ x, y, items, title, findPlaceholder, anchorTop, on
       setVisibleActive((i) => stepVisible(visible, i, -1))
       return
     }
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' || (multiple && !inFind && plain && e.key === ' ')) {
       e.preventDefault()
       e.stopPropagation()
       const entry = visible[visibleActive]
@@ -258,10 +271,7 @@ export function ContextMenu({ x, y, items, title, findPlaceholder, anchorTop, on
         void Promise.resolve(entry.item.rowAction.onSelect())
         return
       }
-      if (entry && entry.item.kind !== 'separator' && !entry.item.disabled) {
-        onClose()
-        void Promise.resolve(entry.item.onSelect?.())
-      }
+      if (entry) select(entry.item)
       return
     }
     if (inFind) {
@@ -297,7 +307,8 @@ export function ContextMenu({ x, y, items, title, findPlaceholder, anchorTop, on
         'fixed z-[60] overflow-hidden rounded-xl bg-paper-100 p-1 shadow-float ring-1 ring-paper-300',
         // A fixed width, so filtering a long list does not resize it under
         // the pointer; never wider than a phone's screen.
-        findPlaceholder ? 'w-72 max-w-[calc(100vw-1rem)]' : 'min-w-[220px]'
+        findPlaceholder ? 'w-72 max-w-[calc(100vw-1rem)]'
+          : multiple ? 'w-60 max-w-[calc(100vw-1rem)]' : 'min-w-[220px]'
       ].join(' ')}
       style={{ left: pos.left, top: pos.top }}
       onContextMenu={(e) => e.preventDefault()}
@@ -328,7 +339,8 @@ export function ContextMenu({ x, y, items, title, findPlaceholder, anchorTop, on
           <span className="text-ink-400">{visible.length}</span>
         </div>
       )}
-      <div ref={listRef} className={findPlaceholder ? 'max-h-[52vh] overflow-y-auto' : undefined}>
+      <div ref={listRef} className={findPlaceholder ? 'max-h-[52vh] overflow-y-auto'
+        : multiple ? 'max-h-[calc(100vh-6rem)] overflow-y-auto' : undefined}>
       {visible.length === 0 ? (
         <div className="px-3 py-2 text-center text-xs text-ink-400">
           No matches
@@ -354,16 +366,12 @@ export function ContextMenu({ x, y, items, title, findPlaceholder, anchorTop, on
           const row = (
             <button
               key={`${originalIdx}-${item.label}`}
-              role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
+              role={item.checked === undefined ? 'menuitem' : multiple ? 'menuitemcheckbox' : 'menuitemradio'}
               aria-checked={item.checked === undefined ? undefined : item.checked}
               data-ctx-active={active ? '' : undefined}
               disabled={item.disabled}
               onMouseEnter={() => setVisibleActive(i)}
-              onClick={() => {
-                if (item.disabled) return
-                onClose()
-                void Promise.resolve(item.onSelect?.())
-              }}
+              onClick={() => select(item)}
               className={[
                 'flex w-full items-center gap-2 rounded-md py-1.5 pl-2.5 text-left text-sm transition-colors',
                 rowAction ? 'pr-9' : 'pr-2.5',

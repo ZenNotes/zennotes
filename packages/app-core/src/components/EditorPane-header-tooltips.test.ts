@@ -3,6 +3,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { NOTE_TOOLBAR_BUTTONS, normalizeHiddenNoteToolbarButtons } from "@shared/app-config";
 import type { NoteContent } from "@shared/ipc";
 import type { PaneLeaf } from "../lib/pane-layout";
 import type { PaneMode } from "../lib/pane-mode";
@@ -175,6 +176,63 @@ describe("EditorPane header", () => {
         useStore.setState({ livePreview: false, paneModes: { [pane.id]: { [table.path]: "edit" } } });
       });
       expect(toggle()).toBeNull();
+    });
+  });
+
+  describe("note toolbar customization", () => {
+    const button = (id: string) => host.querySelector<HTMLElement>('[data-toolbar-button="' + id + '"]');
+    const menu = () => document.querySelector<HTMLElement>('[role="menu"][aria-label="Customize note toolbar"]');
+    const row = (label: string) => [...menu()!.querySelectorAll("button")].find((el) => el.textContent === label)!;
+    const rightClick = async (el: Element) => {
+      await act(async () => {
+        el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 }));
+      });
+    };
+    const key = async (key: string) => {
+      await act(async () => {
+        menu()!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      });
+    };
+
+    it("selects the clicked button and keeps the menu open for independent changes", async () => {
+      useStore.setState({ livePreview: true, renderTablesInLivePreview: true, hiddenNoteToolbarButtons: [] });
+      await mountIn("edit");
+      await rightClick(button("tables")!);
+      expect(row("Table rendering").getAttribute("role")).toBe("menuitemcheckbox");
+      expect(row("Table rendering").hasAttribute("data-ctx-active")).toBe(true);
+      await key(" ");
+      expect(row("Table rendering").getAttribute("aria-checked")).toBe("false");
+      expect(button("tables")).toBeNull();
+      expect(useStore.getState().renderTablesInLivePreview).toBe(true);
+      await act(async () => { row("Split").click(); });
+      expect(button("split")).toBeNull();
+      expect(button("edit")).not.toBeNull();
+      expect(button("preview")).not.toBeNull();
+      expect(useStore.getState().hiddenNoteToolbarButtons).toEqual(["split", "tables"]);
+      await key("Escape");
+      expect(menu()).toBeNull();
+      await act(async () => { window.dispatchEvent(new Event("zen:customize-note-toolbar")); });
+      await act(async () => { row("Table rendering").click(); });
+      expect(button("tables")).not.toBeNull();
+      expect(button("split")).toBeNull();
+    });
+
+    it("restores an empty toolbar from the header without triggering file actions", async () => {
+      useStore.setState({ hiddenNoteToolbarButtons: [...NOTE_TOOLBAR_BUTTONS] });
+      await mountIn("edit");
+      expect(host.querySelector("[data-note-toolbar]")!.childElementCount).toBe(0);
+      await rightClick(host.querySelector("header")!);
+      expect(row("Move to trash").getAttribute("aria-checked")).toBe("false");
+      await act(async () => { row("Restore defaults").click(); });
+      expect(menu()).toBeNull();
+      expect(button("edit")).not.toBeNull();
+      expect(button("trash")).not.toBeNull();
+      expect(useStore.getState().hiddenNoteToolbarButtons).toEqual([]);
+    });
+
+    it("ignores duplicate, unknown or malformed config entries", () => {
+      expect(normalizeHiddenNoteToolbarButtons(["tables", "tables", "bogus", null])).toEqual(["tables"]);
+      expect(normalizeHiddenNoteToolbarButtons("tables")).toEqual([]);
     });
   });
 

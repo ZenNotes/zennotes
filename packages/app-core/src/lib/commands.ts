@@ -2200,6 +2200,17 @@ export function buildCommands(options?: { includeUnavailable?: boolean }): Comma
       run: () => getState().setLivePreview(!getState().livePreview)
     },
     {
+      id: 'editor.toolbar.customize',
+      title: 'Customize Note Toolbar',
+      category: 'Editor',
+      keywords: 'show hide buttons icons restore reset table',
+      shortcut: vimOnly(':notetoolbar'),
+      when: () => !!getState().activeNote && !getState().zenMode,
+      run: () => {
+        window.dispatchEvent(new Event('zen:customize-note-toolbar'))
+      }
+    },
+    {
       id: 'editor.tables.toggle',
       title: 'Toggle Table Rendering in This Tab',
       category: 'Editor',

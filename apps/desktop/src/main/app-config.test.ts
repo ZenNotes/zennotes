@@ -288,6 +288,14 @@ describe('TOML serialization', () => {
     expect(PORTABLE_PREF_KEYS.filter((key) => !(key in portable))).toEqual([])
   })
 
+  it('round-trips hidden note toolbar buttons in the appearance section', () => {
+    const hidden = ['split', 'tables', 'export-pdf']
+    const text = serializeConfig({ hiddenNoteToolbarButtons: hidden })
+    expect(parseToml(text).appearance).toMatchObject({ hidden_note_toolbar_buttons: hidden })
+    expect(deserializeConfig(text).portable.hiddenNoteToolbarButtons).toEqual(hidden)
+    expect(deserializeConfig(serializeConfig({})).portable.hiddenNoteToolbarButtons).toEqual([])
+  })
+
   it('carries both keep-across-notes preferences', () => {
     const text = serializeConfig({ keepPanelsAcrossNotes: false, keepViewModeAcrossNotes: true })
     expect(text).toContain('keep_panels_across_notes = false')

@@ -1591,6 +1591,11 @@ export const HELP_VIM_COMMANDS: HelpExCommand<HelpText>[] = [
     detail: 'Dismiss whichever right-hand panel is open (connections, outline, comments, calendar, timeline). Also a “Close Right Panel” command in the palette.'
   },
   {
+    command: ':notetoolbar',
+    summary: 'Customize the note toolbar',
+    detail: 'Right-click the note header or run Customize Note Toolbar from the command palette. Check the buttons you want to see, or choose Restore defaults. Hidden buttons still work through their commands and shortcuts. ZenNotes saves these choices in config.toml under [appearance] as hidden_note_toolbar_buttons.'
+  },
+  {
     command: ':toggletables',
     summary: 'Toggle table rendering in this tab',
     detail: 'In Live Preview, use the table button next to the view modes or run `:toggletables` to switch between editable grids and Markdown source. The choice lasts until you close this tab or change the table rendering default in Settings. Other tabs keep their own settings.'

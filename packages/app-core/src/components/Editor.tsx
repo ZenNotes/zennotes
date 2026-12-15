@@ -1342,6 +1342,9 @@ function registerVimNoteCommands(): void {
   Vim.defineEx("closepanel", "closep", () => {
     window.dispatchEvent(new Event("zen:close-right-panel"));
   });
+  Vim.defineEx("notetoolbar", "notetoolbar", () => {
+    window.dispatchEvent(new Event("zen:customize-note-toolbar"));
+  });
   Vim.defineEx("toggletables", "toggletables", () => {
     window.dispatchEvent(new Event("zen:toggle-table-rendering"));
   });

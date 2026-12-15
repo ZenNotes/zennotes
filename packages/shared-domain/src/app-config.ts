@@ -68,6 +68,18 @@ export function pdfExportFontSizePx(pdfExportFontSize: unknown, editorFontSize: 
   return normalizePdfExportFontSize(pdfExportFontSize) || editorFontSize
 }
 
+// Stable IDs for the note header. The last two buttons change their action
+// in Archive and Trash, but keep their place in the user's toolbar.
+export const NOTE_TOOLBAR_BUTTONS = [
+  'edit', 'split', 'preview', 'tables', 'connections', 'comments', 'outline',
+  'calendar', 'timeline', 'export-pdf', 'archive', 'trash'
+] as const
+export type NoteToolbarButton = (typeof NOTE_TOOLBAR_BUTTONS)[number]
+
+export function normalizeHiddenNoteToolbarButtons(value: unknown): NoteToolbarButton[] {
+  return Array.isArray(value) ? NOTE_TOOLBAR_BUTTONS.filter((id) => value.includes(id)) : []
+}
+
 const PORTABLE_KEY_SET: ReadonlySet<string> = new Set(PORTABLE_PREF_KEYS)
 
 /** True when `key` is one of the portable preference keys. */
@@ -170,6 +182,7 @@ export const PORTABLE_DEFAULTS: Record<PortablePrefKey, unknown> = {
   darkSidebar: true,
   showWindowTitleBar: true,
   showStatusBar: true,
+  hiddenNoteToolbarButtons: [],
   showSidebarChevrons: true,
   contentAlign: 'center',
   noteCoverPlacement: 'scroll',

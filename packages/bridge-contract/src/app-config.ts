@@ -81,6 +81,7 @@ export const PORTABLE_PREF_KEYS = [
   'darkSidebar',
   'showWindowTitleBar',
   'showStatusBar',
+  'hiddenNoteToolbarButtons',
   'showSidebarChevrons',
   'contentAlign',
   'noteCoverPlacement',

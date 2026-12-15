@@ -170,6 +170,8 @@ import { normalizeCommandKeymaps, type CommandKeymaps } from './lib/command-keym
 import {
   PORTABLE_PREF_KEYS,
   normalizePdfExportFontSize,
+  normalizeHiddenNoteToolbarButtons,
+  type NoteToolbarButton,
   pickPortablePrefs,
   defaultTimeFormat,
   type AppConfigPortable,
@@ -802,6 +804,7 @@ interface Prefs {
   /** Show the bar along the bottom of the workspace (Cloud sync status and the
    *  note's stats). Off, it still shows while Cloud needs the user. */
   showStatusBar: boolean
+  hiddenNoteToolbarButtons: NoteToolbarButton[]
   /** Show disclosure arrows for collapsible sidebar folders and sections. */
   showSidebarChevrons: boolean
   /** Keys of collapsed folders in the sidebar tree. */
@@ -1457,6 +1460,7 @@ export const DEFAULT_PREFS: Prefs = {
   darkSidebar: true,
   showWindowTitleBar: true,
   showStatusBar: true,
+  hiddenNoteToolbarButtons: [],
   showSidebarChevrons: true,
   collapsedFolders: [],
   pinnedRefPath: null,
@@ -1767,6 +1771,7 @@ function normalizePrefs(p: Partial<Prefs>): Prefs {
       typeof p.showWindowTitleBar === 'boolean'
         ? p.showWindowTitleBar
         : DEFAULT_PREFS.showWindowTitleBar,
+    hiddenNoteToolbarButtons: normalizeHiddenNoteToolbarButtons(p.hiddenNoteToolbarButtons),
     showStatusBar:
       typeof p.showStatusBar === 'boolean' ? p.showStatusBar : DEFAULT_PREFS.showStatusBar,
     darkSidebar:
@@ -2992,6 +2997,7 @@ function collectPrefs(s: {
   darkSidebar: boolean
   showWindowTitleBar: boolean
   showStatusBar: boolean
+  hiddenNoteToolbarButtons: NoteToolbarButton[]
   showSidebarChevrons: boolean
   collapsedFolders: string[]
   pinnedRefPath: string | null
@@ -3128,6 +3134,7 @@ function collectPrefs(s: {
     darkSidebar: s.darkSidebar,
     showWindowTitleBar: s.showWindowTitleBar,
     showStatusBar: s.showStatusBar,
+    hiddenNoteToolbarButtons: s.hiddenNoteToolbarButtons,
     showSidebarChevrons: s.showSidebarChevrons,
     collapsedFolders: s.collapsedFolders,
     pinnedRefPath: s.pinnedRefPath,
@@ -3785,6 +3792,7 @@ interface Store {
   darkSidebar: boolean
   showWindowTitleBar: boolean
   showStatusBar: boolean
+  hiddenNoteToolbarButtons: NoteToolbarButton[]
   showSidebarChevrons: boolean
   /** Manual (drag-to-reorder) note order for `noteSortOrder: 'manual'`, keyed
    *  by parent directory → ordered note paths. Persisted per vault (#224). */
@@ -4520,6 +4528,7 @@ interface Store {
   setDarkSidebar: (on: boolean) => void
   setShowWindowTitleBar: (on: boolean) => void
   setShowStatusBar: (on: boolean) => void
+  setHiddenNoteToolbarButtons: (buttons: NoteToolbarButton[]) => void
   setShowSidebarChevrons: (on: boolean) => void
   toggleCollapseFolder: (key: string) => void
   setCollapsedFolders: (keys: string[]) => void
@@ -6966,6 +6975,7 @@ export const useStore = create<Store>((set, get) => {
   darkSidebar: loadPrefs().darkSidebar,
   showWindowTitleBar: loadPrefs().showWindowTitleBar,
   showStatusBar: loadPrefs().showStatusBar,
+  hiddenNoteToolbarButtons: loadPrefs().hiddenNoteToolbarButtons,
   showSidebarChevrons: loadPrefs().showSidebarChevrons,
   collapsedFolders: DEFAULT_PREFS.collapsedFolders,
   pinnedRefPath: loadPrefs().pinnedRefPath,
@@ -11052,6 +11062,10 @@ export const useStore = create<Store>((set, get) => {
   },
   setShowWindowTitleBar: (on) => {
     set({ showWindowTitleBar: on })
+    savePrefs(collectPrefs(get()))
+  },
+  setHiddenNoteToolbarButtons: (buttons) => {
+    set({ hiddenNoteToolbarButtons: normalizeHiddenNoteToolbarButtons(buttons) })
     savePrefs(collectPrefs(get()))
   },
   setShowStatusBar: (on) => {
