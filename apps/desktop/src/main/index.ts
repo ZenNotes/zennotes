@@ -7028,7 +7028,7 @@ function installAppMenu(): void {
       submenu: [
         {
           label: "Open File…",
-          accelerator: "CmdOrCtrl+O",
+          // The main renderer handles the configurable shortcut, including ⌘O.
           click: () => {
             void openMarkdownFileViaDialog(
               BrowserWindow.getFocusedWindow() ?? mainWindow,

@@ -34,6 +34,7 @@ function state(overrides: Partial<CloseShortcutState> = {}): CloseShortcutState 
     selectedPath: 'Inbox/Note.md',
     settingsOpen: false,
     searchOpen: false,
+    savedPlacesOpen: false,
     vaultTextSearchOpen: false,
     commandPaletteOpen: false,
     bufferPaletteOpen: false,
@@ -113,6 +114,7 @@ describe('Close active tab in the main window (#893)', () => {
 
   it.each([
     'searchOpen',
+    'savedPlacesOpen',
     'vaultTextSearchOpen',
     'commandPaletteOpen',
     'bufferPaletteOpen',

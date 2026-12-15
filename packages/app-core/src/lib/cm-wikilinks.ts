@@ -158,7 +158,10 @@ export function wikilinkSource(context: CompletionContext): CompletionResult | n
       _target: target,
       _subtitle: subtitle,
       apply: (view: EditorView, _completion: Completion, from: number, to: number) => {
-        view.dispatch(linkSegmentEdit(view.state, from, to, target, NOTE_SEGMENT_STOPS))
+        const alias = candidate.kind === 'note' && !match.hasBangPrefix ? candidate.alias : null
+        const suffix = closedLinkTail(view.state, to)
+        const text = alias && !/[#^|]/.test(suffix ?? '') ? target + '|' + alias : target
+        view.dispatch(linkSegmentEdit(view.state, from, to, text, NOTE_SEGMENT_STOPS))
       }
     } as WikilinkCompletion
   })

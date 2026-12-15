@@ -591,6 +591,7 @@ export function VimNav(): JSX.Element | null {
       // Skip when modals / overlays are open
       if (
         state.searchOpen ||
+        state.savedPlacesOpen ||
         state.vaultTextSearchOpen ||
         state.settingsOpen ||
         state.whatsNewOpen ||
@@ -1798,6 +1799,7 @@ export function VimNav(): JSX.Element | null {
       if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return
       if (
         state.searchOpen ||
+        state.savedPlacesOpen ||
         state.vaultTextSearchOpen ||
         state.settingsOpen ||
         state.whatsNewOpen ||

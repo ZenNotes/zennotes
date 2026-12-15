@@ -1,3 +1,4 @@
+import { ObsidianShortcuts } from "./ObsidianShortcuts";
 import {
   useCallback,
   useEffect,
@@ -7064,6 +7065,7 @@ function KeymapSettings({
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-4">
+      <ObsidianShortcuts />
       <IgnoredKeysRow settingId="ignored-keys" />
       <div className="flex min-h-0 flex-1 flex-col rounded-3xl border border-paper-300/60 bg-paper-50/45 shadow-[0_14px_36px_rgba(15,23,42,0.04)]">
         <div className="sticky top-0 z-10 rounded-t-[22px] border-b border-paper-300/55 bg-paper-50/95 px-5 py-4 backdrop-blur">

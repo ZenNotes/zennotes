@@ -1737,6 +1737,13 @@ export function buildCommands(options?: { includeUnavailable?: boolean }): Comma
       }
     },
     {
+      id: 'nav.saved-places',
+      title: 'Bookmarks and Layouts…',
+      category: 'Go',
+      keywords: 'saved search heading block workspace tabs',
+      run: () => useStore.setState({ savedPlacesOpen: true })
+    },
+    {
       id: 'nav.folder.quick',
       title: `Go to ${labels().quick}`,
       category: 'Go',

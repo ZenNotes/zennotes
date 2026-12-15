@@ -305,7 +305,7 @@ function scoreDatabase(db: DatabaseLinkTarget, query: string): number {
 }
 
 export type LinkCandidate =
-  | { kind: 'note'; label: string; subtitle: string; target: string; score: number; note: NoteMeta }
+  | { kind: 'note'; alias?: string; label: string; subtitle: string; target: string; score: number; note: NoteMeta }
   | { kind: 'asset'; label: string; subtitle: string; target: string; score: number; asset: AssetMeta }
   | { kind: 'database'; label: string; subtitle: string; target: string; score: number; db: DatabaseLinkTarget }
 
@@ -334,16 +334,23 @@ export function linkCandidates(query: string, ctx: LinkCandidateContext): LinkCa
     (note) => note.folder !== 'trash' && note.path !== activePath
   )
 
-  const ranked: LinkCandidate[] = notes
-    .filter((note) => matchesNote(note, query))
-    .map((note) => ({
-      kind: 'note' as const,
-      label: note.title,
-      subtitle: noteSubtitle(note, ctx.vaultSettings),
-      target: noteLinkTarget(note, notes, ctx.vaultSettings),
-      score: scoreNote(note, query, activePath),
+  const ranked: LinkCandidate[] = []
+  const q = normalize(query)
+  for (const note of notes) {
+    const alias = q && !normalize(note.title).includes(q)
+      ? note.aliases?.find((name) => !/[\[\]|\r\n]/.test(name) && normalize(name).includes(q))
+      : undefined
+    if (!alias && !matchesNote(note, query)) continue
+    ranked.push({
+      kind: 'note',
+      ...(alias ? { alias } : {}),
+      label: alias ?? note.title,
+      subtitle: (alias ? note.title + ' · ' : '') + noteSubtitle(note, ctx.vaultSettings),
+      target: note.title,
+      score: alias ? (normalize(alias) === q ? -115 : -75) : scoreNote(note, query, activePath),
       note
-    }))
+    })
+  }
 
   for (const asset of ctx.assetFiles ?? []) {
     if (!matchesAsset(asset, query)) continue
@@ -378,4 +385,8 @@ export function linkCandidates(query: string, ctx: LinkCandidateContext): LinkCa
       return a.label.localeCompare(b.label)
     })
     .slice(0, limit)
+    // Only the visible suggestions need disambiguated paths.
+    .map((item) => item.kind === 'note'
+      ? { ...item, target: noteLinkTarget(item.note, ctx.notes, ctx.vaultSettings) }
+      : item)
 }

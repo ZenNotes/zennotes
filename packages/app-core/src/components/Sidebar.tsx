@@ -3301,6 +3301,14 @@ export function Sidebar(): JSX.Element {
         </button>
         <div className="flex shrink-0 items-center gap-0.5">
           <IconBtn
+            title="Bookmarks and Layouts"
+            onClick={() => useStore.setState({ savedPlacesOpen: true })}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+              <path d="M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4z" />
+            </svg>
+          </IconBtn>
+          <IconBtn
             title="New note (choose folder)"
             onClick={() => {
               const state = useStore.getState();

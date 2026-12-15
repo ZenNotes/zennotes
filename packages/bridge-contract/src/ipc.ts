@@ -778,6 +778,9 @@ export interface NoteMeta {
   tags: string[]
   /** Outbound [[wikilink]] targets (note titles), unique. */
   wikilinks: string[]
+  /** Local indexing. Older remote hosts may omit these fields. */
+  markdownHrefs?: string[]
+  aliases?: string[]
   /** Outbound asset-embed targets (`![[asset]]` / `![](asset)`), unique. Used to
    *  show which notes use a given asset in the Assets view. */
   assetEmbeds: string[]

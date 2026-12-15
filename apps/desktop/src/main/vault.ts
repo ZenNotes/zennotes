@@ -67,7 +67,9 @@ import { currentDemoTourPath, DEMO_TOUR_DIR, demoTourNestedDirs } from '@shared/
 import { normalizeNoteComments } from '@shared/note-comments'
 import { sanitizeNoteFileTitle } from '@shared/note-file-title'
 import { normalizeShareLocation } from '@shared/share-location'
-import { FRONTMATTER_BLOCK_RE, frontmatterTags } from '@shared/frontmatter'
+import { parseVaultTextQuery } from '@shared/vault-text-query'
+import { extractMarkdownLinkHrefs } from '@shared/markdown-hrefs'
+import { FRONTMATTER_BLOCK_RE, frontmatterAliases, frontmatterTags } from '@shared/frontmatter'
 import { rewriteAssetReferences } from '@shared/asset-link-rename'
 import { resolveAssetPathAmong } from '@shared/asset-path-resolution'
 import { IMAGE_FILE_EXTENSIONS, pastedImageFilename } from '@shared/pasted-image'
@@ -133,9 +135,8 @@ const DELETED_ASSETS_DIR = 'deleted-assets'
 const DELETED_ASSET_META = '.zn-deleted.json'
 const VAULT_SETTINGS_FILE = 'vault.json'
 const NOTE_META_CACHE_FILE = 'note-meta-cache-v1.json'
-// The server writes this file too, as 5. Skip that number at the next bump, or
-// each would read the other's entries.
-const NOTE_META_CACHE_VERSION = 4
+// Version 6 adds aliases and Markdown links. The server owns version 5.
+const NOTE_META_CACHE_VERSION = 6
 const RESERVED_ROOT_NAMES = new Set<string>([...FOLDERS, ...ATTACHMENTS_DIRS, INTERNAL_VAULT_DIR])
 // The subset that stays reserved however the system folders are remapped:
 // asset dirs and our own internal dir are never user note folders, while
@@ -2354,6 +2355,9 @@ function normalizeCachedNoteMeta(value: unknown): NoteMeta | null {
     !candidate.tags.every((tag) => typeof tag === 'string') ||
     !Array.isArray(candidate.wikilinks) ||
     !candidate.wikilinks.every((wikilink) => typeof wikilink === 'string') ||
+    ![candidate.aliases, candidate.markdownHrefs].every((list) =>
+      list === undefined || (Array.isArray(list) && list.every((entry) => typeof entry === 'string'))
+    ) ||
     !Array.isArray(candidate.assetEmbeds) ||
     !candidate.assetEmbeds.every((embed) => typeof embed === 'string') ||
     typeof candidate.hasAttachments !== 'boolean' ||
@@ -2371,6 +2375,8 @@ function normalizeCachedNoteMeta(value: unknown): NoteMeta | null {
     size: candidate.size,
     tags: candidate.tags,
     wikilinks: candidate.wikilinks,
+    aliases: candidate.aliases ?? [],
+    markdownHrefs: candidate.markdownHrefs ?? [],
     assetEmbeds: candidate.assetEmbeds,
     hasAttachments: candidate.hasAttachments,
     excerpt: candidate.excerpt
@@ -2962,36 +2968,19 @@ async function hydrateSearchOffsets(
   query: string,
   candidates: VaultTextSearchCandidate[]
 ): Promise<VaultTextSearchMatch[]> {
-  const bodyCache = new Map<string, string>()
+  // Several hits often belong to one document. Share in-flight reads and
+  // split once even when all the offsets arrive in the same batch.
+  const linesByPath = new Map<string, Promise<string[]>>()
   return await Promise.all(
     candidates.map(async (candidate) => {
-      if (typeof candidate.offset === 'number') {
-        const rawPath = resolveSafe(root, candidate.path)
-        let body = bodyCache.get(candidate.path)
-        if (body == null) {
-          body = await fs.readFile(rawPath, 'utf8')
-          bodyCache.set(candidate.path, body)
-        }
-        const rawLine = body.split('\n')[candidate.lineNumber - 1] ?? ''
-        return {
-          path: candidate.path,
-          title: candidate.title,
-          folder: candidate.folder,
-          lineNumber: candidate.lineNumber,
-          offset: candidate.offset + Math.max(0, Math.min(firstMatchColumn(query, rawLine), rawLine.length)),
-          lineText: candidate.lineText
-        }
+      let pending = linesByPath.get(candidate.path)
+      if (!pending) {
+        pending = fs.readFile(resolveSafe(root, candidate.path), 'utf8').then((body) => body.split('\n'))
+        linesByPath.set(candidate.path, pending)
       }
-
-      const abs = resolveSafe(root, candidate.path)
-      let body = bodyCache.get(candidate.path)
-      if (body == null) {
-        body = await fs.readFile(abs, 'utf8')
-        bodyCache.set(candidate.path, body)
-      }
-      const lines = body.split('\n')
-      let lineOffset = 0
-      for (let index = 0; index < candidate.lineNumber - 1; index += 1) {
+      const lines = await pending
+      let lineOffset = candidate.offset ?? 0
+      for (let index = 0; candidate.offset == null && index < candidate.lineNumber - 1; index += 1) {
         lineOffset += (lines[index] ?? '').length + 1
       }
       const rawLine = lines[candidate.lineNumber - 1] ?? ''
@@ -3055,6 +3044,8 @@ async function readMeta(
       size: stat.size,
       tags: [],
       wikilinks: [],
+      aliases: [],
+      markdownHrefs: [],
       assetEmbeds: [],
       hasAttachments: false,
       excerpt: '',
@@ -3087,6 +3078,8 @@ async function readMeta(
     size: stat.size,
     tags: isPreamble ? [] : extractTags(body),
     wikilinks: extractWikilinks(body),
+    aliases: frontmatterAliases(body),
+    markdownHrefs: extractMarkdownLinkHrefs(body),
     assetEmbeds: extractAssetEmbeds(body),
     hasAttachments: bodyHasLocalAsset(body),
     excerpt: buildExcerpt(body),
@@ -3100,12 +3093,21 @@ async function readMeta(
   return meta
 }
 
+// Concurrent readNote calls from Connections often share a parent. Use one
+// listing for overlapping reads only. A later read must see directory changes.
+const pendingSiblingOrders = new Map<string, Promise<Map<string, number>>>()
+
 async function readSiblingOrder(abs: string): Promise<number> {
+  const directory = path.dirname(abs)
   try {
-    const entries = await fs.readdir(path.dirname(abs), { withFileTypes: true })
-    const name = path.basename(abs)
-    const index = entries.findIndex((entry) => entry.name === name)
-    return index === -1 ? Number.MAX_SAFE_INTEGER : index
+    let pending = pendingSiblingOrders.get(directory)
+    if (!pending) {
+      pending = fs.readdir(directory, { withFileTypes: true })
+        .then((entries) => new Map(entries.map((entry, i) => [entry.name, i])))
+        .finally(() => pendingSiblingOrders.delete(directory))
+      pendingSiblingOrders.set(directory, pending)
+    }
+    return (await pending).get(path.basename(abs)) ?? Number.MAX_SAFE_INTEGER
   } catch {
     return Number.MAX_SAFE_INTEGER
   }
@@ -3255,8 +3257,9 @@ export async function searchVaultText(
   rawPaths: VaultTextSearchToolPaths = {},
   limit = 80
 ): Promise<VaultTextSearchMatch[]> {
-  const trimmed = query.trim()
-  if (!trimmed) return []
+  if (!query.trim()) return []
+  const filters = parseVaultTextQuery(query)
+  const trimmed = filters.text
   const paths = normalizeVaultTextSearchToolPaths(rawPaths)
   const capabilities = await searchVaultTextCapabilities(paths)
   const backend = resolveSearchBackend(preferredBackend, capabilities)
@@ -3264,39 +3267,35 @@ export async function searchVaultText(
   // dropped before ranking, after the cache, so the cached candidates stay
   // valid when the setting moves and the limit is spent on real notes.
   const templateFolder = resolveTemplateFolder(await getVaultSettings(root))
-  const searchable = (candidates: VaultTextSearchCandidate[]): VaultTextSearchCandidate[] =>
-    templateFolder
-      ? candidates.filter((candidate) => !isPathInTemplateFolder(candidate.path, templateFolder))
-      : candidates
-
-  if (backend === 'builtin') {
-    const candidates = await getCachedVaultTextSearchCandidates(root, 'builtin', paths, () =>
-      collectBuiltinSearchCandidates(root)
-    )
-    const ranked = rankSearchCandidates(trimmed, searchable(candidates), limit)
-    return await hydrateSearchOffsets(root, trimmed, ranked)
-  }
-
-  if (backend === 'ripgrep') {
-    const candidates = await getCachedVaultTextSearchCandidates(root, 'ripgrep', paths, () =>
-      collectRipgrepSearchCandidates(root, paths)
-    )
-    const ranked = rankSearchCandidates(
-      trimmed,
-      searchable(candidates),
-      limit
-    )
-    return await hydrateSearchOffsets(root, trimmed, ranked)
-  }
-
-  const candidates = capabilities.ripgrep
+  const useRipgrep = backend === 'ripgrep' || (backend === 'fzf' && capabilities.ripgrep)
+  const candidates = useRipgrep
     ? await getCachedVaultTextSearchCandidates(root, 'ripgrep', paths, () =>
-        collectRipgrepSearchCandidates(root, paths)
-      )
+        collectRipgrepSearchCandidates(root, paths))
     : await getCachedVaultTextSearchCandidates(root, 'builtin', paths, () =>
-        collectBuiltinSearchCandidates(root)
-      )
-  const ranked = await runFzfSearch(trimmed, searchable(candidates), limit, paths)
+        collectBuiltinSearchCandidates(root))
+
+  // Resolve tags once per path, before ranking, so filters can reach hits
+  // beyond the first page. The index may still be loading on first launch.
+  const tagged = new Set<string>()
+  if (filters.hasTags) {
+    const files = new Set(candidates.map((line) => line.path))
+    const meta = (file: string) => noteMetaCache.get(noteMetaCacheKey(root, resolveSafe(root, file)))?.meta
+    if ([...files].some((file) => !meta(file))) await listNotes(root)
+    for (const file of files) {
+      if (filters.matchesTags(meta(file)?.tags ?? [])) tagged.add(file)
+    }
+  }
+  const searchable = templateFolder || filters.filtered
+    ? candidates.filter((line) =>
+        !isPathInTemplateFolder(line.path, templateFolder) &&
+        (!filters.hasTags || tagged.has(line.path)) &&
+        filters.matchesPath(line.path) && filters.matchesLine(line.lineText))
+    : candidates
+  const ranked = !trimmed
+    ? searchable.slice(0, limit)
+    : backend === 'fzf' && !filters.filtered
+      ? await runFzfSearch(trimmed, searchable, limit, paths)
+      : rankSearchCandidates(trimmed, searchable, limit)
   return await hydrateSearchOffsets(root, trimmed, ranked)
 }
 

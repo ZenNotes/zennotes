@@ -35,6 +35,7 @@ export interface CloseShortcutState {
   settingsOpen: boolean
   searchOpen: boolean
   vaultTextSearchOpen: boolean
+  savedPlacesOpen: boolean
   commandPaletteOpen: boolean
   bufferPaletteOpen: boolean
   templatePaletteOpen: boolean
@@ -62,6 +63,7 @@ function isPaletteOpen(state: CloseShortcutState): boolean {
   // pressed before its chunk mounts must not land on the tab behind it.
   return (
     state.searchOpen ||
+    state.savedPlacesOpen ||
     state.vaultTextSearchOpen ||
     state.commandPaletteOpen ||
     state.bufferPaletteOpen ||

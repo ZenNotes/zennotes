@@ -17,10 +17,10 @@
  * machinery, after every built-in leader key, because built-in leader keys
  * always win.
  */
-import { buildCommands, type Command } from './commands'
+import type { Command } from './commands'
 import { commandIdForChordEvent, type CommandKeymaps } from './command-keymaps'
 import { isOverlayOrDialogOpen } from './overlay-open'
-import { isWorkspaceTransitionPending } from './workspace-transition'
+import { isWorkspaceTransitionPending, workspaceGeneration } from './workspace-transition'
 import { useToastStore } from './toast'
 
 /** The store fields the dispatcher reads. */
@@ -30,6 +30,7 @@ export interface CommandKeymapDispatchState {
   settingsOpen: boolean
   searchOpen: boolean
   vaultTextSearchOpen: boolean
+  savedPlacesOpen: boolean
   commandPaletteOpen: boolean
   bufferPaletteOpen: boolean
   templatePaletteOpen: boolean
@@ -48,6 +49,7 @@ export function commandKeymapsStandDown(state: CommandKeymapDispatchState): bool
     state.whatsNewOpen ||
     state.settingsOpen ||
     state.searchOpen ||
+    state.savedPlacesOpen ||
     state.vaultTextSearchOpen ||
     state.commandPaletteOpen ||
     state.bufferPaletteOpen ||
@@ -79,6 +81,9 @@ export type BoundCommandResult = 'ran' | 'unavailable' | 'missing' | 'busy'
  */
 export async function runBoundCommand(id: string): Promise<BoundCommandResult> {
   if (isWorkspaceTransitionPending()) return 'busy'
+  const generation = workspaceGeneration()
+  const { buildCommands } = await import('./commands')
+  if (isWorkspaceTransitionPending() || workspaceGeneration() !== generation) return 'busy'
   const command = buildCommands({ includeUnavailable: true }).find((cmd) => cmd.id === id)
   if (!command) return 'missing'
   if (command.when && !command.when()) {

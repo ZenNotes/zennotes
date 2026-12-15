@@ -72,6 +72,15 @@ export function parseFrontmatterFields(block: string): Record<string, string | s
   return data
 }
 
+/** A scalar alias can include spaces. Accept the legacy singular field too. */
+export function frontmatterAliases(body: string): string[] {
+  const match = FRONTMATTER_BLOCK_RE.exec(body)
+  if (!match) return []
+  const fields = parseFrontmatterFields(match[1])
+  const value = fields.aliases ?? fields.alias ?? []
+  return [...new Set((Array.isArray(value) ? value : [value]).map((s) => s.trim()).filter(Boolean))]
+}
+
 /**
  * The note's frontmatter `tags`, normalized to the shape an inline `#tag`
  * would have: no leading `#`, no quotes, one tag per entry. A bare scalar is

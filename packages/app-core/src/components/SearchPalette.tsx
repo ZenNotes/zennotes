@@ -14,6 +14,8 @@ import {
   focusEditorNormalMode
 } from '../lib/editor-focus'
 import {
+  checkNoteName,
+  findNameCollision,
   destinationLabel,
   parseDestinationText,
   searchCreateDraft,
@@ -59,6 +61,8 @@ export function SearchPalette(): JSX.Element {
   const inputRef = useRef<HTMLInputElement | null>(null)
   const listRef = useRef<HTMLDivElement | null>(null)
 
+  const history = useStore((s) => s.noteBackstack)
+  const selected = useStore((s) => s.selectedPath)
   const searchIndex = useMemo(() => buildNoteSearchIndex(notes), [notes])
 
   // Strip `#tag` tokens off the query so the user can narrow by one or
@@ -72,8 +76,22 @@ export function SearchPalette(): JSX.Element {
   const templateFolder = useMemo(() => resolveTemplateFolder(vaultSettings), [vaultSettings])
 
   const results = useMemo(() => {
-    return searchNoteIndex(searchIndex, query, { limit: RESULT_LIMIT, templateFolder })
-  }, [query, searchIndex, templateFolder])
+    if (query.trim()) return searchNoteIndex(searchIndex, query, { limit: RESULT_LIMIT, templateFolder })
+    // Use the vault's jump history without mutating the sidebar sort order.
+    const byPath = new Map(searchIndex.map((entry) => [entry.note.path, entry]))
+    // Enter should take the user back to the last distinct note.
+    const recent = history.map((item) => item.path).reverse().filter((path) => path !== selected)
+    if (selected && recent.length) recent.push(selected)
+    const ordered = []
+    for (const path of recent) {
+      if (!path) continue
+      const entry = byPath.get(path)
+      if (!entry) continue
+      ordered.push(entry)
+      byPath.delete(path)
+    }
+    return searchNoteIndex([...ordered, ...byPath.values()], '', { limit: RESULT_LIMIT, templateFolder })
+  }, [query, searchIndex, templateFolder, history, selected])
 
   // Tagged blocks under the notes (#837), only for a query with a #tag and
   // the setting on. Free text can match a block anywhere in a tagged note, so
@@ -125,6 +143,13 @@ export function SearchPalette(): JSX.Element {
   const setActive = (index: number): void =>
     setCursor({ key: rowKeys[index] ?? null, index })
   const createRowIndex = rows.length
+  const quickCreate = useMemo(() => {
+    if (rows.length || !createRow) return null
+    const { title } = checkNoteName(createRow.name)
+    const { destination } = parseDestinationText(createRow.folderText)
+    if (!title || !destination || findNameCollision(title, destination, notes, vaultSettings)) return null
+    return { title, destination, tags: createRow.tags }
+  }, [createRow, rows.length, notes, vaultSettings])
   const labels: AreaLabels = useMemo(() => {
     const resolved = resolveSystemFolderLabels(systemFolderLabels)
     return {
@@ -236,6 +261,10 @@ export function SearchPalette(): JSX.Element {
                 e.preventDefault()
                 e.stopPropagation()
                 setActive(Math.max(0, active - 1))
+              } else if (quickCreate && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                e.preventDefault()
+                e.stopPropagation()
+                if (!e.repeat) void createFromForm(quickCreate)
               } else if (e.key === 'Enter' && e.shiftKey) {
                 e.preventDefault()
                 e.stopPropagation()
@@ -333,6 +362,7 @@ export function SearchPalette(): JSX.Element {
                 )
               }
               const n = row.note
+              const alias = freeText && n.aliases?.find((name) => name.toLowerCase().includes(freeText.toLowerCase()))
               const dir = noteFolderLabel(n, vaultSettings)
               const area = noteAreaLabel(
                 n.folder,
@@ -359,7 +389,7 @@ export function SearchPalette(): JSX.Element {
                       of the main notes area has no folder to show and keeps its
                       area label. */}
                   <span className="min-w-0 truncate text-sm font-medium text-ink-900">
-                    {n.title}
+                    {n.title}{alias && <span className="ml-2 text-ink-500">↳ {alias}</span>}
                   </span>
                   {dir ? (
                     <span
@@ -402,6 +432,11 @@ export function SearchPalette(): JSX.Element {
           )}
         </div>
         <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 border-t border-paper-300/70 bg-paper-100 px-4 py-2 text-xs text-ink-500">
+          {quickCreate && (
+            <button className="mr-auto font-medium text-accent" onClick={() => void createFromForm(quickCreate)}>
+              Create now · {navigator.platform.includes('Mac') ? '⌘' : 'Ctrl+'}↵
+            </button>
+          )}
           <span>
             <kbd className="rounded bg-paper-200 px-1">↑↓</kbd>{' '}
             <kbd className="rounded bg-paper-200 px-1">Ctrl+N/P</kbd> move

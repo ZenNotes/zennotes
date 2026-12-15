@@ -114,6 +114,18 @@ describe('SearchPalette: Ctrl+D moves the highlighted note to Trash', () => {
     })
   }
 
+  it('starts with visited notes in reverse order and deduplicates repeated jumps', () => {
+    useStore.setState({
+      selectedPath: 'inbox/Gamma.md',
+      noteBackstack: ['Beta', 'Gamma', 'Beta'].map((title) => ({
+        path: note(title).path, editorSelectionAnchor: 0, editorSelectionHead: 0,
+        editorScrollTop: 0, previewScrollTop: 0
+      }))
+    })
+    act(() => root.render(createElement(SearchPalette)))
+    expect(rows()).toEqual(['Beta', 'Gamma', 'Alpha'])
+  })
+
   it('trashes the highlighted note, keeps the palette open, and drops the row', async () => {
     act(() => root.render(createElement(SearchPalette)))
     expect(rows()).toEqual(['Alpha', 'Beta', 'Gamma'])
@@ -383,6 +395,12 @@ describe('SearchPalette: the create row opens a New note form', () => {
     expect(formHighlighted()).toBeNull()
     await key(field('folder'), 'Enter')
     expect(createAndOpen).toHaveBeenCalledWith('inbox', 'proj', { title: 'Q4 plan', tags: [] })
+  })
+
+  it('can create a valid no-match draft directly with the primary modifier', async () => {
+    type(search(), 'Projects/Moonshot #ideas')
+    await key(search(), 'Enter', { metaKey: true })
+    expect(createAndOpen).toHaveBeenCalledWith('inbox', 'Projects', { title: 'Moonshot', tags: ['ideas'] })
   })
 
   it('a name already used in that folder blocks Create until it changes, and Shift+Enter opens the note', async () => {

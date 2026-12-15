@@ -2,13 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { NoteContent, NoteMeta } from '@shared/ipc'
 import { useStore } from '../store'
 import {
+  backlinksForNote,
   blockAnchorsTargeting,
   extractWikilinkTargets,
   extractMarkdownLinkHrefs,
-  extractMentionSnippet,
+  stripMarkdownForMentions,
+  mentionInText,
   parseCreateNotePath,
   resolveWikilinkTarget
 } from '../lib/wikilinks'
+import { isWorkspaceTransitionPending, workspaceGeneration } from '../lib/workspace-transition'
 import { resolveInternalNoteHref } from '../lib/internal-links'
 import { classifyOutgoingWikilinks, type AttachmentLink } from '../lib/connections-outgoing'
 import { assetTabPath } from '../lib/asset-tabs'
@@ -18,6 +21,19 @@ import { focusEditorNormalMode } from '../lib/editor-focus'
 import { usePanelResize } from '../lib/use-panel-resize'
 import { PanelResizeHandle } from './PanelResizeHandle'
 import { excerptBesideTitle } from '../lib/note-excerpt'
+
+interface MentionSource {
+  updatedAt: number
+  size: number
+  text: string
+  // Older hosts have no Markdown link index. Keep targets raw so moves
+  // and changes to ambiguous titles are resolved against the latest list.
+  links?: string[]
+  hrefs?: string[]
+}
+
+const MAX_MENTION_CHARS = 12_000_000
+const SCAN_BATCH = 32
 
 interface MentionItem {
   note: NoteMeta
@@ -61,9 +77,25 @@ export function ConnectionsPanel({
   const setConnectionsCursorIndex = useStore((s) => s.setConnectionsCursorIndex)
   const setConnectionPreview = useStore((s) => s.setConnectionPreview)
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const [backlinks, setBacklinks] = useState<BacklinkItem[]>([])
-  const [mentions, setMentions] = useState<MentionItem[]>([])
-  const [scanLoading, setScanLoading] = useState(false)
+  const vault = useStore((s) => s.vault)
+  const transitioning = useStore((s) => s.workspaceTransitioning)
+  const cache = useMemo(() => new Map<string, MentionSource>(), [vault, transitioning])
+  const target = useMemo(() => ({ path: note.path, title: note.title, notes, cache }),
+    [note.path, note.title, notes, cache])
+  const [scan, setScan] = useState<{
+    target: typeof target
+    extra: BacklinkItem[]
+    mentions: MentionItem[]
+  }>()
+  const indexed = useMemo(() => backlinksForNote(notes, target).map((source) => ({
+    note: source,
+    blocks: blockAnchorsTargeting(notes, source.wikilinks, target.path)
+  })), [notes, target])
+  const pending = scan?.target !== target
+  const backlinks = pending ? indexed : indexed.concat(scan.extra)
+  const mentions = pending ? [] : scan.mentions
+  const scanLoading = pending && notes.length > 1
+  const legacy = useMemo(() => notes.some((item) => !item.markdownHrefs), [notes])
   const isConnectionsFocused = focusedPanel === 'connections'
   const isHoverPreviewFocused = focusedPanel === 'hoverpreview'
   const vimMode = useStore((s) => s.vimMode)
@@ -185,65 +217,84 @@ export function ConnectionsPanel({
   }
 
   useEffect(() => {
+    if (transitioning) return
     let cancelled = false
-    const candidates = notes.filter(
-      (candidate) =>
-        candidate.folder !== 'trash' &&
-        candidate.path !== note.path
-    )
-
-    setBacklinks([])
-    setMentions([])
+    const generation = workspaceGeneration()
+    const stale = (): boolean =>
+      cancelled || generation !== workspaceGeneration() || isWorkspaceTransitionPending()
     setConnectionPreview(null)
-    setScanLoading(candidates.length > 0)
 
-    void Promise.all(
-      candidates.map(async (candidate) => {
-        try {
-          const content = await window.zen.readNote(candidate.path)
-          const targets = extractWikilinkTargets(content.body)
-          const linksHere =
-            targets.some(
-              (target) => resolveWikilinkTarget(notes, target)?.path === note.path
-            ) ||
-            // #70dark: a markdown link [text](Note.md) here also counts as a backlink.
-            extractMarkdownLinkHrefs(content.body).some(
-              (href) => resolveInternalNoteHref(candidate.path, href, notes)?.path === note.path
-            )
-          const snippet = extractMentionSnippet(content.body, note.title)
-          return {
-            note: candidate,
-            backlink: linksHere,
-            // Which block ids this note reached for, so the row can say so.
-            // Only backlink rows render them, so only those pay for the
-            // per-target resolution. (#601)
-            blocks: linksHere ? blockAnchorsTargeting(notes, targets, note.path) : [],
-            mentionSnippet: snippet
+    const scanNotes = async (): Promise<void> => {
+      const extra: BacklinkItem[] = []
+      const mentions: MentionItem[] = []
+      const known = new Set(indexed.map((item) => item.note.path))
+      const names = [target.title, ...(notes.find((n) => n.path === target.path)?.aliases ?? [])]
+      const candidates = notes.filter((n) => n.folder !== 'trash')
+      const live = new Set(candidates.map((n) => n.path))
+      let chars = 0
+      for (const [path, source] of cache) {
+        if (!live.has(path)) cache.delete(path)
+        else chars += source.text.length
+      }
+
+      const inspect = async (candidate: NoteMeta): Promise<void> => {
+        if (candidate.path === target.path) return
+        const { path, size, updatedAt } = candidate
+        let source = cache.get(path)
+        if (!source || source.updatedAt !== updatedAt || source.size !== size) {
+          if (source) {
+            chars -= source.text.length
+            cache.delete(path)
           }
-        } catch {
-          return null
+          try {
+            const { body } = await window.zen.readNote(path)
+            if (stale()) return
+            source = { size, updatedAt, text: stripMarkdownForMentions(body) }
+            if (!candidate.markdownHrefs) {
+              source.links = extractWikilinkTargets(body)
+              source.hrefs = extractMarkdownLinkHrefs(body)
+            }
+            if (chars + source.text.length <= MAX_MENTION_CHARS) {
+              cache.set(path, source)
+              chars += source.text.length
+            }
+          } catch {
+            return
+          }
         }
-      })
-    ).then((results) => {
-      if (cancelled) return
-      const nextBacklinks: BacklinkItem[] = []
-      const nextMentions: MentionItem[] = []
-      for (const item of results) {
-        if (!item) continue
-        if (item.backlink) nextBacklinks.push({ note: item.note, blocks: item.blocks })
-        if (item.mentionSnippet) {
-          nextMentions.push({ note: item.note, snippet: item.mentionSnippet })
+        if (!known.has(path) && source.links && (
+          source.links.some((link) => resolveWikilinkTarget(notes, link)?.path === target.path) ||
+          source.hrefs?.some((href) => resolveInternalNoteHref(path, href, notes)?.path === target.path)
+        )) {
+          extra.push({ note: candidate, blocks: blockAnchorsTargeting(notes, source.links, target.path) })
+        }
+        for (const name of names) {
+          const snippet = mentionInText(source.text, name)
+          if (snippet) {
+            mentions.push({ note: candidate, snippet })
+            break
+          }
         }
       }
-      setBacklinks(nextBacklinks)
-      setMentions(nextMentions)
-      setScanLoading(false)
-    })
-
+      let lastYield = performance.now()
+      for (let i = 0; i < candidates.length; i += SCAN_BATCH) {
+        if (stale()) return
+        await Promise.all(candidates.slice(i, i + SCAN_BATCH).map(inspect))
+        if (performance.now() - lastYield > 8) {
+          await new Promise((resume) => setTimeout(resume, 0))
+          lastYield = performance.now()
+        }
+      }
+      if (!stale()) setScan({ target, extra, mentions })
+    }
+    // Let rapid keyboard navigation settle before doing speculative I/O.
+    const timer = notes.length > SCAN_BATCH ? setTimeout(() => void scanNotes(), 100) : null
+    if (timer === null) void scanNotes()
     return () => {
       cancelled = true
+      if (timer !== null) clearTimeout(timer)
     }
-  }, [note.path, note.title, notes, setConnectionPreview])
+  }, [cache, indexed, notes, target, transitioning, setConnectionPreview])
 
   useEffect(() => {
     return () => cancelScheduledClose()
@@ -279,14 +330,14 @@ export function ConnectionsPanel({
             Connections
           </div>
           <div className="mt-2 flex items-center gap-2 text-xs text-ink-500">
-            <Pill>
+            <Pill section="Links From Here">
               {outgoing.resolvedItems.length +
                 outgoing.attachmentItems.length +
                 outgoing.missingItems.length}{' '}
               out
             </Pill>
-            <Pill>{backlinks.length} in</Pill>
-            <Pill>{mentions.length} mentioned</Pill>
+            <Pill section="Links Here">{backlinks.length} in</Pill>
+            <Pill section="Unlinked Mentions">{scanLoading ? '…' : mentions.length} mentioned</Pill>
           </div>
           {showKeyboardHints && (
             <div className="mt-3 flex flex-wrap items-center gap-1.5">
@@ -359,7 +410,7 @@ export function ConnectionsPanel({
           <ConnectionSection
             title="Links Here"
             subtitle="Notes already pointing at this page."
-            empty="No backlinks yet."
+            empty={legacy && scanLoading ? 'Checking links…' : 'No backlinks yet.'}
           >
             {backlinks.map(({ note: item, blocks }) => (
               <ConnectionRow
@@ -451,7 +502,7 @@ function ConnectionSection({
   const items = Array.isArray(children) ? children.filter(Boolean) : children ? [children] : []
 
   return (
-    <section>
+    <section data-connection-section={title}>
       <div className="px-1">
         <div className="text-sm font-semibold text-ink-900">{title}</div>
         <div className="mt-1 text-xs leading-relaxed text-ink-500">{subtitle}</div>
@@ -659,11 +710,14 @@ function MissingConnectionRow({
   )
 }
 
-function Pill({ children }: { children: React.ReactNode }): JSX.Element {
+function Pill({ section, children }: { section: string; children: React.ReactNode }): JSX.Element {
   return (
-    <span className="rounded-full border border-paper-300/70 bg-paper-100/85 px-2.5 py-1 tabular-nums text-ink-600">
+    <button type="button" title={section} onClick={(event) => {
+      event.currentTarget.closest('aside')?.querySelector(`[data-connection-section="${section}"]`)
+        ?.scrollIntoView({ block: 'start' })
+    }} className="rounded-full border border-paper-300/70 bg-paper-100/85 px-2.5 py-1 tabular-nums text-ink-600 hover:bg-paper-200">
       {children}
-    </span>
+    </button>
   )
 }
 

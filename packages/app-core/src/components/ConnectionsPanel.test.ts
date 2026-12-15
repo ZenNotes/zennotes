@@ -73,6 +73,25 @@ describe('ConnectionsPanel: following a connection hands the keyboard to the edi
     ...host.querySelectorAll<HTMLButtonElement>(`[data-connections-type="note"][data-connections-path="${path}"]`)
   ]
 
+  it('shows indexed Markdown backlinks immediately and reuses unchanged mention text', async () => {
+    const target = { ...meta('Alpha'), aliases: ['Nickname'], markdownHrefs: [] }
+    const source = { ...meta('Travel'), markdownHrefs: ['Alpha.md'] }
+    const read = vi.fn(async () => ({ ...source, body: 'Nickname' }))
+    Object.assign(window.zen, { readNote: read })
+    act(() => {
+      useStore.setState({ notes: [target, source] })
+      root.render(createElement(ConnectionsPanel, { note: { ...target, body: '' } }))
+    })
+    expect(rowsFor(source.path)).toHaveLength(1)
+    await act(async () => { await Promise.resolve() })
+    expect(host.textContent).toContain('1 mentioned')
+    await act(async () => useStore.setState({ notes: [target, { ...source, markdownHrefs: [] }] }))
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(host.textContent).toContain('0 in')
+    await act(async () => useStore.setState({ notes: [target, { ...source, updatedAt: 1 }] }))
+    expect(read).toHaveBeenCalledTimes(2)
+  })
+
   it('from a link out of the note', async () => {
     await act(async () => rowsFor('inbox/Beta.md')[0]!.click())
     expect(selectNote).toHaveBeenCalledWith('inbox/Beta.md')

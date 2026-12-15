@@ -1,3 +1,5 @@
+import { resolveInternalNoteHref } from './internal-links'
+export { extractMarkdownLinkHrefs } from '@shared/markdown-hrefs'
 import type { NoteFolder, NoteMeta } from '@shared/ipc'
 
 type NoteRef = Pick<NoteMeta, 'path' | 'title' | 'folder'>
@@ -296,12 +298,12 @@ export function resolveWikilinkPath<T extends NoteRef>(
   return null
 }
 
-type LinkingNote = NoteRef & Pick<NoteMeta, 'wikilinks'>
+type LinkingNote = NoteRef & Pick<NoteMeta, 'wikilinks' | 'markdownHrefs'>
 
 const backlinkIndexes = new WeakMap<readonly LinkingNote[], ArrayMemo<Map<string, LinkingNote[]>>>()
 
 /**
- * Notes whose wikilinks resolve to `current`, in notes order. Every link in the
+ * Notes whose Markdown links or wikilinks resolve to `current`, in notes order. Every link in the
  * vault is resolved once per notes array into an incoming map, so asking about
  * another note (a note switch) is a lookup, not another pass over the vault.
  */
@@ -312,12 +314,17 @@ export function backlinksForNote<T extends LinkingNote>(
   const incoming = memoForArray(backlinkIndexes, notes, () => {
     const map = new Map<string, LinkingNote[]>()
     for (const note of notes) {
-      if (note.folder === 'trash' || !note.wikilinks?.length) continue
+      if (note.folder === 'trash' || (!note.wikilinks?.length && !note.markdownHrefs?.length)) continue
       const linked = new Set<string>()
-      for (const target of note.wikilinks) {
+      for (const target of note.wikilinks ?? []) {
         const path = resolveWikilinkTarget(notes, target)?.path
-        if (path === undefined || path === note.path || linked.has(path)) continue
-        linked.add(path)
+        if (path && path !== note.path) linked.add(path)
+      }
+      for (const href of note.markdownHrefs ?? []) {
+        const path = resolveInternalNoteHref(note.path, href, notes)?.path
+        if (path && path !== note.path) linked.add(path)
+      }
+      for (const path of linked) {
         const sources = map.get(path)
         if (sources) sources.push(note)
         else map.set(path, [note])
@@ -367,34 +374,6 @@ export function extractWikilinkTargets(body: string): string[] {
   while ((m = re.exec(stripped)) !== null) {
     const target = m[1].trim()
     if (target && target !== '\\') seen.add(target)
-  }
-  return [...seen]
-}
-
-/**
- * Href targets of standard Markdown links `[text](href)` (and the angle-bracket
- * form `[text](<href>)`) in a note body, outside code. Deduped raw hrefs — resolve
- * each with `resolveInternalNoteHref` to a note. Powers markdown-link connections
- * in the sidebar for people who don't use wikilinks. (#70dark)
- */
-export function extractMarkdownLinkHrefs(body: string): string[] {
-  const stripped = stripCodeContent(body)
-  const seen = new Set<string>()
-  let m: RegExpExecArray | null
-  // Angle-bracket hrefs (may contain spaces): [x](<a b.md>)
-  const angleRe = /\[[^\]]*\]\(<([^>]+)>\)/g
-  while ((m = angleRe.exec(stripped)) !== null) {
-    const href = m[1].trim()
-    if (href) seen.add(href)
-  }
-  // Plain hrefs: [x](href) or [x](href "title")
-  const re = /\[[^\]]*\]\(([^)]+)\)/g
-  while ((m = re.exec(stripped)) !== null) {
-    let href = m[1].trim()
-    if (href.startsWith('<')) continue // angle form, already captured above
-    const sp = href.search(/\s/)
-    if (sp >= 0) href = href.slice(0, sp) // drop an optional "title"
-    if (href) seen.add(href)
   }
   return [...seen]
 }
@@ -469,8 +448,11 @@ export function stripMarkdownForMentions(body: string): string {
 }
 
 export function extractMentionSnippet(body: string, phrase: string): string | null {
-  const text = stripMarkdownForMentions(body)
-  if (!text) return null
+  return mentionInText(stripMarkdownForMentions(body), phrase)
+}
+
+export function mentionInText(text: string, phrase: string): string | null {
+  if (!phrase || !text) return null
 
   const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const match = new RegExp(`(^|[^\\p{L}\\p{N}_])(${escaped})(?=$|[^\\p{L}\\p{N}_])`, 'iu').exec(text)

@@ -89,6 +89,7 @@ const closedState = {
   whatsNewOpen: false,
   settingsOpen: false,
   searchOpen: false,
+  savedPlacesOpen: false,
   vaultTextSearchOpen: false,
   commandPaletteOpen: false,
   bufferPaletteOpen: false,

@@ -61,20 +61,33 @@ function isExternalHref(href: string): boolean {
   )
 }
 
+// The store replaces its note array on metadata updates. Reuse the two
+// lookups when resolving all Markdown edges for one revision of the vault.
+const pathIndexes = new WeakMap<NoteRef[], {
+  paths: Map<string, string>
+  basenames: Map<string, string | null>
+  length: number
+}>()
+
 function matchNote(notes: NoteRef[], target: string): string | null {
-  const visible = notes.filter((n) => n.folder !== 'trash')
-  // Markdown links usually carry the `.md`; tolerate links that omit it.
-  const candidates = /\.md$/i.test(target) ? [target] : [`${target}.md`, target]
-  for (const cand of candidates) {
-    const exact = visible.find((n) => lc(n.path) === lc(cand))
-    if (exact) return exact.path
+  let index = pathIndexes.get(notes)
+  if (!index || index.length !== notes.length) {
+    const paths = new Map<string, string>()
+    const basenames = new Map<string, string | null>()
+    for (const note of notes) {
+      if (note.folder === 'trash') continue
+      const path = lc(note.path)
+      if (!paths.has(path)) paths.set(path, note.path)
+      const base = path.slice(path.lastIndexOf('/') + 1)
+      basenames.set(base, basenames.has(base) ? null : note.path)
+    }
+    index = { paths, basenames, length: notes.length }
+    pathIndexes.set(notes, index)
   }
-  // Basename fallback for a single unambiguous match — tolerates a link
-  // written before the note moved, mirroring wikilink path-suffix resolution.
-  const wantBase = lc(candidates[0].split('/').pop() ?? '')
-  if (!wantBase) return null
-  const baseMatches = visible.filter((n) => lc(n.path.split('/').pop() ?? '') === wantBase)
-  return baseMatches.length === 1 ? baseMatches[0].path : null
+  const path = lc(target)
+  const md = path.endsWith('.md') ? path : path + '.md'
+  return index.paths.get(md) ?? index.paths.get(path) ??
+    index.basenames.get(md.slice(md.lastIndexOf('/') + 1)) ?? null
 }
 
 /**

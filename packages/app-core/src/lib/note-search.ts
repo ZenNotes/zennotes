@@ -4,6 +4,7 @@ export interface NoteSearchEntry {
   note: NoteMeta
   title: string
   titleLower: string
+  aliasesLower: string[]
   path: string
   pathLower: string
   excerpt: string
@@ -31,6 +32,7 @@ export function buildNoteSearchIndex(notes: NoteMeta[]): NoteSearchEntry[] {
       note,
       title: note.title,
       titleLower: note.title.toLowerCase(),
+      aliasesLower: (note.aliases ?? []).map((alias) => alias.toLowerCase()),
       path: note.path,
       pathLower: note.path.toLowerCase(),
       excerpt: note.excerpt,
@@ -119,7 +121,12 @@ function scorePreparedMatch(query: string, text: string, allowFuzzy = true): num
 }
 
 function scoreNote(entry: NoteSearchEntry, query: string, allowFuzzy = true): number {
+  let aliasScore = 0
+  for (const alias of entry.aliasesLower) {
+    aliasScore = Math.max(aliasScore, scorePreparedMatch(query, alias, allowFuzzy) * 0.68)
+  }
   return Math.max(
+    aliasScore,
     scorePreparedMatch(query, entry.titleLower, allowFuzzy) * 0.7,
     scorePreparedMatch(query, entry.pathLower, allowFuzzy) * 0.25,
     scorePreparedMatch(query, entry.excerptLower, allowFuzzy) * 0.2,

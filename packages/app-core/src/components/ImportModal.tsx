@@ -1,3 +1,4 @@
+import { ObsidianShortcuts } from './ObsidianShortcuts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   LogseqDailyNotePlace,
@@ -635,7 +636,10 @@ function ObsidianFlow({ renderChrome, onClose, onOpenNote, onImported }: FlowPro
   if (progress?.phase === 'done' && progress.result) {
     const result = progress.result
     return renderChrome(
-      <ResultView result={result} pagesLabel="Notes" />,
+      <div className="flex flex-col gap-3">
+        <ResultView result={result} pagesLabel="Notes" />
+        <ObsidianShortcuts />
+      </div>,
       <>
         <Button variant="ghost" onClick={finishClose}>
           Close

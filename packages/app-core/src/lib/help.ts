@@ -326,6 +326,11 @@ export const HELP_HOW_TO_GUIDES: HelpCard<HelpText>[] = [
       'Use note search for titles and paths, note outline for headings inside the current note, and vault text search for matching lines across the vault. Those three tools solve different problems, and using the right one makes the app feel much faster.'
   },
   {
+    title: 'Return to searches and layouts',
+    body:
+      'Choose Keep open in Search Text in Vault to work through matches beside the editor. Choose Save to bookmark a query. Open Bookmarks and Layouts from the sidebar or command palette to reopen a search, bookmark a heading or block, or name your current tabs and panes. These entries are local to this vault on this device.'
+  },
+  {
     title: 'Keep supporting notes visible',
     body: [
       { only: 'computer', text: 'Open a note in a floating window when you want it in a separate OS window, or pin', elsewhere: 'Pin' },

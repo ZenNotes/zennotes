@@ -149,6 +149,7 @@ export const COMMAND_CATALOG: CommandCatalogEntry[] = [
   { id: "pane.focus.right", title: "Focus Pane Right", category: "Panes" },
   { id: "nav.search", title: "Search Notes…", category: "Go", keywords: "find open cmd+f ctrl+f leader" },
   { id: "nav.search-text", title: "Search Text in Vault…", category: "Go", keywords: "grep live grep telescope fuzzy content body line text vault" },
+  { id: "nav.saved-places", title: "Bookmarks and Layouts…", category: "Go", keywords: "saved search heading block workspace tabs" },
   { id: "nav.folder.quick", title: "Go to Quick Notes", category: "Go", keywords: "quick scratch" },
   { id: "nav.folder.inbox", title: "Go to Inbox", category: "Go" },
   { id: "nav.folder.archive", title: "Go to Archive", category: "Go", keywords: "archive archived storage" },

@@ -46,6 +46,8 @@ const largeNoteIndex = parseNonNegativeInt(process.env.ZEN_PERF_LARGE_NOTE_INDEX
 const wikilinksPerNote = parseNonNegativeInt(process.env.ZEN_PERF_WIKILINKS_PER_NOTE, 0)
 // Note switches, timed from click to paint. They run after the heap, DOM and
 // long-task numbers are taken, so those stay comparable with older runs.
+// Opt-in stress case. Use the flat 5k seed with ZEN_PERF_WIKILINKS_PER_NOTE=3.
+const probeConnections = process.env.ZEN_PERF_CONNECTIONS === '1'
 const noteSwitchCount = parseNonNegativeInt(process.env.ZEN_PERF_NOTE_SWITCHES, 5)
 const noteReopenCount = parseNonNegativeInt(process.env.ZEN_PERF_NOTE_REOPENS, 2)
 const configuredSearchQuery =
@@ -1028,6 +1030,9 @@ async function main() {
     // is the editor's doc sync for the clicked path, which lands after the
     // commit that renders the note, its tab and the status bar, plus two
     // frames. It reads no seeded content, so it works on an external vault.
+    if (probeConnections && (externalVaultRoot || noteCount < 351 || !noteSwitchCount)) {
+      throw new Error('ZEN_PERF_CONNECTIONS requires seeded data, 351+ notes and note switching')
+    }
     const noteSwitches = noteSwitchCount > 0
       ? await evaluate(
           client,
@@ -1077,7 +1082,37 @@ async function main() {
             for (const path of targets) switches.push(await open(path));
             const reopens = [];
             for (const path of targets.slice(0, ${noteReopenCount})) reopens.push(await open(path));
-            return { switches, reopens };
+            if (!${probeConnections}) return { switches, reopens };
+            const rows = [...document.querySelectorAll('[data-sidebar-type="note"]')];
+            if (!rows[350]) throw new Error('Connections probe requires 351 sidebar notes');
+            const path = pathOf(rows[350]);
+            await open(pathOf(rows[170]));
+            const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+            await wait(250);
+            const panel = () => document.querySelector('[data-connections-panel]');
+            const scanning = () => panel()?.textContent.includes('Scanning notes');
+            window.dispatchEvent(new KeyboardEvent('keydown', {
+              key: '2', code: 'Digit2', metaKey: ${process.platform === 'darwin'},
+              ctrlKey: ${process.platform !== 'darwin'}, bubbles: true, cancelable: true
+            }));
+            const start = performance.now();
+            while (!scanning()) {
+              if (performance.now() - start > 5000) throw new Error('Connections did not start');
+              await wait(4);
+            }
+            await wait(250);
+            if (!scanning()) throw new Error('Scan finished too soon. Use a larger fixture.');
+            const since = performance.now();
+            const duringScan = await open(path);
+            if (activeTabPath() !== path || !window.__ZEN_PERF__.getSamples().some(
+              (s) => s.at >= since && s.name === 'note.open.uncached'
+            )) throw new Error('Expected an uncached destination with the matching tab active');
+            while (scanning()) {
+              if (performance.now() - since > 30000) throw new Error('Connections did not settle');
+              await wait(10);
+            }
+            if (!panel()) throw new Error('Connections closed during the switch');
+            return { switches, reopens, duringScan, settled: performance.now() - since };
           })()`
         )
       : { switches: [], reopens: [] }
@@ -1104,6 +1139,9 @@ async function main() {
       budgetStatus('note open sample', noteOpen.sample.durationMs, budgets.noteOpenMs),
       ...(switchWalls.length > 0
         ? [budgetStatus('note switch wall p50', round(percentile(switchWalls, 50)), budgets.noteSwitchMs)]
+        : []),
+      ...(probeConnections
+        ? [budgetStatus('uncached switch during scan', noteSwitches.duringScan.wallMs, budgets.noteSwitchMs)]
         : []),
       budgetStatus('search input', search.wallMs, budgets.searchInputMs),
       budgetStatus('virtual scroll', scroll.wallMs, budgets.scrollMs),
@@ -1153,6 +1191,10 @@ async function main() {
       for (const sample of noteOpen.samples) {
         printMetric(sample.name, sample.durationMs)
       }
+    }
+    if (probeConnections) {
+      printMetric('uncached switch during scan', noteSwitches.duringScan.wallMs)
+      printMetric('Connections settled after click', round(noteSwitches.settled))
     }
     printMetric('note switch count', switchWalls.length, '')
     if (switchWalls.length > 0) {

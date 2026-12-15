@@ -38,6 +38,7 @@ import {
   renameFolder,
   renameLocalVault,
   deleteFolder,
+  readNote,
   readNoteComments,
   removeDemoTour,
   writeNoteComments,
@@ -1147,6 +1148,55 @@ describe('searchVaultText', () => {
     expect((await searchVaultText(root, 'beta', 'builtin')).map((m) => m.path)).toContain(rel)
   })
 
+  it('shares overlapping sibling listings only within a directory and retries after failures', async () => {
+    const root = await makeTempDir('zennotes-read-order-')
+    await ensureVaultLayout(root)
+    const dir = path.join(root, 'inbox')
+    await writeFile(path.join(dir, 'a.md'), 'first')
+    await writeFile(path.join(dir, 'b.md'), 'second')
+    await writeFile(path.join(root, 'archive/c.md'), 'third')
+    await listNotes(root)
+    const listing = await fsPromises.readdir(dir, { withFileTypes: true })
+    const spy = vi.spyOn(fsPromises, 'readdir')
+    try {
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => { release = resolve })
+      spy.mockImplementationOnce(async () => {
+        await gate
+        return listing as unknown as Awaited<ReturnType<typeof fsPromises.readdir>>
+      })
+      const first = readNote(root, 'inbox/a.md')
+      await vi.waitFor(() => expect(spy).toHaveBeenCalledOnce())
+      const second = readNote(root, 'inbox/b.md')
+      const other = await readNote(root, 'archive/c.md')
+      release()
+      const pair = await Promise.all([first, second])
+      expect(other.siblingOrder).toBe(0)
+      expect(pair.map((note) => note.siblingOrder)).toEqual(['a.md', 'b.md'].map((name) =>
+        listing.findIndex((entry) => entry.name === name)))
+      expect(spy.mock.calls.filter(([file]) => file === dir)).toHaveLength(1)
+      spy.mockRejectedValueOnce(new Error('listing failed'))
+      expect((await readNote(root, 'inbox/a.md')).siblingOrder).toBe(Number.MAX_SAFE_INTEGER)
+      await fsPromises.rename(path.join(dir, 'a.md'), path.join(dir, 'z.md'))
+      const fresh = await fsPromises.readdir(dir)
+      expect((await readNote(root, 'inbox/z.md')).siblingOrder).toBe(fresh.indexOf('z.md'))
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('filters paths, tags and exact phrases before limiting text matches', async () => {
+    const root = await makeTempDir('zennotes-filtered-search-')
+    await ensureVaultLayout(root)
+    const body = '#trip\ntrain then station\nTrain station on the left\n'
+    await writeFile(path.join(root, 'inbox/Weekend plans.md'), body)
+    await writeFile(path.join(root, 'inbox/Weekend off.md'), 'train station\n')
+    await writeFile(path.join(root, 'inbox/Other.md'), body)
+    const hits = await searchVaultText(root, 'tag:#trip path:"weekend" "train station"', 'builtin', {}, 1)
+    expect(hits).toMatchObject([{ path: 'inbox/Weekend plans.md', offset: body.indexOf('Train'), lineNumber: 3 }])
+    expect(await searchVaultText(root, 'tag:missing "train station"', 'builtin')).toEqual([])
+  })
+
   it('matches note body text when auto resolves to fzf', async () => {
     const root = await makeTempDir('zennotes-search-fzf-')
     await ensureVaultLayout(root)
@@ -1466,6 +1516,20 @@ describe('listNotes symlinks', () => {
 })
 
 describe('listNotes metadata cache', () => {
+  it('indexes aliases and Markdown links on first read and after an edit', async () => {
+    const root = await makeTempDir('zennotes-alias-')
+    await ensureVaultLayout(root)
+    const rel = 'inbox/New York.md'
+    const meta = await writeNote(root, rel,
+      '---\naliases: [NYC, Big Apple]\n---\n[map](Map.md) \x60[code](No.md)\x60')
+    expect(meta.aliases).toEqual(['NYC', 'Big Apple'])
+    expect(meta.markdownHrefs).toEqual(['Map.md'])
+    await writeNote(root, rel, '---\naliases:\n  - Manhattan\n---\n')
+    const changed = (await listNotes(root)).find((note) => note.path === rel)
+    expect(changed?.aliases).toEqual(['Manhattan'])
+    expect(changed?.markdownHrefs).toEqual([])
+  })
+
   it('uses matching persisted metadata without reparsing unchanged note bodies', async () => {
     const root = await makeTempDir('zennotes-meta-cache-hit-')
     await ensureVaultLayout(root)
@@ -1477,7 +1541,7 @@ describe('listNotes metadata cache', () => {
     await writeFile(
       path.join(root, '.zennotes', 'note-meta-cache-v1.json'),
       `${JSON.stringify({
-        version: 4,
+        version: 6,
         // The folder the snapshot was built under (#562). A snapshot without
         // it predates the preamble exclusion, so its tags cannot be trusted.
         preambleFolder: 'typst',
@@ -1533,7 +1597,7 @@ describe('listNotes metadata cache', () => {
     await writeFile(
       path.join(root, '.zennotes', 'note-meta-cache-v1.json'),
       `${JSON.stringify({
-        version: 4,
+        version: 6,
         preambleFolder: 'SomethingElse',
         entries: [
           {

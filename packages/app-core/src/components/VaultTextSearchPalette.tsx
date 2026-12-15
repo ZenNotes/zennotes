@@ -12,6 +12,9 @@ import { isPaletteNextKey, isPalettePreviousKey } from '../lib/palette-nav'
 import { isImeComposing } from '../lib/ime'
 import { recordRendererPerf } from '../lib/perf'
 import { focusEditorAfterReadOpen, focusEditorAfterPaletteClose } from '../lib/editor-focus'
+import { captureNavigationContext } from '../lib/navigation-context'
+import { parseVaultTextQuery } from '@shared/vault-text-query'
+import { bookmarkSearch } from '../lib/saved-places'
 import { Modal } from './ui/Modal'
 
 type ResolvedVaultTextSearchBackend = 'builtin' | 'ripgrep' | 'fzf'
@@ -142,14 +145,22 @@ function resolveVaultTextSearchBackend(
 
 export function VaultTextSearchPalette(): JSX.Element {
   const notes = useStore((s) => s.notes)
-  const noteContents = useStore((s) => s.noteContents)
+  const local = useStore((s) => s.workspaceMode === 'local') && window.zen.getAppInfo?.().runtime === 'desktop'
   const setOpen = useStore((s) => s.setVaultTextSearchOpen)
   const openNoteAtOffset = useStore((s) => s.openNoteAtOffset)
   const backend = useStore((s) => s.vaultTextSearchBackend)
   const ripgrepBinaryPath = useStore((s) => s.ripgrepBinaryPath)
   const fzfBinaryPath = useStore((s) => s.fzfBinaryPath)
   const [capabilities, setCapabilities] = useState<VaultTextSearchCapabilities | null>(null)
-  const [query, setQuery] = useState('')
+  const docked = useStore((s) => s.vaultTextSearchDocked)
+  const setDocked = useStore((s) => s.setVaultTextSearchDocked)
+  const zenMode = useStore((s) => s.zenMode)
+  const [query, setQuery] = useState(() => useStore.getState().vaultTextSearchSeed)
+  const filters = useMemo(() => parseVaultTextQuery(query), [query])
+  const pendingEnter = useRef(false)
+  const flushSearch = useRef<(() => void) | null>(null)
+  const settled = useRef<string | null>(null)
+  const warm = useRef(false)
   const [results, setResults] = useState<VaultTextSearchMatch[]>([])
   const [active, setActive] = useState(0)
   const systemFolderLabels = useStore((s) => s.systemFolderLabels)
@@ -157,13 +168,13 @@ export function VaultTextSearchPalette(): JSX.Element {
     () => resolveSystemFolderLabels(systemFolderLabels),
     [systemFolderLabels]
   )
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(!!query)
+  const resultsBox = useRef<HTMLDivElement>(null)
+  const previousHeight = useRef(0)
   const inputRef = useRef<HTMLInputElement | null>(null)
   const openedAtRef = useRef(performance.now())
   const requestIdRef = useRef(0)
-  const bodyCacheRef = useRef(new Map<string, string>())
-  const notesRef = useRef(notes)
-  const noteContentsRef = useRef(noteContents)
+  const bodyCacheRef = useMemo(() => new Map<string, string>(), [notes])
   // Template notes (#1024) are placeholders nobody is searching for. The hosts
   // leave them out themselves (desktop 2.80, server 2.80); this catches an
   // older server and the renderer's own fallback.
@@ -176,7 +187,7 @@ export function VaultTextSearchPalette(): JSX.Element {
 
   useEffect(() => {
     inputRef.current?.focus()
-  }, [])
+  }, [docked])
 
   useEffect(() => {
     const raf = window.requestAnimationFrame(() => {
@@ -228,15 +239,7 @@ export function VaultTextSearchPalette(): JSX.Element {
 
   useEffect(() => {
     setActive(0)
-  }, [query, results.length])
-
-  useEffect(() => {
-    notesRef.current = notes
-  }, [notes])
-
-  useEffect(() => {
-    noteContentsRef.current = noteContents
-  }, [noteContents])
+  }, [query])
 
   useEffect(() => {
     resultRefs.current.length = results.length
@@ -247,61 +250,66 @@ export function VaultTextSearchPalette(): JSX.Element {
     resultRefs.current[active]?.scrollIntoView({ block: 'nearest' })
   }, [active, loading, results.length])
 
-  async function fallbackSearchVaultText(trimmed: string): Promise<VaultTextSearchMatch[]> {
+  async function fallbackSearchVaultText(valid: () => boolean): Promise<VaultTextSearchMatch[]> {
+    const trimmed = filters.text
     type ScoredMatch = VaultTextSearchMatch & { score: number }
     const results: ScoredMatch[] = []
-    const searchableNotes = notesRef.current.filter(
+    const searchableNotes = notes.filter(
       (note) =>
         (note.folder === 'inbox' || note.folder === 'quick' || note.folder === 'archive') &&
+        filters.matchesPath(note.path) && filters.matchesTags(note.tags) &&
         !isPathInTemplateFolder(note.path, templateFolderRef.current)
     )
 
-    const bodies = await Promise.all(
-      searchableNotes.map(async (note) => {
-        const cachedBody =
-          noteContentsRef.current[note.path]?.body ?? bodyCacheRef.current.get(note.path)
-        if (typeof cachedBody === 'string') {
-          bodyCacheRef.current.set(note.path, cachedBody)
-          return { note, body: cachedBody }
-        }
-        try {
-          const content = await window.zen.readNote(note.path)
-          bodyCacheRef.current.set(note.path, content.body)
-          return { note, body: content.body }
-        } catch {
-          return { note, body: '' }
-        }
-      })
-    )
-
-    for (const { note, body } of bodies) {
-      if (!body) continue
-      const lines = body.split('\n')
-      let lineOffset = 0
-
-      for (let index = 0; index < lines.length; index += 1) {
-        const rawLine = lines[index] ?? ''
-        const lineText = collapseSearchLine(rawLine)
-        const bodyScore = scoreMatch(trimmed, lineText)
-        if (bodyScore <= 0) {
-          lineOffset += rawLine.length + 1
-          continue
-        }
-
-        const column = firstMatchColumn(trimmed, rawLine)
-        const titleScore = scoreMatch(trimmed, note.title) * 0.18
-        const pathScore = scoreMatch(trimmed, note.path) * 0.1
-        results.push({
-          path: note.path,
-          title: note.title,
-          folder: note.folder,
-          lineNumber: index + 1,
-          offset: lineOffset + Math.max(0, Math.min(column, rawLine.length)),
-          lineText: lineText.slice(0, 220),
-          score: bodyScore + titleScore + pathScore
+    for (let start = 0; start < searchableNotes.length; start += 32) {
+      if (!valid()) return []
+      const bodies = await Promise.all(
+        searchableNotes.slice(start, start + 32).map(async (note) => {
+          const cachedBody =
+            useStore.getState().noteContents[note.path]?.body ?? bodyCacheRef.get(note.path)
+          if (typeof cachedBody === 'string') {
+            return { note, body: cachedBody }
+          }
+          try {
+            const content = await window.zen.readNote(note.path)
+            if (valid() && bodyCacheRef.size < 2000) bodyCacheRef.set(note.path, content.body)
+            return { note, body: content.body }
+          } catch {
+            return { note, body: '' }
+          }
         })
+      )
 
-        lineOffset += rawLine.length + 1
+      if (!valid()) return []
+      for (const { note, body } of bodies) {
+        if (!body) continue
+        const lines = body.split('\n')
+        let lineOffset = 0
+
+        for (let index = 0; index < lines.length; index += 1) {
+          const rawLine = lines[index] ?? ''
+          const lineText = collapseSearchLine(rawLine)
+          const bodyScore = filters.matchesLine(lineText) ? scoreMatch(trimmed, lineText) : 0
+          if (bodyScore <= 0) {
+            lineOffset += rawLine.length + 1
+            continue
+          }
+
+          const column = firstMatchColumn(trimmed, rawLine)
+          const titleScore = scoreMatch(trimmed, note.title) * 0.18
+          const pathScore = scoreMatch(trimmed, note.path) * 0.1
+          results.push({
+            path: note.path,
+            title: note.title,
+            folder: note.folder,
+            lineNumber: index + 1,
+            offset: lineOffset + Math.max(0, Math.min(column, rawLine.length)),
+            lineText: lineText.slice(0, 220),
+            score: bodyScore + titleScore + pathScore
+          })
+
+          lineOffset += rawLine.length + 1
+        }
       }
     }
 
@@ -309,91 +317,104 @@ export function VaultTextSearchPalette(): JSX.Element {
     return results.slice(0, 80).map(({ score: _score, ...match }) => match)
   }
 
-  useEffect(() => {
-    const trimmed = query.trim()
-    requestIdRef.current += 1
-    const requestId = requestIdRef.current
-    if (!trimmed) {
-      setResults([])
-      setLoading(false)
-      return
-    }
-
-    setLoading(true)
-    const timer = window.setTimeout(() => {
-      const runSearch = async (): Promise<void> => {
-        const startedAt = performance.now()
-        try {
-          const matches = (
-            typeof window.zen.searchVaultText === 'function'
-              ? await window.zen.searchVaultText(trimmed, backend, {
-                  ripgrepPath: ripgrepBinaryPath,
-                  fzfPath: fzfBinaryPath
-                })
-              : await fallbackSearchVaultText(trimmed)
-          ).filter((match) => !isPathInTemplateFolder(match.path, templateFolderRef.current))
-          if (requestIdRef.current !== requestId) return
-          setResults(matches)
-          setLoading(false)
-          recordRendererPerf('vaultTextSearch.results', performance.now() - startedAt, {
-            backend: resolvedBackend ?? backend,
-            queryLength: trimmed.length,
-            results: matches.length
-          })
-        } catch (error) {
-          console.error('searchVaultText failed, falling back to renderer search', error)
-          try {
-            const matches = await fallbackSearchVaultText(trimmed)
-            if (requestIdRef.current !== requestId) return
-            setResults(matches)
-            setLoading(false)
-            recordRendererPerf(
-              'vaultTextSearch.results.fallback',
-              performance.now() - startedAt,
-              {
-                backend: resolvedBackend ?? backend,
-                queryLength: trimmed.length,
-                results: matches.length
-              }
-            )
-          } catch (fallbackError) {
-            console.error('fallbackSearchVaultText failed', fallbackError)
-            if (requestIdRef.current !== requestId) return
-            setResults([])
-            setLoading(false)
-            recordRendererPerf('vaultTextSearch.results.error', performance.now() - startedAt, {
-              backend: resolvedBackend ?? backend,
-              queryLength: trimmed.length
-            })
-          }
-        }
-      }
-
-      void runSearch()
-    }, 120)
-
-    return () => window.clearTimeout(timer)
-  }, [backend, fzfBinaryPath, query, resolvedBackend, ripgrepBinaryPath])
-
   const openMatch = async (match: VaultTextSearchMatch): Promise<void> => {
-    setOpen(false)
+    const current = captureNavigationContext()
+    if (!current()) return
+    if (!useStore.getState().vaultTextSearchDocked) setOpen(false)
     await openNoteAtOffset(match.path, match.offset, { scrollMode: 'center' })
-    focusEditorAfterReadOpen()
+    if (current()) focusEditorAfterReadOpen()
   }
 
+  // Associate Enter with the exact input revision. Replaced requests cannot
+  // settle the list or open a note, even if the same text is typed again.
+  useEffect(() => {
+    const trimmed = query.trim()
+    const requestId = ++requestIdRef.current
+    const current = captureNavigationContext()
+    const valid = (): boolean => requestIdRef.current === requestId && current()
+    // A save refreshes note metadata. Keep the current row and scroll while
+    // refreshing an unchanged query, and disable stale hits until it settles.
+    const refresh = settled.current === query
+    settled.current = null
+    if (!refresh) setResults([])
+    setLoading(!!trimmed)
+    if (!trimmed) return
+    const startedAt = performance.now()
+    const search = async (): Promise<void> => {
+      let matches: VaultTextSearchMatch[] = []
+      let event = 'vaultTextSearch.results'
+      try {
+        matches = (local || !filters.filtered) && typeof window.zen.searchVaultText === 'function'
+          ? await window.zen.searchVaultText(trimmed, backend, {
+              ripgrepPath: ripgrepBinaryPath, fzfPath: fzfBinaryPath
+            })
+          : await fallbackSearchVaultText(valid)
+      } catch (error) {
+        if (!valid()) return
+        console.error('searchVaultText failed, falling back to renderer search', error)
+        event += '.fallback'
+        try {
+          matches = await fallbackSearchVaultText(valid)
+        } catch (failure) {
+          console.error('fallbackSearchVaultText failed', failure)
+          event = 'vaultTextSearch.results.error'
+        }
+      }
+      if (!valid()) return
+      const visible = matches.filter((match) => !isPathInTemplateFolder(match.path, templateFolderRef.current))
+      warm.current = true
+      settled.current = query
+      setActive((index) => refresh ? Math.max(0, Math.min(index, visible.length - 1)) : 0)
+      setResults(visible)
+      setLoading(false)
+      recordRendererPerf(event, performance.now() - startedAt, {
+        backend: resolvedBackend ?? backend, queryLength: trimmed.length, results: visible.length
+      })
+      if (pendingEnter.current) {
+        pendingEnter.current = false
+        if (visible[0]) void openMatch(visible[0])
+      }
+    }
+    const start = (): void => {
+      window.clearTimeout(timer)
+      flushSearch.current = null
+      if (valid()) void search()
+    }
+    const timer = window.setTimeout(start, warm.current ? 40 : 90)
+    flushSearch.current = start
+    if (pendingEnter.current) start()
+    return () => {
+      requestIdRef.current++
+      flushSearch.current = null
+      window.clearTimeout(timer)
+    }
+  }, [backend, fzfBinaryPath, query, ripgrepBinaryPath, notes, local, filters])
+
   const close = (): void => {
-    setOpen(false)
+    requestIdRef.current++
+    pendingEnter.current = false
+    if (docked) setDocked(false)
+    else setOpen(false)
     focusEditorAfterPaletteClose()
   }
 
-  return (
-    <Modal size="lg" layer="palette" onClose={close} closeOnEsc={false}>
+  const content = (
+    <>
       <div className="border-b border-paper-300/70 px-4 py-3">
           <input
             ref={inputRef}
             value={query}
             placeholder="Search text across the vault…"
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              // Keep the input still while replacing the list inside a centered dialog.
+              if (!loading && !docked) previousHeight.current = resultsBox.current?.clientHeight ?? 0
+              requestIdRef.current++
+              settled.current = null
+              pendingEnter.current = false
+              setResults([])
+              setLoading(!!e.target.value.trim())
+              setQuery(e.target.value)
+            }}
             onKeyDown={(e) => {
               // While composing (IME), let the input own Enter/Arrows. (#183)
               if (isImeComposing(e)) return
@@ -413,6 +434,11 @@ export function VaultTextSearchPalette(): JSX.Element {
               }
               if (e.key === 'Enter') {
                 e.preventDefault()
+                if (query.trim() && (loading || settled.current !== query)) {
+                  pendingEnter.current = true
+                  flushSearch.current?.()
+                  return
+                }
                 const match = results[active]
                 if (match) void openMatch(match)
                 return
@@ -426,18 +452,31 @@ export function VaultTextSearchPalette(): JSX.Element {
             className="w-full bg-transparent text-base text-ink-900 outline-none placeholder:text-ink-400"
           />
           <div className="mt-2 flex items-center gap-2 text-xs uppercase tracking-[0.24em] text-ink-400">
-            <span>Vault text search</span>
+            <span>{docked ? 'Search' : 'Vault text search'}</span>
             <span className="rounded-full border border-paper-300/70 bg-paper-100/80 px-2 py-0.5 text-2xs tracking-[0.16em] text-ink-500">
-              {resolvedBackendLabel}
+              {filters.filtered ? 'filtered' : resolvedBackendLabel}
             </span>
+            <button type="button" className="ml-auto rounded px-1 py-0.5 text-xs font-medium tracking-normal text-ink-700 hover:text-ink-900 disabled:opacity-40"
+              disabled={!query.trim()} onClick={() => bookmarkSearch(query.trim())}>Save</button>
+            {docked ? (
+              <button type="button" className="rounded px-1 py-0.5 text-xs font-medium tracking-normal text-ink-700 hover:bg-paper-200" onClick={close}>Close</button>
+            ) : !zenMode && (
+              <button type="button" className="rounded px-1 py-0.5 text-xs font-medium tracking-normal text-ink-700 hover:bg-paper-200" onClick={() => setDocked(true)}>Keep open</button>
+            )}
           </div>
         </div>
-        <div className="max-h-[56vh] overflow-x-hidden overflow-y-auto py-1">
+        <div
+          ref={resultsBox}
+          aria-busy={loading}
+          style={loading && !docked ? { minHeight: previousHeight.current } : undefined}
+          className={(docked ? 'min-h-0 flex-1' : 'max-h-[56vh]') + ' overflow-x-hidden overflow-y-auto py-1'}
+        >
           {!query.trim() ? (
             <div className="px-4 py-7 text-center text-sm text-ink-400">
               {`Type to search note text across ${folderLabels.inbox}, ${folderLabels.quick}, and ${folderLabels.archive}.`}
+              <div className="mt-2">Try <code>path:Projects</code>, <code>tag:work</code> or <code>"exact phrase"</code>.</div>
             </div>
-          ) : loading ? (
+          ) : loading && !results.length ? (
             <div className="px-4 py-7 text-center text-sm text-ink-400">Searching…</div>
           ) : results.length === 0 ? (
             <div className="px-4 py-7 text-center text-sm text-ink-400">
@@ -446,21 +485,25 @@ export function VaultTextSearchPalette(): JSX.Element {
           ) : (
             results.map((match, index) => (
               <button
+                disabled={loading}
                 key={`${match.path}:${match.offset}`}
                 ref={(element) => {
                   resultRefs.current[index] = element
                 }}
-                onClick={() => void openMatch(match)}
+                onClick={() => {
+                  setActive(index)
+                  void openMatch(match)
+                }}
                 onMouseMove={() => setActive(index)}
                 className={[
-                  'flex w-full items-start gap-3 px-4 py-3 text-left',
+                  'flex w-full items-start gap-3 px-4 py-3 text-left disabled:opacity-60',
                   index === active ? 'bg-paper-200' : 'hover:bg-paper-200/70'
                 ].join(' ')}
               >
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
                   <div className="flex min-w-0 items-baseline gap-2">
                     <span className="truncate text-sm font-medium text-ink-900">
-                      {renderHighlightedText(match.title, query)}
+                      {renderHighlightedText(match.title, filters.text)}
                     </span>
                     {matchArea(match.folder) && (
                       <span className="shrink-0 text-2xs uppercase tracking-[0.18em] text-ink-400">
@@ -470,10 +513,10 @@ export function VaultTextSearchPalette(): JSX.Element {
                     <span className="shrink-0 text-xs text-ink-500">L{match.lineNumber}</span>
                   </div>
                   <div className="truncate text-xs text-ink-500">
-                    {renderHighlightedText(match.path, query)}
+                    {renderHighlightedText(match.path, filters.text)}
                   </div>
                   <div className="truncate text-sm text-ink-700">
-                    {renderHighlightedText(match.lineText, query)}
+                    {renderHighlightedText(match.lineText, filters.text)}
                   </div>
                 </div>
                 <span className="shrink-0 rounded-full bg-paper-200 px-2 py-1 text-xs text-ink-600">
@@ -483,7 +526,7 @@ export function VaultTextSearchPalette(): JSX.Element {
             ))
           )}
         </div>
-        <div className="flex items-center justify-end gap-4 border-t border-paper-300/70 bg-paper-100 px-4 py-2 text-xs text-ink-500">
+        {!docked && <div className="flex items-center justify-end gap-4 border-t border-paper-300/70 bg-paper-100 px-4 py-2 text-xs text-ink-500">
           <span>
             <kbd className="rounded bg-paper-200 px-1">↑↓</kbd>{' '}
             <kbd className="rounded bg-paper-200 px-1">Ctrl+N/P</kbd> move
@@ -494,7 +537,14 @@ export function VaultTextSearchPalette(): JSX.Element {
           <span>
             <kbd className="rounded bg-paper-200 px-1">esc</kbd> close
           </span>
-        </div>
-    </Modal>
+        </div>}
+    </>
   )
+  if (docked) return (
+    <aside aria-label="Vault search results" className={zenMode ? 'hidden' :
+      'flex w-80 max-w-[40vw] shrink-0 flex-col border-r border-paper-300/70 bg-paper-100'}>
+      {content}
+    </aside>
+  )
+  return <Modal size="lg" layer="palette" onClose={close} closeOnEsc={false}>{content}</Modal>
 }

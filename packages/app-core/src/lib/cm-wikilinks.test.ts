@@ -37,6 +37,7 @@ const storeState = vi.hoisted(() => ({
     {
       path: 'inbox/Zen Garden.md',
       title: 'Zen Garden',
+      aliases: ['Courtyard'],
       folder: 'inbox' as const,
       siblingOrder: 0,
       createdAt: 0,
@@ -289,6 +290,13 @@ describe('editing an existing link keeps its section and alias (#686)', () => {
     if (!option || typeof option.apply !== 'function') throw new Error(`no option ${label}`)
     option.apply(view, option, result!.from, caret)
   }
+
+  it('inserts the canonical note target and visible YAML alias', async () => {
+    const { view, done } = editor('[[Courty]]')
+    await pickNote(view, '[[Courty'.length, 'Courtyard')
+    expect(view.state.doc.toString()).toBe('[[Zen Garden|Courtyard]]')
+    done()
+  })
 
   it('changing the note keeps #section|alias and replaces the whole old name', async () => {
     // The user has typed the new name over the old one; the caret sits at the

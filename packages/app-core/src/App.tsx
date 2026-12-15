@@ -216,6 +216,7 @@ const SearchPalette = lazy(async () => {
   return { default: module.SearchPalette }
 })
 
+const SavedPlaces = lazy(() => import('./components/SavedPlaces'))
 const VaultTextSearchPalette = lazy(async () => {
   const module = await import('./components/VaultTextSearchPalette')
   return { default: module.VaultTextSearchPalette }
@@ -354,6 +355,9 @@ function App(): JSX.Element {
   const searchOpen = useStore((s) => s.searchOpen)
   const linkPopoverOpen = useStore((s) => s.linkPopover !== null)
   const setSearchOpen = useStore((s) => s.setSearchOpen)
+  const savedPlacesOpen = useStore((s) => s.savedPlacesOpen)
+  const vaultTextSearchDocked = useStore((s) => s.vaultTextSearchDocked)
+  const searchSeed = useStore((s) => s.vaultTextSearchSeed)
   const vaultTextSearchOpen = useStore((s) => s.vaultTextSearchOpen)
   const setVaultTextSearchOpen = useStore((s) => s.setVaultTextSearchOpen)
   const commandPaletteOpen = useStore((s) => s.commandPaletteOpen)
@@ -853,6 +857,7 @@ function App(): JSX.Element {
       const overlayOpen =
         state.settingsOpen ||
         state.searchOpen ||
+        state.savedPlacesOpen ||
         state.vaultTextSearchOpen ||
         state.commandPaletteOpen ||
         state.bufferPaletteOpen ||
@@ -874,7 +879,7 @@ function App(): JSX.Element {
         }
       }
 
-      if (matchesShortcut(e, overrides, 'global.commandPalette')) {
+      if (!state.savedPlacesOpen && matchesShortcut(e, overrides, 'global.commandPalette')) {
         // ⇧⌘P — command palette
         e.preventDefault()
         setBufferPaletteOpen(false)
@@ -1116,14 +1121,8 @@ function App(): JSX.Element {
         state.setSettingsOpen(!state.settingsOpen)
         return
       }
-      // Mod+O — open a single markdown file (#449's deferred Win/Linux half).
-      // On macOS the File-menu accelerator swallows ⌘O before the renderer
-      // sees it, so this effectively serves the menu-less platforms. Vim keeps
-      // every claim it already has on Ctrl+O: the capture-phase jumplist takes
-      // normal and visual mode (#488's rule), and insert mode's i_CTRL-O
-      // arrives here defaultPrevented by the editor, hence the check. So with
-      // Vim on this fires only outside the editor; with Vim off it is simply
-      // Ctrl+O. Either side is rebindable in Settings → Keymaps.
+      // The renderer owns Open File on all platforms so a custom binding
+      // can release Mod+O. Vim may already have consumed Ctrl+O.
       if (
         matchesShortcut(e, overrides, 'global.openFile') &&
         !e.defaultPrevented &&
@@ -1162,6 +1161,7 @@ function App(): JSX.Element {
         state.settingsOpen ||
         state.whatsNewOpen ||
         state.searchOpen ||
+        state.savedPlacesOpen ||
         state.vaultTextSearchOpen ||
         state.commandPaletteOpen ||
         state.bufferPaletteOpen ||
@@ -1223,7 +1223,15 @@ function App(): JSX.Element {
       // Vim mode on, an app shortcut on a Ctrl chord wins over Vim's, except
       // the chords Vim mode reserves on purpose, Ctrl+W (pane prefix), Ctrl+O
       // and Ctrl+I (jumplist, #488) and Ctrl+D / Ctrl+U (half page).
+      if (matchesShortcut(e, overrides, 'global.commandPalette')) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        setCommandPaletteOpen(true)
+        return
+      }
       if (matchesShortcut(e, overrides, 'global.searchNotes')) {
+        if (state.vimMode && e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'o' &&
+            e.target instanceof Element && e.target.closest('.cm-editor')) return
         e.preventDefault()
         e.stopImmediatePropagation()
         setBufferPaletteOpen(false)
@@ -1284,6 +1292,7 @@ function App(): JSX.Element {
       if (
         state.settingsOpen ||
         state.searchOpen ||
+        state.savedPlacesOpen ||
         state.vaultTextSearchOpen ||
         state.commandPaletteOpen ||
         state.bufferPaletteOpen ||
@@ -1398,6 +1407,11 @@ function App(): JSX.Element {
       <div className="flex min-h-0 flex-1">
         {!zenMode && sidebarOpen && <Sidebar />}
         {!zenMode && noteListOpen && !unifiedSidebar && <NoteList />}
+        {(vaultTextSearchOpen || vaultTextSearchDocked) && (
+          <Suspense fallback={null}>
+            <VaultTextSearchPalette key={JSON.stringify([vault?.root, searchSeed])} />
+          </Suspense>
+        )}
         <Suspense fallback={<EditorLoadingFallback />}>
           <Editor />
         </Suspense>
@@ -1412,9 +1426,9 @@ function App(): JSX.Element {
           <SearchPalette />
         </Suspense>
       )}
-      {vaultTextSearchOpen && (
+      {savedPlacesOpen && (
         <Suspense fallback={null}>
-          <VaultTextSearchPalette />
+          <SavedPlaces />
         </Suspense>
       )}
       {commandPaletteOpen && (
