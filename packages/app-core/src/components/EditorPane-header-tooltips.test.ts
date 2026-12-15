@@ -37,7 +37,7 @@ const pane: PaneLeaf = {
   activeTab: note.path,
 };
 
-describe("EditorPane header tooltips (#1020)", () => {
+describe("EditorPane header", () => {
   let host: HTMLDivElement;
   let root: Root;
   let originalStore: ReturnType<typeof useStore.getState>;
@@ -107,6 +107,76 @@ describe("EditorPane header tooltips (#1020)", () => {
     });
     await act(async () => root.render(createElement(EditorPane, { pane: leaf })));
   }
+
+  describe("Live Preview table toggle (#1170)", () => {
+    const table = { ...note, body: "# Plan\n\n| A | B |\n| --- | --- |\n| a | b |\n\n- [ ] Open" };
+    const toggle = () => host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Render tables in this tab"], button[aria-label="Show table source in this tab"]',
+    );
+    const grid = () => host.querySelector(".cm-table-widget");
+
+    it.each([true, false])("overrides the default (%s) without changing text or other widgets", async (enabled) => {
+      useStore.setState({ livePreview: true, renderTablesInLivePreview: enabled });
+      await mountIn("edit", table);
+      const editor = host.querySelector(".cm-content");
+      expect(!!grid()).toBe(enabled);
+      expect(toggle()?.getAttribute("aria-pressed")).toBe(String(enabled));
+      await act(async () => { toggle()!.click(); });
+      expect(!!grid()).toBe(!enabled);
+      expect(toggle()?.getAttribute("aria-pressed")).toBe(String(!enabled));
+      expect(host.querySelector(".cm-content")).toBe(editor);
+      expect(host.querySelector(".cm-task-checkbox")).not.toBeNull();
+      expect(useStore.getState().renderTablesInLivePreview).toBe(enabled);
+      expect(useStore.getState().noteContents[table.path].body).toBe(table.body);
+      await act(async () => { window.dispatchEvent(new Event("zen:toggle-table-rendering")); });
+      expect(!!grid()).toBe(enabled);
+    });
+
+    it("remembers the choice only while that tab stays open", async () => {
+      useStore.setState({ livePreview: true, renderTablesInLivePreview: true });
+      await mountIn("split", table);
+      const other = { ...table, path: "inbox/Other.md" };
+      const both = [table.path, other.path];
+      const show = async (activeTab: string, tabs = both) => {
+        await act(async () => {
+          root.render(createElement(EditorPane, { pane: { ...pane, tabs, activeTab } }));
+        });
+      };
+      await act(async () => {
+        useStore.setState({ noteContents: { [table.path]: table, [other.path]: other } });
+        toggle()!.click();
+      });
+      expect(grid()).toBeNull();
+      await show(other.path);
+      expect(grid()).not.toBeNull();
+      await show(table.path);
+      expect(grid()).toBeNull();
+      await show(other.path, [other.path]);
+      await show(table.path);
+      expect(grid()).not.toBeNull();
+    });
+
+    it("follows subsequent changes to the default in Settings", async () => {
+      useStore.setState({ livePreview: true, renderTablesInLivePreview: true });
+      await mountIn("edit", table);
+      await act(async () => { toggle()!.click(); });
+      expect(grid()).toBeNull();
+      for (const enabled of [false, true]) {
+        await act(async () => { useStore.setState({ renderTablesInLivePreview: enabled }); });
+        expect(!!grid()).toBe(enabled);
+      }
+    });
+
+    it("hides the control outside Live Preview editing", async () => {
+      useStore.setState({ livePreview: true });
+      await mountIn("preview", table);
+      expect(toggle()).toBeNull();
+      await act(async () => {
+        useStore.setState({ livePreview: false, paneModes: { [pane.id]: { [table.path]: "edit" } } });
+      });
+      expect(toggle()).toBeNull();
+    });
+  });
 
   // The header's last button sits at the pane's right edge. A tooltip centred
   // under it ran past the window and was cut off ("Move to tras"), so it is

@@ -1342,6 +1342,9 @@ function registerVimNoteCommands(): void {
   Vim.defineEx("closepanel", "closep", () => {
     window.dispatchEvent(new Event("zen:close-right-panel"));
   });
+  Vim.defineEx("toggletables", "toggletables", () => {
+    window.dispatchEvent(new Event("zen:toggle-table-rendering"));
+  });
   // `:timeline` toggles the Timeline panel in the active pane (#1007).
   Vim.defineEx("timeline", "timeline", () => {
     window.dispatchEvent(new Event("zen:toggle-timeline"));

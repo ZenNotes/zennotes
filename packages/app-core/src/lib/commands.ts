@@ -30,7 +30,7 @@ import { openContextGallery } from './folder-gallery-open'
 import { newContextKanban } from './kanban-create'
 import { findLeaf } from './pane-layout'
 import { getTabStepTarget, stepActiveTab } from './buffer-navigation'
-import { requestPaneMode } from './pane-mode'
+import { paneModeForPath, requestPaneMode } from './pane-mode'
 import { resolveQuickNoteTitle } from './quick-note-title'
 import { forwardTaskWithPicker, taskAtEditorCursor } from './forward-task'
 import { canManageWorkflows } from './workflow-workspace'
@@ -2198,6 +2198,23 @@ export function buildCommands(options?: { includeUnavailable?: boolean }): Comma
       category: 'Editor',
       keywords: 'decoration inline',
       run: () => getState().setLivePreview(!getState().livePreview)
+    },
+    {
+      id: 'editor.tables.toggle',
+      title: 'Toggle Table Rendering in This Tab',
+      category: 'Editor',
+      keywords: 'live preview markdown source grid tables',
+      shortcut: vimOnly(':toggletables'),
+      when: () => {
+        const s = getState()
+        if (!s.livePreview || !s.activeNote || !s.editorViewRef) return false
+        const id = s.activePaneId
+        const sticky = s.keepViewModeAcrossNotes && s.paneStickyModes[id]
+        return (sticky || paneModeForPath(s.paneModes[id] ?? {}, s.activeNote.path, s.defaultPaneMode)) !== 'preview'
+      },
+      run: () => {
+        window.dispatchEvent(new Event('zen:toggle-table-rendering'))
+      }
     },
     {
       id: 'editor.harper.toggle',

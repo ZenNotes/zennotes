@@ -289,6 +289,7 @@ import {
   ArrowRightIcon,
   ArrowUpRightIcon,
   CalendarIcon,
+  TableIcon,
   TimelineIcon,
   CheckSquareIcon,
   CloseIcon,
@@ -600,19 +601,6 @@ function wysiwygExtensions(
     embedRenderExtension,
     urlPasteMenuExtension
   ]
-}
-
-/** Current live-preview extension set, pulling the gating prefs from the store.
- *  `notePath` selects that note's tag-driven Typst preamble (#486). */
-function currentWysiwygExtensions(notePath: string | null): Extension[] {
-  const s = useStore.getState()
-  return wysiwygExtensions(
-    s.renderTablesInLivePreview,
-    s.mathRenderer,
-    selectTypstPreambleFor(s, notePath),
-    documentDiagramTheme(),
-    s.detectCodeLanguages
-  )
 }
 
 const paperHighlight = HighlightStyle.define([
@@ -1100,7 +1088,38 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
   const harperLintConfig = useStore((s) => s.harperLintConfig)
   const harperVaultState = useStore((s) => s.vaultSettings.harper)
   const showHeadingLevelLabels = useStore((s) => s.showHeadingLevelLabels)
-  const renderTablesInLivePreview = useStore((s) => s.renderTablesInLivePreview)
+  const defaultTableRendering = useStore((s) => s.renderTablesInLivePreview)
+  // Only open tabs in this pane may differ from Settings. Never persist these
+  // overrides to the note, workspace snapshot or portable preferences. (#1170)
+  const [tableOverrides, setTableOverrides] = useState<ReadonlyMap<string, boolean>>(() => new Map())
+  const renderTablesInLivePreview =
+    (content && tableOverrides.get(content.path)) ?? defaultTableRendering
+  useLayoutEffect(() => {
+    setTableOverrides((prev) => prev.size ? new Map() : prev)
+  }, [vault?.root, defaultTableRendering])
+  useLayoutEffect(() => {
+    setTableOverrides((prev) => {
+      if (!prev.size) return prev
+      const open = [...prev].filter(([path]) => tabs.includes(path))
+      return open.length === prev.size ? prev : new Map(open)
+    })
+  }, [tabs])
+
+  // The editor mount callback stays stable across toggles. Deferred setup,
+  // theme changes and leaving a review must all restore the same table mode.
+  const tableOverridesRef = useRef(tableOverrides)
+  tableOverridesRef.current = tableOverrides
+  const currentWysiwygExtensions = useCallback((path: string | null): Extension[] => {
+    const state = useStore.getState()
+    const override = path ? tableOverridesRef.current.get(path) : undefined
+    return wysiwygExtensions(
+      override ?? state.renderTablesInLivePreview,
+      state.mathRenderer,
+      selectTypstPreambleFor(state, path),
+      documentDiagramTheme(),
+      state.detectCodeLanguages
+    )
+  }, [])
   const detectCodeLanguages = useStore((s) => s.detectCodeLanguages)
   // Diagrams carry their palette inside the SVG, so a theme switch has to
   // reconfigure this pane and redraw them (#530).
@@ -1366,7 +1385,7 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
   // document, so a review always ends before the pane shows another note.
   const agentReviewLivePreview = useCallback(
     (): Extension => (useStore.getState().livePreview ? currentWysiwygExtensions(viewPathRef.current) : []),
-    []
+    [currentWysiwygExtensions]
   )
   const agentReview = useAgentEditReview({
     viewRef,
@@ -2427,13 +2446,7 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
           ),
           livePreviewCompartment.of(
             s0.livePreview && !deferInitialRichMarkdown
-              ? wysiwygExtensions(
-                  s0.renderTablesInLivePreview,
-                  s0.mathRenderer,
-                  selectTypstPreambleFor(s0, initialPath),
-                  documentDiagramTheme(),
-                  s0.detectCodeLanguages
-                )
+              ? currentWysiwygExtensions(initialPath)
               : []
           ),
           lineNumbersCompartment.of(lineNumberExtension(s0.lineNumberMode)),
@@ -2710,6 +2723,7 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
       }
     },
     [
+      currentWysiwygExtensions,
       openEditorContextMenu,
       paneId,
       rememberCurrentTabScroll,
@@ -2996,7 +3010,7 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
         restoreNoteFolds(view, recallNoteFolds(noteFoldsKeyFor(nextPath)))
       }, LARGE_DOC_LIVE_PREVIEW_DEFER_MS)
     }
-  }, [content?.body, content?.path, livePreview, pendingJumpLocation?.path])
+  }, [content?.body, content?.path, livePreview, pendingJumpLocation?.path, currentWysiwygExtensions])
 
   useEffect(() => {
     if (!content) return
@@ -3047,10 +3061,10 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
     if (json === harperSeenVaultState()) return
     view.dispatch({ effects: harperRefresh.of() })
   }, [harperEnabled, harperVaultState])
-  useEffect(() => {
+  useLayoutEffect(() => {
     const view = viewRef.current
     const comp = livePreviewCompartmentRef.current
-    if (!view || !comp) return
+    if (!view || !comp || agentReview.session) return
     if (deferredLivePreviewTimerRef.current != null) {
       if (livePreview) {
         clearTimeout(deferredLivePreviewTimerRef.current)
@@ -3084,7 +3098,7 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
     // `typstPreamble` is in the deps so retagging a note — or editing the
     // preamble note it points at — reconfigures this pane and repaints its
     // formulas with the new definitions. (#486)
-  }, [livePreview, renderTablesInLivePreview, detectCodeLanguages, mathRenderer, typstPreamble, diagramTheme.key])
+  }, [livePreview, renderTablesInLivePreview, detectCodeLanguages, mathRenderer, typstPreamble, diagramTheme.key, currentWysiwygExtensions])
   useEffect(() => {
     const view = viewRef.current
     const comp = markdownCompartmentRef.current
@@ -4264,6 +4278,28 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
     viewRef.current?.focus()
   }, [focusedPanel, isActive, setFocusedPanel, sidePanelFit.tucked])
 
+  const canToggleTables = !!content && livePreview && mode !== 'preview' &&
+    !isExcalidrawPath(content.path) && !agentReview.session
+  const toggleTables = useCallback(() => {
+    const view = viewRef.current
+    if (!canToggleTables || !activeTab || !view || viewPathRef.current !== activeTab) return
+    // A cell commits on focusout. Let it write before removing its widget,
+    // including when the command was triggered from the keyboard.
+    view.focus()
+    setTableOverrides((prev) => {
+      const next = new Map(prev)
+      if (next.has(activeTab)) next.delete(activeTab)
+      else next.set(activeTab, !defaultTableRendering)
+      return next
+    })
+  }, [canToggleTables, activeTab, defaultTableRendering])
+
+  useEffect(() => {
+    if (!isActive || !canToggleTables) return
+    window.addEventListener('zen:toggle-table-rendering', toggleTables)
+    return () => window.removeEventListener('zen:toggle-table-rendering', toggleTables)
+  }, [isActive, canToggleTables, toggleTables])
+
   const toolbar = useMemo(() => {
     if (!content) return null
     const folder = content.folder
@@ -4279,6 +4315,15 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
         {!isDrawing && (
           <>
             <ToggleGroup mode={mode} onChange={applyPaneMode} />
+            {canToggleTables && (
+              <IconBtn
+                title={renderTablesInLivePreview ? 'Show table source in this tab' : 'Render tables in this tab'}
+                active={renderTablesInLivePreview}
+                onClick={toggleTables}
+              >
+                <TableIcon />
+              </IconBtn>
+            )}
             <div className="mx-2 h-4 w-px bg-paper-300" />
             <IconBtn
               title={
@@ -4378,6 +4423,9 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
     content,
     mode,
     applyPaneMode,
+    canToggleTables,
+    renderTablesInLivePreview,
+    toggleTables,
     connectionsOpen,
     toggleConnectionsPanel,
     commentsOpen,

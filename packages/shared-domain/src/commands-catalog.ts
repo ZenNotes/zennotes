@@ -198,6 +198,7 @@ export const COMMAND_CATALOG: CommandCatalogEntry[] = [
   { id: "editor.completed-task.gray-strikethrough", title: "Completed Tasks: Strikethrough + Gray", category: "Editor" },
   { id: "editor.which-key.toggle", title: "Toggle Leader Key Hints", category: "Editor", keywords: "which-key leader space hints overlay vim" },
   { id: "editor.live-preview.toggle", title: "Toggle Live Preview", category: "Editor", keywords: "decoration inline" },
+  { id: "editor.tables.toggle", title: "Toggle Table Rendering in This Tab", category: "Editor", keywords: "live preview markdown source grid tables" },
   { id: "editor.harper.toggle", title: "Toggle Grammar and Spelling with Harper", category: "Editor", keywords: "harper grammar spelling spell check lint" },
   { id: "editor.harper.next", title: "Harper: Next Suggestion", category: "Editor", keywords: "harper grammar spelling" },
   { id: "editor.harper.previous", title: "Harper: Previous Suggestion", category: "Editor", keywords: "harper grammar spelling" },

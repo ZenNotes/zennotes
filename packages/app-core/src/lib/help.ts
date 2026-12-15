@@ -1591,6 +1591,11 @@ export const HELP_VIM_COMMANDS: HelpExCommand<HelpText>[] = [
     detail: 'Dismiss whichever right-hand panel is open (connections, outline, comments, calendar, timeline). Also a “Close Right Panel” command in the palette.'
   },
   {
+    command: ':toggletables',
+    summary: 'Toggle table rendering in this tab',
+    detail: 'In Live Preview, use the table button next to the view modes or run `:toggletables` to switch between editable grids and Markdown source. The choice lasts until you close this tab or change the table rendering default in Settings. Other tabs keep their own settings.'
+  },
+  {
     command: ':timeline',
     summary: 'Toggle the Timeline panel',
     detail: 'Show or hide the Timeline panel in the active pane, the same as Mod+7 or `Space n`.'
