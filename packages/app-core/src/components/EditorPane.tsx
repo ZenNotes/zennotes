@@ -4312,6 +4312,7 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
   useEffect(() => {
     if (!isActive || zenMode) return
     const open = (): void => {
+      if (noteHeaderRef.current?.closest('.zn-mobile.zn-phone')) return
       const rect = noteHeaderRef.current?.getBoundingClientRect()
       if (rect) setToolbarMenu({ x: rect.right, y: rect.bottom + 4 })
     }
@@ -4952,6 +4953,8 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
         <header
           ref={noteHeaderRef}
           onContextMenu={(e) => {
+            // Phone layouts replace this toolbar with a native action sheet.
+            if (e.currentTarget.closest('.zn-mobile.zn-phone')) return
             const target = e.target as HTMLElement
             if (e.defaultPrevented || target.closest('input, textarea, [contenteditable="true"]')) return
             e.preventDefault()

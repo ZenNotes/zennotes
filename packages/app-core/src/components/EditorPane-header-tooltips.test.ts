@@ -194,6 +194,15 @@ describe("EditorPane header", () => {
       });
     };
 
+    it("ignores long presses and customization commands when the phone hides the toolbar", async () => {
+      await mountIn("edit");
+      host.classList.add("zn-mobile", "zn-phone");
+      await rightClick(host.querySelector("header.glass-header")!);
+      expect(menu()).toBeNull();
+      await act(async () => { window.dispatchEvent(new Event("zen:customize-note-toolbar")); });
+      expect(menu()).toBeNull();
+    });
+
     it("selects the clicked button and keeps the menu open for independent changes", async () => {
       useStore.setState({ livePreview: true, renderTablesInLivePreview: true, hiddenNoteToolbarButtons: [] });
       await mountIn("edit");

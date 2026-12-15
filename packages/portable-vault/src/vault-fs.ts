@@ -28,6 +28,8 @@ import type { CustomTemplateFile, WriteTemplateInput } from '@zennotes/bridge-co
 import type { VaultTask } from '@zennotes/shared-domain/tasks'
 import { parseTaskFile, parseTasksFromBody } from '@zennotes/shared-domain/tasks'
 import { normalizeHarperVaultState } from '@zennotes/shared-domain/harper-settings'
+import { frontmatterAliases } from '@zennotes/shared-domain/frontmatter'
+import { extractMarkdownLinkHrefs } from '@zennotes/shared-domain/markdown-hrefs'
 import { normalizeNoteComments } from '@zennotes/shared-domain/note-comments'
 import { AGENT_EDITS_DIR, agentEditSidecarPath } from '@zennotes/shared-domain/agent-edits'
 import {
@@ -119,7 +121,8 @@ import {
 const META_CACHE_FILE = `${INTERNAL_VAULT_DIR}/mobile-note-meta-cache-v1.json`
 /** Bump when what a note's meta holds changes, so every vault re-reads its notes
  *  once. Version 2: `[[C\|d]]` in a table links to C, not to `C\`. */
-const META_CACHE_VERSION = 2
+// Version 3 includes aliases and Markdown link targets for Connections.
+const META_CACHE_VERSION = 3
 /** Restore metadata written next to each deleted asset (desktop parity). */
 const DELETED_ASSET_META = '.zn-deleted.json'
 
@@ -679,6 +682,8 @@ export class PortableVault<F extends PortableVaultFiles = PortableVaultFiles> {
         size: stat.size,
         tags: [],
         wikilinks: [],
+        aliases: [],
+        markdownHrefs: [],
         assetEmbeds: [],
         hasAttachments: false,
         excerpt: ''
@@ -695,6 +700,8 @@ export class PortableVault<F extends PortableVaultFiles = PortableVaultFiles> {
         size: stat.size,
         tags: extractTags(body),
         wikilinks: extractWikilinks(body),
+        aliases: frontmatterAliases(body),
+        markdownHrefs: extractMarkdownLinkHrefs(body),
         assetEmbeds: extractAssetEmbeds(body),
         hasAttachments: bodyHasLocalAsset(body),
         excerpt: buildExcerpt(body)
