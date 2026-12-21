@@ -40,6 +40,23 @@ export const CLOUD_ANNOUNCEMENT = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: '2.101.0',
+    highlights: [
+      {
+        title: 'One line a day',
+        body: 'Write one sentence about today, and read back through the years later. Turn it on in Settings → One line a day, then press Space j or click New line on Home. Your lines are plain Markdown in your vault, one note per year.'
+      },
+      {
+        title: 'Settings are easier to find',
+        body: 'Vim has its own page, Search moved to Vault, and One line a day, Quick Notes, Atlas and Workflows sit together under Features.'
+      },
+      {
+        title: 'Checklists keep the cursor in its column',
+        body: 'Moving up and down a checklist no longer slides the cursor sideways when it sits inside a checkbox. On Linux, the AppImage starts on systems that only have FUSE 3.'
+      }
+    ]
+  },
+  {
     version: '2.100.0',
     highlights: [
       {
