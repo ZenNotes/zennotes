@@ -32,6 +32,17 @@ describe('desktop packaging', () => {
     expect(collector).toContain('if (ancestors.has(d))')
   })
 
+  it('starts the AppImage without FUSE 2', () => {
+    // #1179: electron-builder 26 still defaults to the legacy AppImage runtime,
+    // which loads libfuse.so.2 at every launch. Its static runtime needs only a
+    // fusermount binary.
+    expect(desktopPackage.build.toolsets.appimage).toBe('1.0.3')
+    // The static toolset also drops --no-sandbox from the desktop entry. An
+    // integrated AppImage keeps the launch line it always had: where user
+    // namespaces are restricted, Electron exits without it.
+    expect(desktopPackage.build.appImage.executableArgs).toEqual(['--no-sandbox'])
+  })
+
   it('ships the CLI chunks beside the unpacked CLI launcher', () => {
     const resources = desktopPackage.build.extraResources as ExtraResource[]
 

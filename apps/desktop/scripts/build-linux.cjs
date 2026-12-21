@@ -30,8 +30,8 @@ function appImageMetadata(arch, version = pkg.version) {
 }
 
 async function prepareTools(dir, arch, update) {
-  // Use the same verified FUSE2 toolset as the pinned electron-builder.
-  const tools = await getAppImageTools('0.0.0', Arch[arch])
+  // The same verified toolset electron-builder is configured to pack with.
+  const tools = await getAppImageTools(pkg.build.toolsets.appimage, Arch[arch])
   const runtime = await fs.readFile(tools.runtime)
   const sections = execFileSync('readelf', ['-SW', tools.runtime], { encoding: 'utf8' })
   const match = sections.match(/\]\s+\.upd_info\s+PROGBITS\s+\S+\s+([0-9a-f]+)\s+([0-9a-f]+)\s/i)
@@ -43,10 +43,14 @@ async function prepareTools(dir, arch, update) {
   }
   runtime.fill(0, offset, offset + size)
   runtime.write(update, offset)
-  await fs.writeFile(path.join(dir, path.basename(tools.runtime)), runtime)
-  // The remaining tools and libraries are read-only inputs to the builder.
-  for (const name of ['lib', path.basename(path.dirname(tools.mksquashfs))]) {
-    await fs.symlink(path.join(path.dirname(tools.runtime), name), path.join(dir, name), 'dir')
+  const runtimes = path.dirname(tools.runtime)
+  const root = path.dirname(runtimes)
+  await fs.mkdir(path.join(dir, path.basename(runtimes)))
+  await fs.writeFile(path.join(dir, path.relative(root, tools.runtime)), runtime)
+  // The rest is read-only input to the builder. mksquashfs is a wrapper that
+  // finds its binary and libraries beside itself, so everything comes along.
+  for (const name of await fs.readdir(root)) {
+    if (name !== path.basename(runtimes)) await fs.symlink(path.join(root, name), path.join(dir, name))
   }
 }
 

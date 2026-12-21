@@ -8,9 +8,9 @@ Arch-family Linux distribution.
 Two problems were reported on Arch-based distros (e.g. CachyOS) in
 [#65](https://github.com/ZenNotes/zennotes/issues/65):
 
-1. **The AppImage doesn't start.** AppImages need **FUSE 2** (`libfuse2`) to
-   mount themselves, but Arch/CachyOS ship only FUSE 3 by default, so the image
-   fails to launch.
+1. **The AppImage doesn't start.** Releases up to 2.100.0 need **FUSE 2**
+   (`libfuse2`) to mount themselves, but Arch/CachyOS ship only FUSE 3 by
+   default, so the image fails to launch. Later ones start with either (#1179).
 2. **No `yay`-installable package.**
 
 ## Fixes
@@ -47,16 +47,17 @@ makepkg -si
 # 5. push PKGBUILD + .SRCINFO to the AUR git remote (ssh://aur@aur.archlinux.org/zennotes-bin.git)
 ```
 
-## Workaround for users on the raw AppImage today
+## Workaround for an AppImage up to 2.100.0
 
-Until the native package lands, AppImage users on Arch/CachyOS can either:
+On Arch/CachyOS, either:
 
 ```sh
 # Option A: install FUSE 2
 sudo pacman -S fuse2
 
-# Option B: run without FUSE (extract-and-run)
-./ZenNotes-<version>-linux-x86_64.AppImage --appimage-extract-and-run
+# Option B: unpack it once and run the copy
+./ZenNotes-<version>-linux-x86_64.AppImage --appimage-extract
+./squashfs-root/AppRun
 ```
 
 If the app starts but shows a sandbox error, append `--no-sandbox` (or install

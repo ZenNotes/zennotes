@@ -216,6 +216,9 @@
     ],
     "electronVersion": "41.10.7",
     "electronUpdaterCompatibility": ">=2.16",
+    "toolsets": {
+      "appimage": "1.0.3"
+    },
     "mac": {
       "icon": "build/icon.icns",
       "category": "public.app-category.productivity",
@@ -301,6 +304,11 @@
           "from": "../../LICENSE",
           "to": "LICENSE"
         }
+      ]
+    },
+    "appImage": {
+      "executableArgs": [
+        "--no-sandbox"
       ]
     },
     "deb": {

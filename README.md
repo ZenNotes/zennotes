@@ -70,9 +70,10 @@ Pick whatever suits your distro:
   chmod +x ZenNotes-<version>-linux-x86_64.AppImage
   ./ZenNotes-<version>-linux-x86_64.AppImage
   ```
-  AppImages need **FUSE 2**. On distros that ship only FUSE 3 (Arch, CachyOS, Fedora), either install it (`sudo pacman -S fuse2`, `sudo dnf install fuse`) or run without FUSE:
+  The AppImage needs the `fusermount` command, which comes with FUSE 3 or FUSE 2 and is already there on most desktops. (Releases up to 2.100.0 need FUSE 2 itself: `sudo pacman -S fuse2`, `sudo dnf install fuse`.) On a system without FUSE, unpack it once and run the copy, which does not update itself:
   ```sh
-  ./ZenNotes-<version>-linux-x86_64.AppImage --appimage-extract-and-run
+  ./ZenNotes-<version>-linux-x86_64.AppImage --appimage-extract
+  ./squashfs-root/AppRun
   ```
   (Or just use the AUR / `.pacman` / `.deb` package, which sidestep this entirely.)
 

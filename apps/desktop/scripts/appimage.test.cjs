@@ -8,7 +8,7 @@ const { test } = require('node:test')
 const { Arch } = require('electron-builder')
 const { getAppImageTools } = require('app-builder-lib/out/toolsets/linux')
 const { appImageMetadata } = require('./build-linux.cjs')
-const { version } = require('../package.json')
+const { build, version } = require('../package.json')
 
 const dist = path.resolve(__dirname, '../../../dist')
 const arch = process.env.APPIMAGE_ARCH || process.arch
@@ -29,12 +29,22 @@ test('each architecture tracks only its own release assets across versions', () 
 test('the packaged runtime and desktop file identify this release', async () => {
   const info = execFileSync('readelf', ['-p', '.upd_info', image], { encoding: 'utf8' })
   assert.ok(info.trim().endsWith(update))
-  const { runtime } = await getAppImageTools('0.0.0', Arch[arch])
+  const { runtime } = await getAppImageTools(build.toolsets.appimage, Arch[arch])
   const desktop = execFileSync('unsquashfs', [
     '-offset', String(statSync(runtime).size), '-cat', image, 'ZenNotes.desktop'
   ], { encoding: 'utf8' }).split('\n')
   assert.equal(entry['X-AppImage-Version'], version)
   for (const [key, value] of Object.entries(entry)) assert.ok(desktop.includes(key + '=' + value), key)
+})
+
+// #1179: the legacy runtime loaded libfuse.so.2 at every launch (and libz.so on
+// arm64), so the AppImage would not start on a system without them.
+test('the runtime needs no library from the system', () => {
+  const headers = execFileSync('readelf', ['-lW', image], { encoding: 'utf8' })
+  assert.match(headers, /\bLOAD\b/)
+  assert.doesNotMatch(headers, /\bINTERP\b/)
+  const dynamic = execFileSync('readelf', ['-dW', image], { encoding: 'utf8' })
+  assert.doesNotMatch(dynamic, /\(NEEDED\)/)
 })
 
 test('zsync and the built-in updater cover the same final bytes', async () => {
