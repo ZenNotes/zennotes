@@ -1,7 +1,7 @@
 {
   "name": "@zennotes/bridge-contract",
   "private": true,
-  "version": "2.100.0",
+  "version": "2.101.0",
   "type": "module",
   "exports": {
     "./bridge": "./src/bridge.ts",
