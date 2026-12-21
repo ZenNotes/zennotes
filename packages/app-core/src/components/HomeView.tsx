@@ -25,6 +25,7 @@ import {
   DocumentTextIcon,
   ExcalidrawIcon,
   NotePlusIcon,
+  OneLineIcon,
   PanelLeftIcon,
   StarIcon,
   ZapIcon
@@ -97,6 +98,8 @@ export function HomeView({
   const newDrawing = useStore((s) => s.newDrawing)
   const setTemplatePaletteOpen = useStore((s) => s.setTemplatePaletteOpen)
   const openTodayDailyNote = useStore((s) => s.openTodayDailyNote)
+  const oneLineEnabled = useStore((s) => s.oneLineEnabled)
+  const openOneLineView = useStore((s) => s.openOneLineView)
   const openWeeklyNoteForDate = useStore((s) => s.openWeeklyNoteForDate)
 
   const containerRef = useRef<HTMLDivElement>(null)
@@ -133,6 +136,13 @@ export function HomeView({
         run: () => void newDrawing()
       }
     ]
+    if (oneLineEnabled) {
+      list.push({
+        label: 'New line',
+        icon: <OneLineIcon width={15} height={15} />,
+        run: () => void openOneLineView()
+      })
+    }
     if (vaultSettings?.dailyNotes?.enabled) {
       list.push({
         label: 'Daily note',
@@ -149,6 +159,8 @@ export function HomeView({
     }
     return list
   }, [
+    oneLineEnabled,
+    openOneLineView,
     vaultSettings?.dailyNotes?.enabled,
     vaultSettings?.weeklyNotes?.enabled,
     createAndOpen,

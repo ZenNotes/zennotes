@@ -2,6 +2,7 @@ import { useStore } from '../store'
 import { isTasksTabPath } from '@shared/tasks'
 import { isWorkflowsTabPath } from '@shared/workflows-view'
 import { isAtlasTabPath } from '@shared/atlas-view'
+import { isOneLineTabPath, oneLineName } from '@shared/one-line'
 import { isTagsTabPath } from '@shared/tags'
 import { isAssetsViewTabPath } from '@shared/assets-view'
 import { isHelpTabPath } from '@shared/help'
@@ -17,6 +18,7 @@ export function TitleBar({ standalone = false }: { standalone?: boolean }): JSX.
   const selectedPath = useStore((s) => s.selectedPath)
   const systemFolderLabels = useStore((s) => s.systemFolderLabels)
   const workspaceMode = useStore((s) => s.workspaceMode)
+  const oneLineTitle = useStore((s) => oneLineName(s.vaultSettings))
   const isMac = window.zen.platformSync() === 'darwin'
   const labels = resolveSystemFolderLabels(systemFolderLabels)
 
@@ -38,6 +40,8 @@ export function TitleBar({ standalone = false }: { standalone?: boolean }): JSX.
       ? 'Workflows'
     : isAtlasTabPath(selectedPath)
       ? 'Atlas'
+    : isOneLineTabPath(selectedPath)
+      ? oneLineTitle
       : isTagsTabPath(selectedPath)
         ? 'Tags'
         : isHelpTabPath(selectedPath)

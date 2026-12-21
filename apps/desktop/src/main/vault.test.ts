@@ -469,6 +469,15 @@ describe('template folder (#1024)', () => {
     expect((await getVaultSettings(root)).templates).toEqual({ folder: 'Blueprints' })
   })
 
+  it('the one line a day journal follows its folder too, from its first name and back', async () => {
+    const root = await rootVault('zennotes-one-line-rename-')
+    await mkdir(path.join(root, 'One line a day'), { recursive: true })
+    await renameFolder(root, 'inbox', 'One line a day', 'Diary')
+    expect((await getVaultSettings(root)).oneLine).toEqual({ folder: 'Diary' })
+    await renameFolder(root, 'inbox', 'Diary', 'One line a day')
+    expect((await getVaultSettings(root)).oneLine).toBeUndefined()
+  })
+
   it('leaves template notes out of text search, with every backend', async () => {
     const root = await rootVault('zennotes-template-folder-search-')
     await mkdir(path.join(root, 'Templates'), { recursive: true })

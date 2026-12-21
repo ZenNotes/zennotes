@@ -1537,6 +1537,62 @@ textarea,
 
 /* --- CodeMirror editor theme ------------------------------------------- */
 
+.one-line-text {
+  font-family: var(--z-text-font, "SF Mono", "SFMono-Regular", ui-monospace, "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace);
+}
+
+/* A narrow page (a phone, a slim pane) has no room for a day, its line and its
+   time side by side: the line goes under them, and the timeline's months are
+   down to their first letter. */
+.one-line-view {
+  container-type: inline-size;
+}
+
+@container (max-width: 30rem) {
+  .one-line-page {
+    padding: 2rem 1.25rem 1.25rem;
+  }
+
+  .one-line-row {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.125rem 1rem;
+    padding-top: 0.625rem;
+    padding-bottom: 0.625rem;
+  }
+
+  .one-line-row > span:first-child {
+    width: auto;
+  }
+
+  .one-line-row > .one-line-text {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .one-line-month-rest {
+    display: none;
+  }
+
+  .one-line-year {
+    width: 2rem;
+  }
+}
+
+/* A finished line comes down from the field into the list under it. */
+@keyframes one-line-settle {
+  from {
+    opacity: 0;
+    transform: translateY(-3rem);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .one-line-settle {
+    animation: one-line-settle 320ms ease-out;
+  }
+}
+
 .cm-editor {
   background: transparent !important;
   --z-heading-line-height: var(--z-editor-line-height, 1.7);

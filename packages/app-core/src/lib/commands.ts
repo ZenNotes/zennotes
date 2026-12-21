@@ -69,6 +69,8 @@ import {
 import { unsplashSearchAvailable } from './unsplash-search'
 import { openUnsplashKeySettings, unsplashKeySupported } from './unsplash-key'
 import { csvPathFromDatabaseTab, type DbView } from '@shared/databases'
+import { ONE_LINE_FOLDER, oneLineName } from '@shared/one-line'
+import { canRenameOneLine, renameOneLineWithPrompt } from './rename-one-line'
 import {
   databaseCsvPathForTab,
   requestDatabaseViewCommand,
@@ -195,6 +197,12 @@ export function buildCommands(options?: { includeUnavailable?: boolean }): Comma
   const hasEditorNote = (): boolean => !!getState().editorViewRef && !!getState().activeNote
   const hasSelection = (): boolean => !!getState().selectedPath
   const labels = () => resolveSystemFolderLabels(getState().systemFolderLabels)
+  // Its first name reads as a title among the other commands; one the user
+  // chose is written the way they wrote it.
+  const oneLineTitle = (): string => {
+    const name = oneLineName(getState().vaultSettings)
+    return name === ONE_LINE_FOLDER ? 'One Line a Day' : name
+  }
   const pathLabel = (): string =>
     getState().workspaceMode === 'remote' ? 'Server Path' : 'Absolute Path'
   const shortcut = (id: KeymapId): string => getKeymapDisplay(getState().keymapOverrides, id)
@@ -1839,6 +1847,30 @@ export function buildCommands(options?: { includeUnavailable?: boolean }): Comma
       // Hidden entirely when the feature is switched off in Settings
       when: () => getState().atlasEnabled,
       run: () => getState().openAtlasView()
+    },
+    {
+      id: 'view.one-line',
+      unavailableReason: () => 'One line a day is turned off in Settings',
+      title: `Open ${oneLineTitle()}`,
+      category: 'View',
+      shortcut: leaderShortcut('vim.leaderOneLine'),
+      keywords: 'one line a day journal diary memory today years reflection five year',
+      when: () => getState().oneLineEnabled,
+      run: () => getState().openOneLineView()
+    },
+    {
+      id: 'view.one-line.rename',
+      unavailableReason: () =>
+        getState().oneLineEnabled
+          ? 'Not available on this server'
+          : 'One line a day is turned off in Settings',
+      title: `Rename ${oneLineTitle()}…`,
+      category: 'View',
+      keywords: 'one line a day journal diary name rename title folder',
+      when: () => getState().oneLineEnabled && canRenameOneLine(getState()),
+      run: async () => {
+        await renameOneLineWithPrompt()
+      }
     },
     {
       id: 'view.unresolved-links',

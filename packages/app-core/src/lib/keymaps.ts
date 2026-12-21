@@ -60,6 +60,7 @@ export type KeymapId =
   | "vim.leaderCloudConflicts"
   | "vim.leaderRemoteSync"
   | "vim.leaderAtlas"
+  | "vim.leaderOneLine"
   | "vim.leaderSearchNotes"
   | "vim.leaderSearchGroup"
   | "vim.leaderSearchVaultText"
@@ -598,6 +599,18 @@ const KEYMAP_DEFINITIONS: KeymapDefinition[] = [
     title: "Leader: open atlas",
     description: "Open the Atlas map of the vault.",
     defaultBinding: "g",
+    vimOnly: true,
+    maxTokens: 1,
+  },
+  {
+    id: "vim.leaderOneLine",
+    kind: "sequence",
+    scope: "leader",
+    group: "vim",
+    title: "Leader: one line a day",
+    // `j` for journal; `d` is the daily note.
+    description: "Open One line a day on today.",
+    defaultBinding: "j",
     vimOnly: true,
     maxTokens: 1,
   },

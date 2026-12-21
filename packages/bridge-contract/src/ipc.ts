@@ -713,6 +713,14 @@ export interface VaultSettings {
    */
   templates?: { folder?: string }
   /**
+   * The one line a day journal. `folder` is where its year notes are kept, a
+   * path inside the main notes area, and the folder's name is what the app
+   * calls the journal. Absent means `One line a day`. Kept in step with folder
+   * renames and moves, as the folder icons are. Normalized by
+   * `normalizeOneLineSettings` in shared-domain.
+   */
+  oneLine?: { folder?: string }
+  /**
    * Harper grammar checker data that belongs to the vault: the words added to
    * its dictionary and the context hashes of ignored suggestions (digit
    * strings; see shared-domain harper-settings). Absent means nothing yet.
@@ -1118,6 +1126,10 @@ export interface ServerCapabilities {
    *  search. Absent before 2.80, whose settings save drops it, so Settings
    *  keeps the Template folder row hidden for a vault on such a server. */
   supportsTemplateFolder?: boolean
+  /** vault.json's `oneLine.folder` survives the server's settings round trip
+   *  and follows a folder rename. Absent on a server that would drop it, where
+   *  the journal keeps its first name. */
+  supportsOneLineFolder?: boolean
   /** Note reads and writes return `sha256`, and a write that sends it back
    *  as `baseSha256` is refused with 409 when the note changed in between
    *  (#1108). Absent before the server release that added it, which ignores

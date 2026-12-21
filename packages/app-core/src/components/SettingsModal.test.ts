@@ -249,6 +249,7 @@ describe("SettingsModal date note directories", () => {
         checkForAppUpdates: vi
           .fn()
           .mockResolvedValue({ phase: "idle", message: "Manual check" }),
+        getQuickCaptureHotkey: vi.fn().mockResolvedValue(""),
       },
     });
     Object.defineProperty(window, "matchMedia", {
@@ -320,6 +321,28 @@ describe("SettingsModal date note directories", () => {
     expect(toggle?.getAttribute("aria-checked")).toBe("true");
     await act(async () => toggle!.click());
     expect(mocks.state.setShowStatusBar).toHaveBeenCalledWith(false);
+  });
+
+  it("gives Vim and each feature a page of its own, named in the navigation", async () => {
+    await act(async () => root.render(createElement(SettingsModal)));
+    const open = async (title: string): Promise<void> => {
+      const row = [...host.querySelectorAll<HTMLButtonElement>("aside button")].find(
+        (button) => button.textContent?.trim() === title,
+      );
+      expect(row, title).toBeTruthy();
+      await act(async () => row!.click());
+    };
+    for (const [title, settingId] of [
+      ["Vim", "vim-mode"],
+      ["One line a day", "one-line-enabled"],
+      ["Quick Notes", "quick-capture-hotkey"],
+      ["Atlas", "atlas-enabled"],
+      ["Workflows", "workflows-enabled"],
+    ]) {
+      await open(title);
+      expect(host.querySelector(`[data-settings-search-id="${settingId}"]`), title).toBeTruthy();
+      expect(host.querySelector('[role="tab"]'), title).toBeNull();
+    }
   });
 
   it("names the sub-tab a search result opens, so a phone can hide the ones it hides", async () => {

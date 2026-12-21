@@ -1,0 +1,361 @@
+{
+  "schemaVersion": 1,
+  "defaultFolder": "One line a day",
+  "read": [
+    {
+      "id": "time and place, either alone, or neither",
+      "year": 2026,
+      "body": "# 2026\n\n- 2026-01-02 (08:05 @ Lisbon) A\n- 2026-01-03 (21:14) B\n- 2026-01-04 (@ On the train) C\n- 2026-01-05 D\n",
+      "lines": {
+        "2026-01-02": "A",
+        "2026-01-03": "B",
+        "2026-01-04": "C",
+        "2026-01-05": "D"
+      },
+      "stamps": {
+        "2026-01-02": {
+          "time": "08:05",
+          "place": "Lisbon"
+        },
+        "2026-01-03": {
+          "time": "21:14",
+          "place": null
+        },
+        "2026-01-04": {
+          "time": null,
+          "place": "On the train"
+        }
+      }
+    },
+    {
+      "id": "a line that opens with a time or brackets of its own is text",
+      "year": 2026,
+      "body": "- 2026-01-02 14:30 dentist\n- 2026-01-03 (finally) done\n- 2026-01-04 (25:00) no\n- 2026-01-05 (08:05) 14:30 dentist\n",
+      "lines": {
+        "2026-01-02": "14:30 dentist",
+        "2026-01-03": "(finally) done",
+        "2026-01-04": "(25:00) no",
+        "2026-01-05": "14:30 dentist"
+      },
+      "stamps": {
+        "2026-01-05": {
+          "time": "08:05",
+          "place": null
+        }
+      }
+    },
+    {
+      "id": "other years, days that do not exist, empty days and other bullets are not lines",
+      "year": 2026,
+      "body": "- 2025-01-02 last year\n- 2026-02-30 no such day\n- 2026-01-02\n- 2026-01-03 (08:05)\n- milk\nprose 2026-01-04 x\n",
+      "lines": {},
+      "stamps": {}
+    },
+    {
+      "id": "a day written twice reads as both, with the first time and place",
+      "year": 2026,
+      "body": "- 2026-01-02 (08:05) A\n- 2026-01-02 (09:00 @ Porto) B\n",
+      "lines": {
+        "2026-01-02": "A B"
+      },
+      "stamps": {
+        "2026-01-02": {
+          "time": "08:05",
+          "place": "Porto"
+        }
+      }
+    },
+    {
+      "id": "any bullet, indented, with Windows line endings",
+      "year": 2026,
+      "body": "* 2026-01-02 A\r\n  + 2026-01-03 (08:05) B  C\r\n",
+      "lines": {
+        "2026-01-02": "A",
+        "2026-01-03": "B C"
+      },
+      "stamps": {
+        "2026-01-03": {
+          "time": "08:05",
+          "place": null
+        }
+      }
+    }
+  ],
+  "write": [
+    {
+      "id": "the first line of an empty note",
+      "body": "",
+      "iso": "2026-01-03",
+      "text": "  A  walk\nhome ",
+      "stamp": {
+        "time": "21:14",
+        "place": "Lisbon"
+      },
+      "expected": "- 2026-01-03 (21:14 @ Lisbon) A walk home\n"
+    },
+    {
+      "id": "after a heading, with a blank line between",
+      "body": "# 2026\n",
+      "iso": "2026-01-03",
+      "text": "B",
+      "stamp": {
+        "time": "21:14"
+      },
+      "expected": "# 2026\n\n- 2026-01-03 (21:14) B\n"
+    },
+    {
+      "id": "between its neighbours",
+      "body": "# 2026\n\n- 2026-01-02 (08:05 @ Lisbon) A\n- 2026-01-04 C\n",
+      "iso": "2026-01-03",
+      "text": "B",
+      "stamp": {
+        "place": "Porto"
+      },
+      "expected": "# 2026\n\n- 2026-01-02 (08:05 @ Lisbon) A\n- 2026-01-03 (@ Porto) B\n- 2026-01-04 C\n"
+    },
+    {
+      "id": "before them all",
+      "body": "# 2026\n\n- 2026-01-02 (08:05 @ Lisbon) A\n- 2026-01-04 C\n",
+      "iso": "2026-01-01",
+      "text": "New year",
+      "stamp": {},
+      "expected": "# 2026\n\n- 2026-01-01 New year\n- 2026-01-02 (08:05 @ Lisbon) A\n- 2026-01-04 C\n"
+    },
+    {
+      "id": "after them all",
+      "body": "# 2026\n\n- 2026-01-02 (08:05 @ Lisbon) A\n- 2026-01-04 C\n",
+      "iso": "2026-01-05",
+      "text": "D",
+      "stamp": {
+        "time": "07:00",
+        "place": ""
+      },
+      "expected": "# 2026\n\n- 2026-01-02 (08:05 @ Lisbon) A\n- 2026-01-04 C\n- 2026-01-05 (07:00) D\n"
+    },
+    {
+      "id": "a change keeps the first time, and the place when none is given",
+      "body": "# 2026\n\n- 2026-01-02 (08:05 @ Lisbon) A\n- 2026-01-04 C\n",
+      "iso": "2026-01-02",
+      "text": "A!",
+      "stamp": {
+        "time": "23:00"
+      },
+      "expected": "# 2026\n\n- 2026-01-02 (08:05 @ Lisbon) A!\n- 2026-01-04 C\n"
+    },
+    {
+      "id": "a change of place keeps the time",
+      "body": "# 2026\n\n- 2026-01-02 (08:05 @ Lisbon) A\n- 2026-01-04 C\n",
+      "iso": "2026-01-02",
+      "text": "A",
+      "stamp": {
+        "place": "Porto (old\ttown)"
+      },
+      "expected": "# 2026\n\n- 2026-01-02 (08:05 @ Porto old town) A\n- 2026-01-04 C\n"
+    },
+    {
+      "id": "an empty place takes it out",
+      "body": "# 2026\n\n- 2026-01-02 (08:05 @ Lisbon) A\n- 2026-01-04 C\n",
+      "iso": "2026-01-02",
+      "text": "A",
+      "stamp": {
+        "place": ""
+      },
+      "expected": "# 2026\n\n- 2026-01-02 (08:05) A\n- 2026-01-04 C\n"
+    },
+    {
+      "id": "a line without a time is not given one later",
+      "body": "# 2026\n\n- 2026-01-02 (08:05 @ Lisbon) A\n- 2026-01-04 C\n",
+      "iso": "2026-01-04",
+      "text": "C!",
+      "stamp": {
+        "time": "23:00"
+      },
+      "expected": "# 2026\n\n- 2026-01-02 (08:05 @ Lisbon) A\n- 2026-01-04 C!\n"
+    },
+    {
+      "id": "no text takes the day out",
+      "body": "# 2026\n\n- 2026-01-02 (08:05 @ Lisbon) A\n- 2026-01-04 C\n",
+      "iso": "2026-01-02",
+      "text": "  ",
+      "stamp": {},
+      "expected": "# 2026\n\n- 2026-01-04 C\n"
+    },
+    {
+      "id": "no text for an unwritten day changes nothing",
+      "body": "# 2026\n\n- 2026-01-02 (08:05 @ Lisbon) A\n- 2026-01-04 C\n",
+      "iso": "2026-01-03",
+      "text": "",
+      "stamp": {
+        "time": "08:00"
+      },
+      "expected": "# 2026\n\n- 2026-01-02 (08:05 @ Lisbon) A\n- 2026-01-04 C\n"
+    },
+    {
+      "id": "a day written twice becomes one",
+      "body": "- 2026-01-02 (08:05) A\n- 2026-01-03 X\n- 2026-01-02 (@ Porto) B\n",
+      "iso": "2026-01-02",
+      "text": "A B",
+      "stamp": {},
+      "expected": "- 2026-01-02 (08:05 @ Porto) A B\n- 2026-01-03 X\n"
+    },
+    {
+      "id": "everything else is left as it is",
+      "body": "# 2026\r\n\r\nMy year.\r\n\r\n- 2026-01-02 A\r\n- milk\r\n",
+      "iso": "2026-01-03",
+      "text": "B",
+      "stamp": {},
+      "expected": "# 2026\r\n\r\nMy year.\r\n\r\n- 2026-01-02 A\r\n- 2026-01-03 B\r\n- milk\r\n"
+    }
+  ],
+  "merge": [
+    {
+      "id": "unchanged since it was read",
+      "current": "A",
+      "previous": "A",
+      "next": "A B",
+      "expected": "A B"
+    },
+    {
+      "id": "already there",
+      "current": "A B",
+      "previous": "A",
+      "next": "A B",
+      "expected": "A B"
+    },
+    {
+      "id": "changed elsewhere: both are kept",
+      "current": "From the phone",
+      "previous": "",
+      "next": "From here",
+      "expected": "From the phone From here"
+    },
+    {
+      "id": "changed elsewhere, cleared here: kept",
+      "current": "From the phone",
+      "previous": "A",
+      "next": "",
+      "expected": "From the phone"
+    },
+    {
+      "id": "gone",
+      "current": "",
+      "previous": "A",
+      "next": "B",
+      "expected": "B"
+    }
+  ],
+  "names": [
+    {
+      "typed": "  What happened?  ",
+      "expected": "What happened"
+    },
+    {
+      "typed": "../a/b",
+      "expected": "a b"
+    },
+    {
+      "typed": "日記 ✨",
+      "expected": "日記 ✨"
+    },
+    {
+      "typed": "...",
+      "expected": null
+    },
+    {
+      "typed": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "typed": "Con: fusing*",
+      "expected": "Con fusing"
+    }
+  ],
+  "folders": [
+    {
+      "setting": {
+        "folder": "../out"
+      },
+      "expected": null
+    },
+    {
+      "setting": {
+        "folder": " Journal / Diary/"
+      },
+      "expected": "Journal/Diary"
+    },
+    {
+      "setting": {
+        "folder": "One line a day"
+      },
+      "expected": null
+    },
+    {
+      "setting": {
+        "folder": ""
+      },
+      "expected": null
+    },
+    {
+      "setting": {
+        "folder": 3
+      },
+      "expected": null
+    },
+    {
+      "setting": "Diary",
+      "expected": null
+    },
+    {
+      "setting": null,
+      "expected": null
+    },
+    {
+      "setting": {
+        "folder": ".hidden"
+      },
+      "expected": null
+    }
+  ],
+  "rename": [
+    {
+      "id": "the first name",
+      "folder": null,
+      "area": "inbox",
+      "from": "One line a day",
+      "to": "Diary",
+      "expected": "Diary"
+    },
+    {
+      "id": "back to it",
+      "folder": "Diary",
+      "area": "inbox",
+      "from": "Diary",
+      "to": "One line a day",
+      "expected": null
+    },
+    {
+      "id": "a folder around it",
+      "folder": "A/Diary",
+      "area": "inbox",
+      "from": "A",
+      "to": "B/C",
+      "expected": "B/C/Diary"
+    },
+    {
+      "id": "a name that only starts the same",
+      "folder": "Diary",
+      "area": "inbox",
+      "from": "Di",
+      "to": "X",
+      "expected": "Diary"
+    },
+    {
+      "id": "another area",
+      "folder": "Diary",
+      "area": "archive",
+      "from": "Diary",
+      "to": "X",
+      "expected": "Diary"
+    }
+  ]
+}

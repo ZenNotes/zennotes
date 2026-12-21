@@ -160,6 +160,8 @@ export const COMMAND_CATALOG: CommandCatalogEntry[] = [
   { id: "view.tasks", title: "Open Tasks", category: "View", keywords: "tasks todo checklist due waiting done vault" },
   { id: "view.workflows", title: "Open Workflows", category: "View", keywords: "workflow automation pipeline graph canvas nodes run dry" },
   { id: "view.atlas", title: "Open Atlas", category: "View", keywords: "atlas map graph vault visualize notes links regions sky 3d" },
+  { id: "view.one-line", title: "Open One Line a Day", category: "View", keywords: "one line a day journal diary memory today years reflection five year" },
+  { id: "view.one-line.rename", title: "Rename One Line a Day…", category: "View", keywords: "one line a day journal diary name rename title folder" },
   { id: "view.unresolved-links", title: "Open Unresolved Links", category: "View", keywords: "unresolved links missing broken dangling wikilinks notes to write later create orphan dead" },
   { id: "view.folder-gallery", title: "Open Folder Gallery", category: "View", keywords: "gallery folder covers cards grid thumbnails banner images pictures board notes browse" },
   { id: "view.tags", title: "Open Tags", category: "View", keywords: "tags browse filter vault" },

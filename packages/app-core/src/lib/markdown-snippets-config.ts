@@ -10,7 +10,7 @@ import { useStore } from '../store'
 /**
  * Markdown snippet auto-close, wired to app state. Single source of truth for
  * *when* snippets fire, shared by every editor surface:
- *  - respects the `markdownSnippets` pref (Settings → Writing), and
+ *  - respects the `markdownSnippets` pref (Settings → Editor → Typing), and
  *  - only fires while actually typing — Vim off, or Vim *insert* mode — never
  *    in Vim normal/visual mode, where Space/Enter belong to Vim. (songgenqing)
  */

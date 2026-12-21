@@ -33,6 +33,7 @@ export const VAULT_SETTINGS_SECTION_LABELS: Record<VaultSettingsSection, string>
   tasks: "Tasks",
   typstPreambles: "Typst preambles",
   templates: "Template folder",
+  oneLine: "One line a day name",
   harper: "Harper dictionary",
 };
 

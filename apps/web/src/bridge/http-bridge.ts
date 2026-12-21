@@ -110,6 +110,7 @@ const WEB_CAPABILITIES: ZenCapabilities = {
   supportsCliInstall: false,
   supportsCustomTemplates: false,
   supportsTemplateFolder: false,
+  supportsOneLineFolder: false,
   supportsCustomCodeLanguages: false,
   supportsWorkflows: false
 }
@@ -1559,7 +1560,8 @@ export const httpBridge: ZenBridge = {
     supportsCustomTemplates: lastServerCapabilities?.supportsCustomTemplates === true,
     // The server keeps vault.json's template folder from 2.80 (#1024); an
     // older one drops it on every settings save, so Settings hides the row.
-    supportsTemplateFolder: lastServerCapabilities?.supportsTemplateFolder === true
+    supportsTemplateFolder: lastServerCapabilities?.supportsTemplateFolder === true,
+    supportsOneLineFolder: lastServerCapabilities?.supportsOneLineFolder === true
   }),
   getAppInfo: (): ZenAppInfo => WEB_APP_INFO,
   platform,

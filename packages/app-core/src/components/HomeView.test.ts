@@ -92,6 +92,17 @@ describe('HomeView: opening a note hands the keyboard to the editor (#863)', () 
     expect(createAndOpen).toHaveBeenCalledWith('inbox', '', { focusTitle: true })
   })
 
+  it('offers a new line only while One line a day is turned on', async () => {
+    const openOneLineView = vi.fn(async () => {})
+    const button = (): HTMLButtonElement | undefined =>
+      [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'New line')
+    act(() => useStore.setState({ openOneLineView, oneLineEnabled: false }))
+    expect(button()).toBeUndefined()
+    act(() => useStore.setState({ oneLineEnabled: true }))
+    await act(async () => button()!.click())
+    expect(openOneLineView).toHaveBeenCalledTimes(1)
+  })
+
   it('only once the note has opened', async () => {
     let opened: () => void = () => {}
     selectNote.mockImplementation(() => new Promise<void>((resolve) => (opened = resolve)))

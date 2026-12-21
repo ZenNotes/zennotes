@@ -224,8 +224,10 @@ import type { MathRenderer, NoteToolbarButton } from '@shared/app-config'
 import { isTasksTabPath } from '@shared/tasks'
 import { isWorkflowsTabPath } from '@shared/workflows-view'
 import { isAtlasTabPath } from '@shared/atlas-view'
+import { isOneLineTabPath, oneLineName } from '@shared/one-line'
 import { LazyWorkflowsView } from './LazyWorkflowsView'
 import { LazyAtlasView } from './LazyAtlasView'
+import { LazyOneLineView } from './LazyOneLineView'
 import { isDatabaseTabPath, databaseTitleFromTab, databaseTabPath, isDatabaseCsvPath } from '@shared/databases'
 import { isTagsTabPath } from '@shared/tags'
 import { isHelpTabPath } from '@shared/help'
@@ -306,6 +308,7 @@ import {
   PinIcon,
   TagIcon,
   TrashIcon,
+  OneLineIcon,
   WorkflowIcon,
   ZapIcon
 } from './icons'
@@ -3667,6 +3670,7 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
           isQuick: false,
           isTasks: false,
           isWorkflows: false,
+          isOneLine: false,
           isTag: false,
           isHelp: false,
           isArchive: false,
@@ -3690,6 +3694,13 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
             ...base,
             title: 'Atlas',
             isWorkflows: true
+          }
+        }
+        if (isOneLineTabPath(path)) {
+          return {
+            ...base,
+            title: oneLineName(vaultSettings),
+            isOneLine: true
           }
         }
         if (isTasksTabPath(path)) {
@@ -3786,7 +3797,7 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
         }
       })
     },
-    [tabs, pinnedTabs, previewTab, content, notes, folderLabels.inbox, folderLabels.quick, folderLabels.archive, folderLabels.trash, folderLabels.tasks]
+    [tabs, pinnedTabs, previewTab, content, notes, folderLabels.inbox, folderLabels.quick, folderLabels.archive, folderLabels.trash, folderLabels.tasks, vaultSettings]
   )
 
   const tabMenuItems = useMemo<ContextMenuItem[]>(() => {
@@ -3850,6 +3861,7 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
       isQuickNotesTabPath(path) ||
       isWorkflowsTabPath(path) ||
       isAtlasTabPath(path) ||
+      isOneLineTabPath(path) ||
       isTagsTabPath(path) ||
       isHelpTabPath(path) ||
       isArchiveTabPath(path) ||
@@ -3959,6 +3971,7 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
       isQuick: boolean
       isTasks: boolean
       isWorkflows: boolean
+      isOneLine: boolean
       isTag: boolean
       isHelp: boolean
       isArchive: boolean
@@ -3974,6 +3987,7 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
         tab.isQuick ||
         tab.isTasks ||
         tab.isWorkflows ||
+        tab.isOneLine ||
         tab.isTag ||
         tab.isHelp ||
         tab.isArchive ||
@@ -4136,6 +4150,9 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
               )}
               {tab.isWorkflows && (
                 <WorkflowIcon width={13} height={13} className="shrink-0 text-accent" />
+              )}
+              {tab.isOneLine && (
+                <OneLineIcon width={13} height={13} className="shrink-0 text-accent" />
               )}
               {tab.isQuick && (
                 <ZapIcon width={13} height={13} className="shrink-0 text-accent" />
@@ -5037,6 +5054,8 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
             <LazyWorkflowsView />
           ) : isAtlasTabPath(activeTab) ? (
             <LazyAtlasView />
+          ) : isOneLineTabPath(activeTab) ? (
+            <LazyOneLineView isActive={isActive} />
           ) : isTasksTabPath(activeTab) ? (
             <TasksView />
           ) : isQuickNotesTabPath(activeTab) ? (

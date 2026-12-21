@@ -21,6 +21,7 @@ import {
   isTrashViewActive,
   isWorkflowsViewActive,
   isAtlasViewActive,
+  isOneLineViewActive,
   useStore,
 } from "../store";
 import { Button } from "./ui/Button";
@@ -34,6 +35,7 @@ import type { NoteSortOrder } from "../store";
 import { isArchiveTabPath } from "@shared/archive";
 import { DENSITY, densityFromTweaks } from "@shared/overrides";
 import { isTrashTabPath } from "@shared/trash";
+import { oneLineName } from "@shared/one-line";
 import { isQuickNotesTabPath } from "@shared/quick-notes";
 import { resolveTemplateFolder } from "@shared/template-folder";
 import {
@@ -62,6 +64,7 @@ import {
   TrashIcon,
   WorkflowIcon,
   AtlasIcon,
+  OneLineIcon,
 } from "./icons";
 import { ContextMenu, type ContextMenuItem } from "./ContextMenu";
 import { ResizeHandle } from "./ResizeHandle";
@@ -505,6 +508,9 @@ export function Sidebar(): JSX.Element {
   const openAtlasView = useStore((s) => s.openAtlasView);
   const atlasViewActive = useStore(isAtlasViewActive);
   const atlasEnabled = useStore((s) => s.atlasEnabled);
+  const oneLineEnabled = useStore((s) => s.oneLineEnabled);
+  const oneLineViewActive = useStore(isOneLineViewActive);
+  const openOneLineView = useStore((s) => s.openOneLineView);
   const openQuickNotesView = useStore((s) => s.openQuickNotesView);
   const quickNotesViewActive = useStore(isQuickNotesViewActive);
   const openHelpView = useStore((s) => s.openHelpView);
@@ -3568,6 +3574,19 @@ export function Sidebar(): JSX.Element {
           )}
 
           {/* Same skip-before-props trick as Workflows above. */}
+          {oneLineEnabled && (
+            <TaskSidebarRow
+              active={oneLineViewActive}
+              onClick={() => void openOneLineView()}
+              label={oneLineName(vaultSettings)}
+              icon={<OneLineIcon width={12} height={12} strokeWidth={2.15} />}
+              sidebarType="workflows"
+              sidebarIdx={idxCounter.current.value++}
+              vimHighlight={vimCursor === idxCounter.current.value - 1}
+              sidebarFocused={cursorDrawn}
+            />
+          )}
+
           {atlasEnabled && (
             <TaskSidebarRow
               active={atlasViewActive}

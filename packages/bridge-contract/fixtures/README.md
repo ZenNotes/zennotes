@@ -107,3 +107,11 @@ records one; Move or Archive out of it forgets it). Five programs run it: TypeSc
 and MCP copy, and the shared vault code each tested on disk against the same
 record), the Go server in `internal/vault`, and ZenNotes/tui in `internal/vault`.
 The record never syncs: `shouldSyncVaultPath` refuses it.
+
+`one-line.json` is the One line a day journal: how a day's bullet reads and
+writes, with its time and place, and which folder names the journal may have.
+The lines live in ordinary notes that people also edit by hand, so a write must
+leave everything it did not change as it was. TypeScript runs it through
+`shared-domain/src/one-line-contract.test.ts`, and ZenNotes/tui through
+`internal/vault/one_line_test.go`. ZenNotes/znserver runs the `folders` and
+`rename` sections, the part it has a say in, through the test of the same name.

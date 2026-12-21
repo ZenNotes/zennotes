@@ -99,6 +99,22 @@ describe('public host APIs', () => {
     expect(s.settings.getSettingsSnapshot().open).toBe(true)
     expect(navigation.consumeSettingsTarget()).toBe('periodic-notes')
   })
+  it('names the journal and opens it on today for a host, only while it is on', async () => {
+    const s = await setup()
+    const navigation = await import('./navigation')
+    const { ONE_LINE_TAB_PATH } = await import('@shared/one-line')
+    const openNoteInPane = vi.fn(async () => {})
+    s.useStore.setState({ openNoteInPane, oneLineEnabled: false })
+    await navigation.openAppPage('one-line')
+    expect(openNoteInPane).not.toHaveBeenCalled()
+    s.useStore.setState({
+      oneLineEnabled: true,
+      vaultSettings: { ...s.useStore.getState().vaultSettings, oneLine: { folder: 'Journal/Diary' } }
+    })
+    expect(s.settings.getSettingsSnapshot()).toMatchObject({ oneLineEnabled: true, oneLineName: 'Diary' })
+    await navigation.openAppPage('one-line')
+    expect(openNoteInPane).toHaveBeenCalledWith(expect.any(String), ONE_LINE_TAB_PATH)
+  })
   it('does not let a second host dialog replace an unresolved prompt', async () => {
     await setup()
     const dialogs = await import('./dialogs'), requests = await import('./lib/prompt-requests')

@@ -24,6 +24,7 @@ import { isTagsTabPath } from '@shared/tags'
 import { isTasksTabPath } from '@shared/tasks'
 import { isWorkflowsTabPath } from '@shared/workflows-view'
 import { isAtlasTabPath } from '@shared/atlas-view'
+import { isOneLineTabPath, oneLineName } from '@shared/one-line'
 import { isArchiveTabPath } from '@shared/archive'
 import { isTrashTabPath } from '@shared/trash'
 import { isQuickNotesTabPath } from '@shared/quick-notes'
@@ -100,6 +101,19 @@ function buildEntries(deps: BuildDeps): BufferEntry[] {
         title: 'Tasks',
         subtitle: 'Vault-wide task list',
         keywords: 'tasks todos checklist vault virtual',
+        badge,
+        current: isCurrent,
+        dirty: false,
+        virtual: true
+      })
+      return
+    }
+    if (isOneLineTabPath(path)) {
+      entries.push({
+        path,
+        title: oneLineName(deps.vaultSettings),
+        subtitle: 'A line for today, and the ones before it',
+        keywords: 'one line a day journal diary memory virtual',
         badge,
         current: isCurrent,
         dirty: false,

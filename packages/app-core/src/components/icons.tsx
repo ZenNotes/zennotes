@@ -84,6 +84,14 @@ export const AtlasIcon = (p: IconProps): JSX.Element => (
   </I>
 )
 
+/** A book open at one written line: One line a day. */
+export const OneLineIcon = (p: IconProps): JSX.Element => (
+  <I {...p}>
+    <path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v18H6.5A1.5 1.5 0 0 1 5 19.5z" />
+    <path d="M9 10h6" />
+  </I>
+)
+
 export const TableIcon = (p: IconProps): JSX.Element => (
   <I {...p}>
     <rect x="3" y="3" width="18" height="18" rx="2" />

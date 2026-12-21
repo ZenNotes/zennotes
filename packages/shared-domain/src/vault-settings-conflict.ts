@@ -39,6 +39,7 @@ const SECTIONS: Record<VaultSettingsSection, true> = {
   tasks: true,
   typstPreambles: true,
   templates: true,
+  oneLine: true,
   harper: true
 }
 

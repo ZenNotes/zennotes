@@ -64,6 +64,8 @@ import {
 } from "@shared/typst-preamble-folder";
 import { useStore, refreshCustomThemes, refreshOverrides } from "../store";
 import { vaultFolderName } from "../lib/rename-vault";
+import { canRenameOneLine } from "../lib/rename-one-line";
+import { ONE_LINE_FOLDER, oneLineName } from "@shared/one-line";
 import {
   canOpenCurrentVaultFolder,
   fileManagerName,
@@ -113,7 +115,14 @@ import {
 } from "../lib/themes";
 import { customThemeSlugFromId } from "../lib/custom-themes";
 import { focusEditorNormalMode } from "../lib/editor-focus";
-import { TrashIcon, ExternalIcon } from "./icons";
+import {
+  AtlasIcon,
+  ExternalIcon,
+  OneLineIcon,
+  TrashIcon,
+  WorkflowIcon,
+  ZapIcon,
+} from "./icons";
 import {
   customThemeSupportsMode,
   type CustomTheme,
@@ -233,6 +242,11 @@ import {
 type SettingsCategoryId =
   | "appearance"
   | "editor"
+  | "vim"
+  | "one-line"
+  | "quick-notes"
+  | "atlas"
+  | "workflows"
   | "keymaps"
   | "tasks"
   | "typography"
@@ -245,7 +259,7 @@ type SettingsCategoryId =
 
 type ResolvedVaultTextSearchBackend = "builtin" | "ripgrep" | "fzf";
 
-type SettingsSectionId = "look" | "editing" | "vault" | "system";
+type SettingsSectionId = "look" | "editing" | "features" | "vault" | "system";
 
 /** A focused sub-screen within a dense category (e.g. Vault → Location/Folders/Remote). */
 interface SettingsSubTab {
@@ -309,6 +323,16 @@ const SETTINGS_CATEGORY_ICONS: Record<SettingsCategoryId, JSX.Element> = {
       <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
     </NavIcon>
   ),
+  vim: (
+    <NavIcon>
+      <path d="m5 7 5 5-5 5" />
+      <path d="M13 17h6" />
+    </NavIcon>
+  ),
+  "one-line": <OneLineIcon width={16} height={16} />,
+  "quick-notes": <ZapIcon width={16} height={16} />,
+  atlas: <AtlasIcon width={16} height={16} />,
+  workflows: <WorkflowIcon width={16} height={16} />,
   keymaps: (
     <NavIcon>
       <rect x="3" y="6" width="18" height="12" rx="2" />
@@ -373,7 +397,12 @@ const SETTINGS_SECTIONS: {
   {
     id: "editing",
     title: "Editing",
-    categoryIds: ["editor", "tasks", "keymaps"],
+    categoryIds: ["editor", "vim", "tasks", "keymaps"],
+  },
+  {
+    id: "features",
+    title: "Features",
+    categoryIds: ["one-line", "quick-notes", "atlas", "workflows"],
   },
   { id: "vault", title: "Vault", categoryIds: ["vault", "cloud", "templates"] },
   { id: "system", title: "System", categoryIds: ["mcp", "cli", "about"] },
@@ -898,6 +927,8 @@ export function SettingsModal(): JSX.Element {
   const setWorkflowEventTriggers = useStore((s) => s.setWorkflowEventTriggers);
   const atlasEnabled = useStore((s) => s.atlasEnabled);
   const setAtlasEnabled = useStore((s) => s.setAtlasEnabled);
+  const oneLineEnabled = useStore((s) => s.oneLineEnabled);
+  const setOneLineEnabled = useStore((s) => s.setOneLineEnabled);
   const hiddenWorkflowPresets = useStore((s) => s.hiddenWorkflowPresets);
   const setHiddenWorkflowPresets = useStore((s) => s.setHiddenWorkflowPresets);
   const wrapTabs = useStore((s) => s.wrapTabs);
@@ -991,6 +1022,7 @@ export function SettingsModal(): JSX.Element {
     workspaceMode === "remote"
       ? remoteWorkspaceInfo?.capabilities?.supportsCustomTemplates === true
       : zenBridge.getCapabilities().supportsCustomTemplates === true;
+  const oneLineRenamable = useStore(canRenameOneLine);
   // The template folder lives in vault.json (#1024). A self-hosted server
   // keeps it from 2.80 and an older one drops it on every settings save, so
   // the row stays hidden there; the web client asks its server the same way.
@@ -2351,25 +2383,21 @@ export function SettingsModal(): JSX.Element {
       id: "editor",
       title: "Editor",
       description:
-        "Vim, leader hints, live preview, tabs, and writing behavior.",
+        "How notes look and behave while you write.",
       keywords: [
-        "vim",
-        "leader",
+        "typing",
         "preview",
         "tabs",
         "wrap",
         "pdf",
-        "quick note",
-        "quick capture",
-        "hotkey",
-        "shortcut",
-        "task",
-        "tasks",
-        "workflow",
-        "workflows",
+        "links",
+        "math",
+        "code",
         "rename",
         "title",
         "heading",
+        "grammar",
+        "spelling",
       ],
       searchItems: [
         {
@@ -2378,117 +2406,6 @@ export function SettingsModal(): JSX.Element {
           description: "Open links in enabled applications such as Zotero, Obsidian, and VS Code.",
           keywords: ["uri", "scheme", "protocol", "zotero", "obsidian", "vscode", "external"],
           available: appInfo.runtime === "desktop",
-        },
-        {
-          id: "vim-mode",
-          title: "Vim mode",
-          description: "First-class Vim motions in the markdown editor.",
-          keywords: ["vim", "motions"],
-        },
-        {
-          id: "wrapped-line-motions",
-          title: "Wrapped line motions",
-          description:
-            "Choose whether $, I, A, and dependent operators follow a visible display row or the complete logical line.",
-          keywords: ["vim", "word wrap", "display row", "logical line", "$", "I", "A"],
-          targetId: wrappedLineMotionsTargetId,
-        },
-        {
-          id: "vim-insert-escape",
-          title: "Exit insert mode with",
-          description:
-            "Map a key sequence like jk or jj to Escape in insert mode.",
-          keywords: ["vim", "jk", "jj", "escape", "insert mode", "esc"],
-        },
-        {
-          id: "vim-yank-to-clipboard",
-          title: "Sync clipboard with Vim registers",
-          description:
-            "Yank, delete, and change to the system clipboard, and paste from it with p / P.",
-          keywords: [
-            "vim",
-            "yank",
-            "copy",
-            "paste",
-            "system clipboard",
-            "clipboard=unnamed",
-            "unnamedplus",
-          ],
-          targetId: vimYankToClipboardTargetId,
-        },
-        {
-          id: "vim-block-ime-in-normal-mode",
-          title: "Keep the input method out of normal mode",
-          description:
-            "With a Korean, Chinese, or Japanese input method on, normal-mode keys stay Vim motions instead of composing text.",
-          keywords: [
-            "vim",
-            "ime",
-            "cjk",
-            "korean",
-            "chinese",
-            "japanese",
-            "hangul",
-            "pinyin",
-            "composition",
-          ],
-          targetId: vimBlockImeTargetId,
-        },
-        {
-          id: "leader-key-hints",
-          title: "Leader key hints",
-          description:
-            "Show a which-key style guide after pressing the Leader key so the next available actions stay visible.",
-          keywords: ["leader", "which-key"],
-          targetId: leaderKeyHintsTargetId,
-        },
-        {
-          id: "leader-hint-behavior",
-          title: "Leader hint behavior",
-          description:
-            "Timed auto-hides after a short delay. Sticky keeps the leader overlay open until you dismiss it.",
-          keywords: ["leader", "sticky", "timed"],
-          targetId: leaderHintBehaviorTargetId,
-        },
-        {
-          id: "leader-hint-duration",
-          title: "Leader hint duration",
-          description:
-            "How long the leader overlay stays visible, and how long the pending leader sequence remains armed.",
-          keywords: ["leader", "timeout", "delay"],
-          targetId: leaderHintDurationTargetId,
-        },
-        {
-          id: "scroll-off",
-          title: "Scroll offset",
-          description: "Vim scrolloff: lines kept above and below the cursor.",
-          keywords: ["scroll", "scrolloff", "vim", "cursor", "margin"],
-        },
-        {
-          id: "search-tagged-blocks",
-          title: "Show tagged blocks in note search",
-          description:
-            "When a Search notes query has a #tag, list the tagged blocks under each note, so a matching idea opens at its line.",
-          keywords: ["search", "tags", "blocks", "palette", "note search", "ideas", "clutter"],
-        },
-        {
-          id: "vault-text-search-backend",
-          title: "Vault text search backend",
-          description:
-            "Auto prefers fzf when available, then ripgrep, and falls back to the built-in searcher.",
-          keywords: ["search", "backend", "ripgrep", "rg", "fzf", "built-in"],
-        },
-        {
-          id: "ripgrep-binary-path",
-          title: "ripgrep binary path",
-          description: "Optional. Leave blank to use `rg` from your PATH.",
-          keywords: ["search", "rg", "path"],
-        },
-        {
-          id: "fzf-binary-path",
-          title: "fzf binary path",
-          description: "Optional. Leave blank to use `fzf` from your PATH.",
-          keywords: ["search", "path"],
         },
         {
           id: "live-preview",
@@ -2860,26 +2777,6 @@ export function SettingsModal(): JSX.Element {
           ],
         },
         {
-          id: "date-titled-quick-notes",
-          title: "Date-titled Quick Notes",
-          description:
-            "New Quick Notes use YYYY-MM-DD instead of timestamp-style titles.",
-          keywords: ["quick note", "date", "title"],
-        },
-        {
-          id: "quick-note-prefix",
-          title: "Quick Note prefix",
-          description: "Used when naming new Quick Notes.",
-          keywords: ["quick note", "prefix"],
-        },
-        {
-          id: "quick-capture-hotkey",
-          title: "Quick capture hotkey",
-          description:
-            "System-wide shortcut to open the floating capture window.",
-          keywords: ["quick capture", "hotkey", "shortcut"],
-        },
-        {
           id: "custom-code-languages",
           title: "Custom code languages",
           description:
@@ -2893,6 +2790,773 @@ export function SettingsModal(): JSX.Element {
             "language",
           ],
         },
+      ],
+      subTabs: [
+        {
+          id: "typing",
+          title: "Typing",
+          description:
+            "What the editor does as you type.",
+          searchIds: [
+            "markdown-overrides",
+            "auto-pairs",
+            "auto-pair-quotes-in-prose",
+            "editor-tab-size",
+            "time-format",
+            ...(harperSupported() ? ["harper-enabled", "harper-dialect"] : []),
+          ],
+          content: (
+            <div className="space-y-6">
+              <Section title="Typing">
+                <ToggleRow
+                  label="Auto-close Markdown"
+                  description="Auto-close markdown as you type: ** / __ / ~~ / ` / == / [[ / %% then Space wrap the cursor, and ``` / ~~~ / $$ then Enter expand a fenced block. Never fires inside a code block or inline code, so a == comparison in code stays code. In Vim mode this only applies in insert mode."
+                  value={markdownSnippets}
+                  settingId="markdown-overrides"
+                  onChange={setMarkdownSnippets}
+                />
+                <ToggleRow
+                  label="Auto-pair brackets and delimiters"
+                  description="Insert matching [] () and {} as you type, wrap selected text, and skip over a closing delimiter that is already present. Quotes pair inside inline code and fenced code blocks. In Vim mode this only applies in insert mode."
+                  value={autoPairs}
+                  settingId="auto-pairs"
+                  onChange={setAutoPairs}
+                />
+                {autoPairs && (
+                  <ToggleRow
+                    label="Auto-pair quotes in prose"
+                    description={
+                      "Also insert matching \"\" and '' outside inline code and fenced code blocks."
+                    }
+                    value={autoPairQuotesInProse}
+                    settingId="auto-pair-quotes-in-prose"
+                    onChange={setAutoPairQuotesInProse}
+                  />
+                )}
+                <SliderRow
+                  label="Tab size"
+                  description="How many spaces a tab occupies in the editor and when indenting. Nested list levels also render this many columns deep, whatever the note's source spacing."
+                  value={editorTabSize}
+                  min={1}
+                  max={8}
+                  step={1}
+                  unit=" spaces"
+                  settingId="editor-tab-size"
+                  onChange={setEditorTabSize}
+                />
+                <SegmentedRow
+                  label="Time format"
+                  description="The clock @time and @now insert, and One line a day shows."
+                  value={timeFormat}
+                  settingId="time-format"
+                  options={[
+                    { value: "12h", label: "12-hour" },
+                    { value: "24h", label: "24-hour" },
+                  ]}
+                  onChange={(next) => setTimeFormat(next)}
+                />
+              </Section>
+              {harperSupported() && (
+                <Section title="Grammar and spelling">
+                  <ToggleRow
+                    label="Grammar and spelling with Harper"
+                    description="Underline grammar and spelling problems as you write. Harper (writewithharper.com) runs on this device; no text leaves the app. Hover a mark or press z= in Vim mode for the fixes, ]s and [s jump between them, zg adds a word to this vault's dictionary. Off by default."
+                    value={harperEnabled}
+                    settingId="harper-enabled"
+                    onChange={setHarperEnabled}
+                  />
+                  {harperEnabled && (
+                    <SegmentedRow
+                      label="Harper dialect"
+                      description="The English Harper checks against."
+                      value={harperDialect}
+                      settingId="harper-dialect"
+                      options={HARPER_DIALECTS.map((dialect) => ({
+                        value: dialect.value,
+                        label: dialect.label,
+                      }))}
+                      onChange={setHarperDialect}
+                    />
+                  )}
+                </Section>
+              )}
+            </div>
+          ),
+        },
+        {
+          id: "display",
+          title: "Display",
+          description:
+            "How a note looks while you write and read it.",
+          searchIds: [
+            "live-preview",
+            "render-tables",
+            "heading-level-labels",
+            "completed-task-style",
+            "list-indent-guides",
+            "word-wrap",
+            "cursor-blink",
+            "smooth-preview-scroll",
+            "pdfs-in-edit-mode",
+          ],
+          content: (
+            <div className="space-y-6">
+              <Section title="Editor">
+                <ToggleRow
+                  label="Live preview"
+                  description="Hide markdown syntax on lines you're not editing. Turn off to always see raw #, **, [[…]], and other source text."
+                  value={livePreview}
+                  settingId="live-preview"
+                  onChange={setLivePreview}
+                />
+                {livePreview && (
+                  <ToggleRow
+                    label="Render tables in live preview"
+                    description="Show Markdown tables as interactive widgets. Turn off to keep tables as plain markdown text, so you can edit them with the keyboard (and Vim motions) like any other line."
+                    value={renderTablesInLivePreview}
+                    settingId="render-tables"
+                    onChange={setRenderTablesInLivePreview}
+                  />
+                )}
+                <ToggleRow
+                  label="Heading level labels"
+                  description="Show H1, H2, H3, and other level labels before headings. Heading fold arrows remain available either way."
+                  value={showHeadingLevelLabels}
+                  settingId="heading-level-labels"
+                  onChange={setShowHeadingLevelLabels}
+                />
+                <SegmentedRow
+                  label="Completed task style"
+                  description="How a checked task's text looks in the editor and preview: strike it through, gray it out, or both. The checkbox always shows checked."
+                  value={completedTaskStyle}
+                  settingId="completed-task-style"
+                  options={[
+                    { value: "none", label: "None" },
+                    { value: "strikethrough", label: "Strikethrough" },
+                    { value: "gray", label: "Gray" },
+                    { value: "gray-strikethrough", label: "Both" },
+                  ]}
+                  onChange={(next) => setCompletedTaskStyle(next)}
+                />
+                <ToggleRow
+                  label="Indent guides"
+                  description="Draw a vertical guide line at each nested list level in the editor. Guides sit at the Tab size columns."
+                  value={listIndentGuides}
+                  settingId="list-indent-guides"
+                  onChange={setListIndentGuides}
+                />
+                <ToggleRow
+                  label="Word wrap"
+                  description="Wrap long lines to the editor width. Turn off to scroll horizontally instead."
+                  value={wordWrap}
+                  settingId="word-wrap"
+                  onChange={setWordWrap}
+                />
+                <ToggleRow
+                  label="Blinking cursor"
+                  description="Blink the editor caret and the Vim block cursor. Turn off for a solid cursor, e.g. to match the macOS 'Prefer non-blinking cursor' accessibility setting."
+                  value={cursorBlink}
+                  settingId="cursor-blink"
+                  onChange={setCursorBlink}
+                />
+              </Section>
+              <Section title="Preview and PDFs">
+                <ToggleRow
+                  label="Smooth preview scroll"
+                  description="Animate Ctrl+D / Ctrl+U half-page jumps in preview mode. Turn off for an instant snap that keeps position predictable."
+                  value={previewSmoothScroll}
+                  settingId="smooth-preview-scroll"
+                  onChange={setPreviewSmoothScroll}
+                />
+                <SegmentedRow
+                  label="PDFs in edit mode"
+                  description="Compact keeps the editor focused. Full inlines the PDF viewer under your cursor."
+                  value={pdfEmbedInEditMode}
+                  settingId="pdfs-in-edit-mode"
+                  options={[
+                    { value: "compact", label: "Compact" },
+                    { value: "full", label: "Full" },
+                  ]}
+                  onChange={(next) => setPdfEmbedInEditMode(next)}
+                />
+              </Section>
+            </div>
+          ),
+        },
+        {
+          id: "notes",
+          title: "Notes and tabs",
+          description:
+            "How notes open, and what stays as you move between them.",
+          searchIds: [
+            "default-view-mode",
+            "keep-view-mode",
+            "keep-panels",
+            "note-tabs",
+            "wrap-note-tabs",
+            "sync-title-heading-on-rename",
+            ...(supportsUndoFile ? ["persist-undo-history"] : []),
+          ],
+          content: (
+            <div className="space-y-6">
+              <Section title="Opening notes">
+                <SegmentedRow
+                  label="Default view mode"
+                  description="The mode a note opens in before you have picked one for it: Edit to write, Preview to read, Split for both. Each note still remembers the mode you last used on it."
+                  value={defaultPaneMode}
+                  settingId="default-view-mode"
+                  options={[
+                    { value: "edit", label: "Edit" },
+                    { value: "split", label: "Split" },
+                    { value: "preview", label: "Preview" },
+                  ]}
+                  onChange={(next) => setDefaultPaneMode(next)}
+                />
+                <ToggleRow
+                  label="Keep view mode when switching notes"
+                  description="Stay in the current Edit / Split / Preview mode when you open another note, instead of each note reopening in its own last mode. Handy if you like reading in Preview."
+                  value={keepViewModeAcrossNotes}
+                  settingId="keep-view-mode"
+                  onChange={setKeepViewModeAcrossNotes}
+                />
+                <ToggleRow
+                  label="Keep panels when switching notes"
+                  description="Connections, Outline, Comments and Calendar stay as you set them while you move between notes. Turn off and each note remembers its own panels, across restarts too, so a note you have not opened yet starts with none."
+                  value={keepPanelsAcrossNotes}
+                  settingId="keep-panels"
+                  onChange={setKeepPanelsAcrossNotes}
+                />
+              </Section>
+              <Section title="Tabs">
+                <ToggleRow
+                  label="Note tabs"
+                  description="Open notes in tabs and allow split-friendly tab workflows. Turn off to keep the simpler single-note behavior."
+                  value={tabsEnabled}
+                  settingId="note-tabs"
+                  onChange={setTabsEnabled}
+                />
+                <ToggleRow
+                  label="Wrap note tabs"
+                  description="Move overflowing tabs onto additional rows instead of using a horizontal scrollbar."
+                  value={wrapTabs}
+                  settingId="wrap-note-tabs"
+                  onChange={setWrapTabs}
+                />
+              </Section>
+              <Section title="Renaming and undo">
+                <ToggleRow
+                  label="Sync title heading on rename"
+                  description="Renaming a note also rewrites its leading `# heading` to the new name, so the title line stops drifting from the filename. Only an existing top-level heading is rewritten: a note that opens with prose, a list, or a deeper heading is left alone, so deleting the `#` line opts that note out for good."
+                  value={syncTitleHeadingOnRename}
+                  settingId="sync-title-heading-on-rename"
+                  onChange={setSyncTitleHeadingOnRename}
+                />
+                {supportsUndoFile && (
+                  <ToggleRow
+                    label="Keep undo history after quitting"
+                    description="Each note already keeps its undo history while ZenNotes is open. Turn this on and it also survives quitting, like Vim's undofile: reopen a note tomorrow and u / Mod+Z still steps back through your edits, as long as the note was not changed elsewhere in the meantime. The history is stored with the app on this computer, never in your vault, and it contains text you deleted. Turning this off erases it."
+                    value={persistUndoHistory}
+                    settingId="persist-undo-history"
+                    onChange={setPersistUndoHistory}
+                  />
+                )}
+              </Section>
+            </div>
+          ),
+        },
+        {
+          id: "links",
+          title: "Links",
+          description:
+            "Links between notes, and to other apps.",
+          searchIds: [
+            "link-popover-on-hover",
+            ...(appInfo.runtime === "desktop" ? ["external-application-links"] : []),
+          ],
+          content: (
+            <div className="space-y-6">
+              <Section title="Links to notes">
+                <ToggleRow
+                  label="Link popover on hover"
+                  description={`Rest the pointer on a [[wikilink]] in the editor to open its note in a small floating editor, or to create it when it does not exist yet. Off, the link popover still opens from the keyboard: ${vimMode && getKeymapDisplay(keymapOverrides, "vim.linkPopover") ? `${getKeymapDisplay(keymapOverrides, "vim.linkPopover")} on the link, or ` : ""}${getKeymapDisplay(keymapOverrides, "editor.linkPopover") || "the Open Link Popover command"}.`}
+                  value={linkPopoverOnHover}
+                  settingId="link-popover-on-hover"
+                  onChange={setLinkPopoverOnHover}
+                />
+              </Section>
+              {appInfo.runtime === "desktop" && (
+                <Section title="Links to other apps">
+                  <TextInputRow
+                    label="External application links"
+                    description="Enter application prefixes separated by commas, such as zotero, obsidian, or vscode. Enabled links open in the installed app. Saved in config.toml."
+                    value={externalApplicationSchemes.join(", ")}
+                    placeholder="zotero, obsidian, vscode"
+                    settingId="external-application-links"
+                    commitOnBlur
+                    issue={externalApplicationIssue}
+                    onChange={(value) => {
+                      const entries = (value ?? "").split(/[,\s]+/).filter(Boolean);
+                      const invalid = entries.find((entry) => normalizeApplicationSchemes([entry]).length === 0);
+                      if (invalid) {
+                        setExternalApplicationIssue(`“${invalid}” is not an available application prefix.`);
+                        return;
+                      }
+                      setExternalApplicationIssue(null);
+                      setExternalApplicationSchemes(normalizeApplicationSchemes(entries));
+                    }}
+                  />
+                </Section>
+              )}
+            </div>
+          ),
+        },
+        {
+          id: "code",
+          title: "Code",
+          description:
+            "Code blocks and the languages they are highlighted in.",
+          searchIds: [
+            "detect-code-languages",
+            "custom-code-languages",
+          ],
+          content: (
+            <div className="space-y-6">
+              <Section title="Code blocks">
+                <ToggleRow
+                  label="Detect code block languages"
+                  description="Guess the language of a code block that names none and highlight it, in the editor and the reading view. The guess is labeled “detected” and never written to the note; pick it from the block's language button to keep it."
+                  value={detectCodeLanguages}
+                  settingId="detect-code-languages"
+                  onChange={setDetectCodeLanguages}
+                />
+              </Section>
+              {supportsCustomCodeLanguages ? (
+                <div {...settingsSearchTargetProps("custom-code-languages")}>
+                  <CustomCodeLanguagesSettings />
+                </div>
+              ) : (
+                <InlineNote>
+                  Custom code languages are available in the desktop app.
+                </InlineNote>
+              )}
+            </div>
+          ),
+        },
+        {
+          id: "math",
+          title: "Math",
+          description:
+            "How math is typeset.",
+          searchIds: [
+            "math-renderer",
+            "math-font-scale",
+            "loose-math-delimiters",
+            "typst-tag-preambles",
+            "typst-preamble-folder",
+          ],
+          content: (
+            <div className="space-y-6">
+              <Section title="Math">
+                <SegmentedRow
+                  label="Math renderer"
+                  description="Which typesetter draws $…$ and $$…$$ math, in both the editor and the reading view. KaTeX reads the math as LaTeX; Typst reads it as Typst markup, so switching reinterprets existing formulas, and each note's math is written for whichever engine you pick."
+                  value={mathRenderer}
+                  settingId="math-renderer"
+                  options={[
+                    { value: "katex", label: "KaTeX" },
+                    { value: "typst", label: "Typst" },
+                  ]}
+                  onChange={(next) => setMathRenderer(next)}
+                />
+                <SliderRow
+                  label="Math size"
+                  description="Scale inline $…$ and block $$…$$ math relative to the surrounding text, in both the editor and the reading view."
+                  value={mathFontScale}
+                  min={50}
+                  max={200}
+                  step={5}
+                  unit="%"
+                  settingId="math-font-scale"
+                  onChange={setMathFontScale}
+                />
+                <ToggleRow
+                  label="Relaxed $$ math delimiters"
+                  description="Render a $$…$$ display block even when text sits before the opening $$ (`Note: $$…$$`) or after the closing $$ (`$$…$$ done`), like LaTeX. Off by default; the surrounding text moves to its own line in the reading view, while the editor keeps showing the raw source. Leave off if you write literal $$ in prose."
+                  value={looseMathDelimiters}
+                  settingId="loose-math-delimiters"
+                  onChange={setLooseMathDelimiters}
+                />
+                {mathRenderer === "typst" && (
+                  <ToggleRow
+                    label="Typst definitions from tags"
+                    description="Prepend shared Typst definitions to a note's formulas based on its tags, so the same notation can mean different things per subject. Write a preamble as an ordinary note in the preamble folder (`typst` by default), titled with the tag path in dots: `typst/physics.md` applies to #physics, `typst/physics.mechanics.md` to #physics/mechanics, layered general to specific. Preamble notes sync and are editable like any other note, but they never contribute #tags, because their `#let` definitions are Typst variables."
+                    value={typstTagPreambles}
+                    settingId="typst-tag-preambles"
+                    onChange={setTypstTagPreambles}
+                  />
+                )}
+                {mathRenderer === "typst" && typstTagPreambles && (
+                  <TypstPreambleFolderRow settingId="typst-preamble-folder" />
+                )}
+              </Section>
+            </div>
+          ),
+        },
+        {
+          id: "text-replacements",
+          title: "Text replacements",
+          description:
+            "Expand short triggers into symbols, words, or phrases as you type.",
+          searchIds: ["text-replacements-enabled"],
+          content: (
+            <div className="space-y-6">
+              <Section
+                title="Text replacements"
+                description="Create snippets that expand immediately in the note editor."
+              >
+                <ToggleRow
+                  label="Enable text replacements"
+                  description="Replace matching text as you type. The default rule turns -> into →. In Vim mode, replacements run only in insert mode."
+                  value={textReplacementsEnabled}
+                  settingId="text-replacements-enabled"
+                  onChange={setTextReplacementsEnabled}
+                />
+                <TextReplacementsSettings
+                  replacements={textReplacements}
+                  onChange={setTextReplacements}
+                />
+              </Section>
+            </div>
+          ),
+        },
+      ],
+    },
+    {
+      id: "vim",
+      title: "Vim",
+      description:
+        "Vim motions, and the hints shown after the leader key.",
+      keywords: [
+        "vim",
+        "motions",
+        "leader",
+        "which-key",
+      ],
+      searchItems: [
+        {
+          id: "vim-mode",
+          title: "Vim mode",
+          description: "First-class Vim motions in the markdown editor.",
+          keywords: ["vim", "motions"],
+        },
+        {
+          id: "wrapped-line-motions",
+          title: "Wrapped line motions",
+          description:
+            "Choose whether $, I, A, and dependent operators follow a visible display row or the complete logical line.",
+          keywords: ["vim", "word wrap", "display row", "logical line", "$", "I", "A"],
+          targetId: wrappedLineMotionsTargetId,
+        },
+        {
+          id: "vim-insert-escape",
+          title: "Exit insert mode with",
+          description:
+            "Map a key sequence like jk or jj to Escape in insert mode.",
+          keywords: ["vim", "jk", "jj", "escape", "insert mode", "esc"],
+        },
+        {
+          id: "vim-yank-to-clipboard",
+          title: "Sync clipboard with Vim registers",
+          description:
+            "Yank, delete, and change to the system clipboard, and paste from it with p / P.",
+          keywords: [
+            "vim",
+            "yank",
+            "copy",
+            "paste",
+            "system clipboard",
+            "clipboard=unnamed",
+            "unnamedplus",
+          ],
+          targetId: vimYankToClipboardTargetId,
+        },
+        {
+          id: "vim-block-ime-in-normal-mode",
+          title: "Keep the input method out of normal mode",
+          description:
+            "With a Korean, Chinese, or Japanese input method on, normal-mode keys stay Vim motions instead of composing text.",
+          keywords: [
+            "vim",
+            "ime",
+            "cjk",
+            "korean",
+            "chinese",
+            "japanese",
+            "hangul",
+            "pinyin",
+            "composition",
+          ],
+          targetId: vimBlockImeTargetId,
+        },
+        {
+          id: "leader-key-hints",
+          title: "Leader key hints",
+          description:
+            "Show a which-key style guide after pressing the Leader key so the next available actions stay visible.",
+          keywords: ["leader", "which-key"],
+          targetId: leaderKeyHintsTargetId,
+        },
+        {
+          id: "leader-hint-behavior",
+          title: "Leader hint behavior",
+          description:
+            "Timed auto-hides after a short delay. Sticky keeps the leader overlay open until you dismiss it.",
+          keywords: ["leader", "sticky", "timed"],
+          targetId: leaderHintBehaviorTargetId,
+        },
+        {
+          id: "leader-hint-duration",
+          title: "Leader hint duration",
+          description:
+            "How long the leader overlay stays visible, and how long the pending leader sequence remains armed.",
+          keywords: ["leader", "timeout", "delay"],
+          targetId: leaderHintDurationTargetId,
+        },
+        {
+          id: "scroll-off",
+          title: "Scroll offset",
+          description: "Vim scrolloff: lines kept above and below the cursor.",
+          keywords: ["scroll", "scrolloff", "vim", "cursor", "margin"],
+        },
+      ],
+      content: (
+        <div className="space-y-6">
+          <Section
+            title="Vim"
+            description="Keyboard-first editing behavior and leader guidance."
+          >
+            <ToggleRow
+              label="Vim mode"
+              description="First-class Vim motions in the markdown editor."
+              value={vimMode}
+              settingId="vim-mode"
+              onChange={setVimMode}
+            />
+            {vimMode ? (
+              <>
+                <SegmentedRow
+                  label="Wrapped line motions"
+                  description="Display row keeps $, I, A, v$, y$, d$, and c$ on the visible wrapped row. Logical line restores traditional Vim behavior; g0, g^, and g$ still target the display row."
+                  value={vimWrappedLineMotions}
+                  settingId="wrapped-line-motions"
+                  options={[
+                    { value: "display", label: "Display row" },
+                    { value: "logical", label: "Logical line" },
+                  ]}
+                  onChange={(next) =>
+                    setVimWrappedLineMotions(
+                      next as VimWrappedLineMotionMode,
+                    )
+                  }
+                />
+                <TextInputRow
+                  label="Exit insert mode with"
+                  description="Type this key sequence in insert mode to act as Escape, e.g. jk or jj. Leave empty to disable."
+                  value={vimInsertEscape}
+                  placeholder="jk"
+                  settingId="vim-insert-escape"
+                  onChange={(next) => setVimInsertEscape(next ?? "")}
+                />
+                <ToggleRow
+                  label="Sync clipboard with Vim registers"
+                  description="Copy yanked, deleted, and changed text to the system clipboard, and paste from it with p / P (like Vim's clipboard=unnamed), so y/d/c/x/p work across apps."
+                  value={vimYankToClipboard}
+                  settingId="vim-yank-to-clipboard"
+                  onChange={setVimYankToClipboard}
+                />
+                <ToggleRow
+                  label="Keep the input method out of normal mode"
+                  description="With a Korean, Chinese, or Japanese input method active, normal-mode keys were composed into syllables instead of running as motions. On, the editor takes no text input outside insert mode, so h j k l stay motions and i / a start a clean composition. Skipped on touch devices."
+                  value={vimBlockImeInNormalMode}
+                  settingId="vim-block-ime-in-normal-mode"
+                  onChange={setVimBlockImeInNormalMode}
+                />
+                <SliderRow
+                  label="Scroll offset"
+                  description="Vim scrolloff: lines kept above and below the cursor while scrolling. 0 disables it."
+                  value={editorScrollOff}
+                  min={0}
+                  max={20}
+                  step={1}
+                  unit=" lines"
+                  settingId="scroll-off"
+                  onChange={setEditorScrollOff}
+                />
+                <ToggleRow
+                  label="Leader key hints"
+                  description="Show a which-key style guide after pressing the Leader key so the next available actions stay visible."
+                  value={whichKeyHints}
+                  settingId="leader-key-hints"
+                  onChange={setWhichKeyHints}
+                />
+                {whichKeyHints && (
+                  <>
+                    <SegmentedRow
+                      label="Leader hint behavior"
+                      description="Timed auto-hides after a short delay. Sticky keeps the leader overlay open until you dismiss it."
+                      value={whichKeyHintMode}
+                      settingId="leader-hint-behavior"
+                      options={[
+                        { value: "timed", label: "Timed" },
+                        { value: "sticky", label: "Sticky" },
+                      ]}
+                      onChange={(next) =>
+                        setWhichKeyHintMode(next as WhichKeyHintMode)
+                      }
+                    />
+                    {whichKeyHintMode === "timed" && (
+                      <SliderRow
+                        label="Leader hint duration"
+                        description="How long the leader overlay stays visible, and how long the pending leader sequence remains armed."
+                        value={whichKeyHintTimeoutMs}
+                        min={400}
+                        max={3000}
+                        step={100}
+                        format={(v) => `${(v / 1000).toFixed(1)}s`}
+                        settingId="leader-hint-duration"
+                        onChange={setWhichKeyHintTimeoutMs}
+                      />
+                    )}
+                  </>
+                )}
+              </>
+            ) : (
+              <InlineNote>
+                Leader key hints are only available while Vim mode is
+                enabled.
+              </InlineNote>
+            )}
+          </Section>
+        </div>
+      ),
+    },
+    {
+      id: "one-line",
+      title: "One line a day",
+      description:
+        "Write one line about today, and look back through the years.",
+      keywords: [
+        "one line a day",
+        "journal",
+        "diary",
+        "line",
+      ],
+      searchItems: [
+        {
+          id: "one-line-enabled",
+          title: "One line a day",
+          description: "A journal of one line a day that you can look back through by year.",
+          keywords: ["one line", "journal", "diary", "memory", "five year", "daily"],
+        },
+        {
+          id: "one-line-name",
+          title: "One line a day name",
+          description: "What your one line a day journal and its folder are called.",
+          keywords: ["one line", "journal", "diary", "name", "rename", "title", "folder"],
+          available: oneLineRenamable,
+        },
+      ],
+      content: (
+        <div className="space-y-6">
+          <Section title="Journal">
+            <ToggleRow
+              label="One line a day"
+              description="Lines are kept in your vault, one note per year."
+              value={oneLineEnabled}
+              settingId="one-line-enabled"
+              onChange={setOneLineEnabled}
+            />
+            {oneLineRenamable && <OneLineNameRow settingId="one-line-name" />}
+          </Section>
+        </div>
+      ),
+    },
+    {
+      id: "quick-notes",
+      title: "Quick Notes",
+      description:
+        "Capture a thought from any app, and choose how new Quick Notes are named.",
+      keywords: [
+        "quick note",
+        "quick capture",
+        "capture",
+        "hotkey",
+        "shortcut",
+      ],
+      searchItems: [
+        {
+          id: "quick-capture-hotkey",
+          title: "Quick capture hotkey",
+          description:
+            "System-wide shortcut to open the floating capture window.",
+          keywords: ["quick capture", "hotkey", "shortcut"],
+        },
+        {
+          id: "date-titled-quick-notes",
+          title: "Date-titled Quick Notes",
+          description:
+            "New Quick Notes use YYYY-MM-DD instead of timestamp-style titles.",
+          keywords: ["quick note", "date", "title"],
+        },
+        {
+          id: "quick-note-prefix",
+          title: "Quick Note prefix",
+          description: "Used when naming new Quick Notes.",
+          keywords: ["quick note", "prefix"],
+        },
+      ],
+      content: (
+        <div className="space-y-6">
+          <Section
+            title="Quick capture"
+            description="Floating capture window for thoughts you want in the vault without leaving whatever you're doing."
+          >
+            <QuickCaptureHotkeyRow settingId="quick-capture-hotkey" />
+          </Section>
+          <Section title="Quick Notes">
+            <ToggleRow
+              label="Date-titled Quick Notes"
+              description="New Quick Notes use YYYY-MM-DD instead of timestamp-style titles."
+              value={quickNoteDateTitle}
+              settingId="date-titled-quick-notes"
+              onChange={setQuickNoteDateTitle}
+            />
+            {/* A cleared field means no prefix, so the placeholder says so
+                rather than showing the old default in grey, which read as
+                if "Quick Note" were still set (#1008). */}
+            <TextInputRow
+              label="Quick Note prefix"
+              description="Used when naming new Quick Notes. Leave blank for a bare timestamp or date."
+              value={quickNoteTitlePrefix ?? ""}
+              placeholder="No prefix"
+              settingId="quick-note-prefix"
+              onChange={setQuickNoteTitlePrefix}
+            />
+          </Section>
+        </div>
+      ),
+    },
+    {
+      id: "atlas",
+      title: "Atlas",
+      description:
+        "The Atlas map of the vault, and whether it appears in the app at all.",
+      keywords: [
+        "atlas",
+        "map",
+        "graph",
+      ],
+      searchItems: [
         {
           id: "atlas-enabled",
           title: "Atlas",
@@ -2900,6 +3564,36 @@ export function SettingsModal(): JSX.Element {
             "The Atlas map: the whole vault as notes and links, in 2D or 3D.",
           keywords: ["atlas", "map", "graph", "visualize", "links", "network", "sky", "3d"],
         },
+      ],
+      content: (
+        <div className="space-y-6">
+          <Section
+            title="Atlas"
+            description="The whole vault drawn as a map: every note a point, every wikilink a line, regions from your top-level folders. On by default."
+          >
+            <ToggleRow
+              label="Atlas"
+              description="Show the Atlas view: the sidebar row, the Open Atlas command, and the Space g leader binding in Vim mode. Custom themes can restyle it through the --z-atlas-region-1 to --z-atlas-region-8 and --z-atlas-bg CSS variables."
+              value={atlasEnabled}
+              settingId="atlas-enabled"
+              onChange={setAtlasEnabled}
+            />
+          </Section>
+        </div>
+      ),
+    },
+    {
+      id: "workflows",
+      title: "Workflows",
+      description:
+        "The Workflows canvas, and whether it appears in the app at all.",
+      keywords: [
+        "workflow",
+        "workflows",
+        "automation",
+        "recipes",
+      ],
+      searchItems: [
         {
           id: "workflows-enabled",
           title: "Workflows",
@@ -2966,744 +3660,100 @@ export function SettingsModal(): JSX.Element {
           ],
         },
       ],
-      subTabs: [
-        {
-          id: "vim",
-          title: "Vim",
-          searchIds: [
-            "vim-mode",
-            "wrapped-line-motions",
-            "vim-insert-escape",
-            "vim-yank-to-clipboard",
-            "vim-block-ime-in-normal-mode",
-            "leader-key-hints",
-            "leader-hint-behavior",
-            "leader-hint-duration",
-            "scroll-off",
-          ],
-          content: (
-            <div className="space-y-6">
-              <Section
-                title="Vim"
-                description="Keyboard-first editing behavior and leader guidance."
+      content: (
+        <div className="space-y-6">
+          <Section
+            title="Workflows"
+            description="Repeatable steps you write once and run over the vault, edited on a canvas in their own view."
+          >
+            <ToggleRow
+              label="Workflows"
+              description="Run saved, repeatable steps over your notes from a canvas view. Off by default; turning it on adds the Workflows view with its sidebar row, command, and Leader shortcut. Turning it off hides all of that again and closes the view if it is open."
+              value={workflowsEnabled}
+              settingId="workflows-enabled"
+              onChange={setWorkflowsEnabled}
+            />
+            <ToggleRow
+              label="Event triggers"
+              description="Let an active workflow whose trigger is on note-created, note-saved, note-moved or tag-added run on its own when you make that change in this app. Each run sees only the note that changed, applies without a confirmation, and leaves a receipt with Undo. Off silences every event trigger on this device; a workflow of its own is silenced by trigger: manual or status: draft."
+              value={workflowEventTriggers}
+              settingId="workflow-event-triggers"
+              onChange={setWorkflowEventTriggers}
+            />
+            <div
+              className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 px-5 py-4"
+              {...settingsSearchTargetProps("workflow-tutorial")}
+            >
+              <div className="min-w-0 flex-1 basis-56">
+                <div className="text-sm font-medium text-ink-900">
+                  Guided tutorial
+                </div>
+                <div className="mt-1 text-xs leading-5 text-ink-500">
+                  A hands-on walkthrough of the whole loop: canvas, text,
+                  editing, activating, the dry run, apply, and undo. It
+                  seeds a small practice folder to learn on and removes
+                  everything it created when you finish.
+                </div>
+              </div>
+              <Button
+                size="sm"
+                variant="primary"
+                className="shrink-0"
+                onClick={() => void startWorkflowTutorial()}
               >
-                <ToggleRow
-                  label="Vim mode"
-                  description="First-class Vim motions in the markdown editor."
-                  value={vimMode}
-                  settingId="vim-mode"
-                  onChange={setVimMode}
-                />
-                {vimMode ? (
-                  <>
-                    <SegmentedRow
-                      label="Wrapped line motions"
-                      description="Display row keeps $, I, A, v$, y$, d$, and c$ on the visible wrapped row. Logical line restores traditional Vim behavior; g0, g^, and g$ still target the display row."
-                      value={vimWrappedLineMotions}
-                      settingId="wrapped-line-motions"
-                      options={[
-                        { value: "display", label: "Display row" },
-                        { value: "logical", label: "Logical line" },
-                      ]}
-                      onChange={(next) =>
-                        setVimWrappedLineMotions(
-                          next as VimWrappedLineMotionMode,
-                        )
-                      }
-                    />
-                    <TextInputRow
-                      label="Exit insert mode with"
-                      description="Type this key sequence in insert mode to act as Escape, e.g. jk or jj. Leave empty to disable."
-                      value={vimInsertEscape}
-                      placeholder="jk"
-                      settingId="vim-insert-escape"
-                      onChange={(next) => setVimInsertEscape(next ?? "")}
-                    />
-                    <ToggleRow
-                      label="Sync clipboard with Vim registers"
-                      description="Copy yanked, deleted, and changed text to the system clipboard, and paste from it with p / P (like Vim's clipboard=unnamed), so y/d/c/x/p work across apps."
-                      value={vimYankToClipboard}
-                      settingId="vim-yank-to-clipboard"
-                      onChange={setVimYankToClipboard}
-                    />
-                    <ToggleRow
-                      label="Keep the input method out of normal mode"
-                      description="With a Korean, Chinese, or Japanese input method active, normal-mode keys were composed into syllables instead of running as motions. On, the editor takes no text input outside insert mode, so h j k l stay motions and i / a start a clean composition. Skipped on touch devices."
-                      value={vimBlockImeInNormalMode}
-                      settingId="vim-block-ime-in-normal-mode"
-                      onChange={setVimBlockImeInNormalMode}
-                    />
-                    <SliderRow
-                      label="Scroll offset"
-                      description="Vim scrolloff: lines kept above and below the cursor while scrolling. 0 disables it."
-                      value={editorScrollOff}
-                      min={0}
-                      max={20}
-                      step={1}
-                      unit=" lines"
-                      settingId="scroll-off"
-                      onChange={setEditorScrollOff}
-                    />
-                    <ToggleRow
-                      label="Leader key hints"
-                      description="Show a which-key style guide after pressing the Leader key so the next available actions stay visible."
-                      value={whichKeyHints}
-                      settingId="leader-key-hints"
-                      onChange={setWhichKeyHints}
-                    />
-                    {whichKeyHints && (
-                      <>
-                        <SegmentedRow
-                          label="Leader hint behavior"
-                          description="Timed auto-hides after a short delay. Sticky keeps the leader overlay open until you dismiss it."
-                          value={whichKeyHintMode}
-                          settingId="leader-hint-behavior"
-                          options={[
-                            { value: "timed", label: "Timed" },
-                            { value: "sticky", label: "Sticky" },
-                          ]}
-                          onChange={(next) =>
-                            setWhichKeyHintMode(next as WhichKeyHintMode)
-                          }
-                        />
-                        {whichKeyHintMode === "timed" && (
-                          <SliderRow
-                            label="Leader hint duration"
-                            description="How long the leader overlay stays visible, and how long the pending leader sequence remains armed."
-                            value={whichKeyHintTimeoutMs}
-                            min={400}
-                            max={3000}
-                            step={100}
-                            format={(v) => `${(v / 1000).toFixed(1)}s`}
-                            settingId="leader-hint-duration"
-                            onChange={setWhichKeyHintTimeoutMs}
-                          />
-                        )}
-                      </>
-                    )}
-                  </>
-                ) : (
-                  <InlineNote>
-                    Leader key hints are only available while Vim mode is
-                    enabled.
-                  </InlineNote>
-                )}
-              </Section>
+                Start tutorial
+              </Button>
             </div>
-          ),
-        },
-        {
-          id: "search",
-          title: "Search",
-          searchIds: [
-            "search-tagged-blocks",
-            "vault-text-search-backend",
-            "ripgrep-binary-path",
-            "fzf-binary-path",
-          ],
-          content: (
-            <div className="space-y-6">
-              <Section
-                title="Note search"
-                description="What the Search notes palette lists."
-              >
-                <ToggleRow
-                  label="Show tagged blocks in note search"
-                  description="When your query has a #tag, list up to two tagged blocks under each note (the list item, paragraph or section carrying the tag), with a row that opens the rest in the Tags view. Off keeps one row per note."
-                  value={searchTaggedBlocks}
-                  settingId="search-tagged-blocks"
-                  onChange={setSearchTaggedBlocks}
-                />
-              </Section>
-              <Section
-                title="Search"
-                description="Choose how vault-wide text search is powered."
-              >
-                <SegmentedRow
-                  label="Vault text search backend"
-                  description="Auto prefers fzf when available, then ripgrep, and falls back to the built-in searcher."
-                  value={vaultTextSearchBackend}
-                  settingId="vault-text-search-backend"
-                  options={[
-                    { value: "auto", label: "Auto" },
-                    { value: "builtin", label: "Built-in" },
-                    { value: "ripgrep", label: "ripgrep" },
-                    { value: "fzf", label: "fzf" },
-                  ]}
-                  onChange={(next) =>
-                    setVaultTextSearchBackend(
-                      next as VaultTextSearchBackendPreference,
-                    )
-                  }
-                />
-                <TextInputRow
-                  label="ripgrep binary path"
-                  description="Optional. Leave blank to use `rg` from your PATH."
-                  value={ripgrepBinaryPath ?? ""}
-                  placeholder="/custom/bin/rg"
-                  settingId="ripgrep-binary-path"
-                  onChange={(next) => setRipgrepBinaryPath(next)}
-                />
-                <TextInputRow
-                  label="fzf binary path"
-                  description="Optional. Leave blank to use `fzf` from your PATH."
-                  value={fzfBinaryPath ?? ""}
-                  placeholder="/custom/bin/fzf"
-                  settingId="fzf-binary-path"
-                  onChange={(next) => setFzfBinaryPath(next)}
-                />
-                <InlineNote>
-                  Runtime backend:{" "}
-                  {resolvedVaultTextSearchBackendLabel(
-                    resolvedVaultTextSearchBackend,
-                  )}
-                </InlineNote>
-                <InlineNote>{resolvedVaultTextSearchMessage}</InlineNote>
-                <InlineNote>
-                  {vaultTextSearchCapabilities == null
-                    ? "Checking configured search tools…"
-                    : availableVaultTextSearchTools.length > 0
-                      ? `Available with the current paths: ${availableVaultTextSearchTools.join(", ")}.`
-                      : "No usable ripgrep or fzf binary was detected from the configured paths or PATH. ZenNotes will use the built-in search backend."}
-                </InlineNote>
-              </Section>
-            </div>
-          ),
-        },
-        ...(appInfo.runtime === "desktop" ? [{
-          id: "links",
-          title: "Links",
-          searchIds: ["external-application-links"],
-          content: (
-            <Section title="Links" description="Open application links from your notes.">
-              <TextInputRow
-                label="External application links"
-                description="Enter application prefixes separated by commas, such as zotero, obsidian, or vscode. Enabled links open in the installed app. Saved in config.toml."
-                value={externalApplicationSchemes.join(", ")}
-                placeholder="zotero, obsidian, vscode"
-                settingId="external-application-links"
-                commitOnBlur
-                issue={externalApplicationIssue}
-                onChange={(value) => {
-                  const entries = (value ?? "").split(/[,\s]+/).filter(Boolean);
-                  const invalid = entries.find((entry) => normalizeApplicationSchemes([entry]).length === 0);
-                  if (invalid) {
-                    setExternalApplicationIssue(`“${invalid}” is not an available application prefix.`);
-                    return;
-                  }
-                  setExternalApplicationIssue(null);
-                  setExternalApplicationSchemes(normalizeApplicationSchemes(entries));
-                }}
-              />
-            </Section>
-          ),
-        }] : []),
-        {
-          id: "writing",
-          title: "Writing",
-          searchIds: [
-            "live-preview",
-            "render-tables",
-            "detect-code-languages",
-            "completed-task-style",
-            "math-renderer",
-            "math-font-scale",
-            "typst-tag-preambles",
-            "typst-preamble-folder",
-            "harper-enabled",
-            "harper-dialect",
-            "loose-math-delimiters",
-            "default-view-mode",
-            "keep-view-mode",
-            "keep-panels",
-            "persist-undo-history",
-            "sync-title-heading-on-rename",
-            "markdown-overrides",
-            "heading-level-labels",
-            "editor-tab-size",
-            "list-indent-guides",
-            "link-popover-on-hover",
-            "auto-pairs",
-            "auto-pair-quotes-in-prose",
-            "note-tabs",
-            "wrap-note-tabs",
-            "word-wrap",
-            "cursor-blink",
-            "smooth-preview-scroll",
-            "pdfs-in-edit-mode",
-            "time-format",
-            "date-titled-quick-notes",
-            "quick-note-prefix",
-          ],
-          content: (
-            <div className="space-y-6">
-              <Section
-                title="Writing"
-                description="Controls that change how notes render while you work."
-              >
-                <ToggleRow
-                  label="Live preview"
-                  description="Hide markdown syntax on lines you're not editing. Turn off to always see raw #, **, [[…]], and other source text."
-                  value={livePreview}
-                  settingId="live-preview"
-                  onChange={setLivePreview}
-                />
-                {livePreview && (
-                  <ToggleRow
-                    label="Render tables in live preview"
-                    description="Show Markdown tables as interactive widgets. Turn off to keep tables as plain markdown text, so you can edit them with the keyboard (and Vim motions) like any other line."
-                    value={renderTablesInLivePreview}
-                    settingId="render-tables"
-                    onChange={setRenderTablesInLivePreview}
-                  />
-                )}
-                <ToggleRow
-                  label="Detect code block languages"
-                  description="Guess the language of a code block that names none and highlight it, in the editor and the reading view. The guess is labeled “detected” and never written to the note; pick it from the block's language button to keep it."
-                  value={detectCodeLanguages}
-                  settingId="detect-code-languages"
-                  onChange={setDetectCodeLanguages}
-                />
-                <SegmentedRow
-                  label="Completed task style"
-                  description="How a checked task's text looks in the editor and preview: strike it through, gray it out, or both. The checkbox always shows checked."
-                  value={completedTaskStyle}
-                  settingId="completed-task-style"
-                  options={[
-                    { value: "none", label: "None" },
-                    { value: "strikethrough", label: "Strikethrough" },
-                    { value: "gray", label: "Gray" },
-                    { value: "gray-strikethrough", label: "Both" },
-                  ]}
-                  onChange={(next) => setCompletedTaskStyle(next)}
-                />
-                <SegmentedRow
-                  label="Math renderer"
-                  description="Which typesetter draws $…$ and $$…$$ math, in both the editor and the reading view. KaTeX reads the math as LaTeX; Typst reads it as Typst markup, so switching reinterprets existing formulas, and each note's math is written for whichever engine you pick."
-                  value={mathRenderer}
-                  settingId="math-renderer"
-                  options={[
-                    { value: "katex", label: "KaTeX" },
-                    { value: "typst", label: "Typst" },
-                  ]}
-                  onChange={(next) => setMathRenderer(next)}
-                />
-                <SliderRow
-                  label="Math size"
-                  description="Scale inline $…$ and block $$…$$ math relative to the surrounding text, in both the editor and the reading view."
-                  value={mathFontScale}
-                  min={50}
-                  max={200}
-                  step={5}
-                  unit="%"
-                  settingId="math-font-scale"
-                  onChange={setMathFontScale}
-                />
-                {mathRenderer === "typst" && (
-                  <ToggleRow
-                    label="Typst definitions from tags"
-                    description="Prepend shared Typst definitions to a note's formulas based on its tags, so the same notation can mean different things per subject. Write a preamble as an ordinary note in the preamble folder (`typst` by default), titled with the tag path in dots: `typst/physics.md` applies to #physics, `typst/physics.mechanics.md` to #physics/mechanics, layered general to specific. Preamble notes sync and are editable like any other note, but they never contribute #tags, because their `#let` definitions are Typst variables."
-                    value={typstTagPreambles}
-                    settingId="typst-tag-preambles"
-                    onChange={setTypstTagPreambles}
-                  />
-                )}
-                {mathRenderer === "typst" && typstTagPreambles && (
-                  <TypstPreambleFolderRow settingId="typst-preamble-folder" />
-                )}
-                {harperSupported() && (
-                <ToggleRow
-                  label="Grammar and spelling with Harper"
-                  description="Underline grammar and spelling problems as you write. Harper (writewithharper.com) runs on this device; no text leaves the app. Hover a mark or press z= in Vim mode for the fixes, ]s and [s jump between them, zg adds a word to this vault's dictionary. Off by default."
-                  value={harperEnabled}
-                  settingId="harper-enabled"
-                  onChange={setHarperEnabled}
-                />
-                )}
-                {harperSupported() && harperEnabled && (
-                  <SegmentedRow
-                    label="Harper dialect"
-                    description="The English Harper checks against."
-                    value={harperDialect}
-                    settingId="harper-dialect"
-                    options={HARPER_DIALECTS.map((dialect) => ({
-                      value: dialect.value,
-                      label: dialect.label,
-                    }))}
-                    onChange={setHarperDialect}
-                  />
-                )}
-                <ToggleRow
-                  label="Relaxed $$ math delimiters"
-                  description="Render a $$…$$ display block even when text sits before the opening $$ (`Note: $$…$$`) or after the closing $$ (`$$…$$ done`), like LaTeX. Off by default; the surrounding text moves to its own line in the reading view, while the editor keeps showing the raw source. Leave off if you write literal $$ in prose."
-                  value={looseMathDelimiters}
-                  settingId="loose-math-delimiters"
-                  onChange={setLooseMathDelimiters}
-                />
-                <SegmentedRow
-                  label="Default view mode"
-                  description="The mode a note opens in before you have picked one for it: Edit to write, Preview to read, Split for both. Each note still remembers the mode you last used on it."
-                  value={defaultPaneMode}
-                  settingId="default-view-mode"
-                  options={[
-                    { value: "edit", label: "Edit" },
-                    { value: "split", label: "Split" },
-                    { value: "preview", label: "Preview" },
-                  ]}
-                  onChange={(next) => setDefaultPaneMode(next)}
-                />
-                <ToggleRow
-                  label="Keep view mode when switching notes"
-                  description="Stay in the current Edit / Split / Preview mode when you open another note, instead of each note reopening in its own last mode. Handy if you like reading in Preview."
-                  value={keepViewModeAcrossNotes}
-                  settingId="keep-view-mode"
-                  onChange={setKeepViewModeAcrossNotes}
-                />
-                <ToggleRow
-                  label="Keep panels when switching notes"
-                  description="Connections, Outline, Comments and Calendar stay as you set them while you move between notes. Turn off and each note remembers its own panels, across restarts too, so a note you have not opened yet starts with none."
-                  value={keepPanelsAcrossNotes}
-                  settingId="keep-panels"
-                  onChange={setKeepPanelsAcrossNotes}
-                />
-                {supportsUndoFile && (
-                  <ToggleRow
-                    label="Keep undo history after quitting"
-                    description="Each note already keeps its undo history while ZenNotes is open. Turn this on and it also survives quitting, like Vim's undofile: reopen a note tomorrow and u / Mod+Z still steps back through your edits, as long as the note was not changed elsewhere in the meantime. The history is stored with the app on this computer, never in your vault, and it contains text you deleted. Turning this off erases it."
-                    value={persistUndoHistory}
-                    settingId="persist-undo-history"
-                    onChange={setPersistUndoHistory}
-                  />
-                )}
-                <ToggleRow
-                  label="Sync title heading on rename"
-                  description="Renaming a note also rewrites its leading `# heading` to the new name, so the title line stops drifting from the filename. Only an existing top-level heading is rewritten: a note that opens with prose, a list, or a deeper heading is left alone, so deleting the `#` line opts that note out for good."
-                  value={syncTitleHeadingOnRename}
-                  settingId="sync-title-heading-on-rename"
-                  onChange={setSyncTitleHeadingOnRename}
-                />
-                <ToggleRow
-                  label="Auto-close Markdown"
-                  description="Auto-close markdown as you type: ** / __ / ~~ / ` / == / [[ / %% then Space wrap the cursor, and ``` / ~~~ / $$ then Enter expand a fenced block. Never fires inside a code block or inline code, so a == comparison in code stays code. In Vim mode this only applies in insert mode."
-                  value={markdownSnippets}
-                  settingId="markdown-overrides"
-                  onChange={setMarkdownSnippets}
-                />
-                <ToggleRow
-                  label="Heading level labels"
-                  description="Show H1, H2, H3, and other level labels before headings. Heading fold arrows remain available either way."
-                  value={showHeadingLevelLabels}
-                  settingId="heading-level-labels"
-                  onChange={setShowHeadingLevelLabels}
-                />
-                <SliderRow
-                  label="Tab size"
-                  description="How many spaces a tab occupies in the editor and when indenting. Nested list levels also render this many columns deep, whatever the note's source spacing."
-                  value={editorTabSize}
-                  min={1}
-                  max={8}
-                  step={1}
-                  unit=" spaces"
-                  settingId="editor-tab-size"
-                  onChange={setEditorTabSize}
-                />
-                <ToggleRow
-                  label="Indent guides"
-                  description="Draw a vertical guide line at each nested list level in the editor. Guides sit at the Tab size columns."
-                  value={listIndentGuides}
-                  settingId="list-indent-guides"
-                  onChange={setListIndentGuides}
-                />
-                <ToggleRow
-                  label="Link popover on hover"
-                  description={`Rest the pointer on a [[wikilink]] in the editor to open its note in a small floating editor, or to create it when it does not exist yet. Off, the link popover still opens from the keyboard: ${vimMode && getKeymapDisplay(keymapOverrides, "vim.linkPopover") ? `${getKeymapDisplay(keymapOverrides, "vim.linkPopover")} on the link, or ` : ""}${getKeymapDisplay(keymapOverrides, "editor.linkPopover") || "the Open Link Popover command"}.`}
-                  value={linkPopoverOnHover}
-                  settingId="link-popover-on-hover"
-                  onChange={setLinkPopoverOnHover}
-                />
-                <ToggleRow
-                  label="Auto-pair brackets and delimiters"
-                  description="Insert matching [] () and {} as you type, wrap selected text, and skip over a closing delimiter that is already present. Quotes pair inside inline code and fenced code blocks. In Vim mode this only applies in insert mode."
-                  value={autoPairs}
-                  settingId="auto-pairs"
-                  onChange={setAutoPairs}
-                />
-                {autoPairs && (
-                  <ToggleRow
-                    label="Auto-pair quotes in prose"
-                    description={
-                      "Also insert matching \"\" and '' outside inline code and fenced code blocks."
-                    }
-                    value={autoPairQuotesInProse}
-                    settingId="auto-pair-quotes-in-prose"
-                    onChange={setAutoPairQuotesInProse}
-                  />
-                )}
-                <ToggleRow
-                  label="Note tabs"
-                  description="Open notes in tabs and allow split-friendly tab workflows. Turn off to keep the simpler single-note behavior."
-                  value={tabsEnabled}
-                  settingId="note-tabs"
-                  onChange={setTabsEnabled}
-                />
-                <ToggleRow
-                  label="Wrap note tabs"
-                  description="Move overflowing tabs onto additional rows instead of using a horizontal scrollbar."
-                  value={wrapTabs}
-                  settingId="wrap-note-tabs"
-                  onChange={setWrapTabs}
-                />
-                <ToggleRow
-                  label="Word wrap"
-                  description="Wrap long lines to the editor width. Turn off to scroll horizontally instead."
-                  value={wordWrap}
-                  settingId="word-wrap"
-                  onChange={setWordWrap}
-                />
-                <ToggleRow
-                  label="Blinking cursor"
-                  description="Blink the editor caret and the Vim block cursor. Turn off for a solid cursor, e.g. to match the macOS 'Prefer non-blinking cursor' accessibility setting."
-                  value={cursorBlink}
-                  settingId="cursor-blink"
-                  onChange={setCursorBlink}
-                />
-                <ToggleRow
-                  label="Smooth preview scroll"
-                  description="Animate Ctrl+D / Ctrl+U half-page jumps in preview mode. Turn off for an instant snap that keeps position predictable."
-                  value={previewSmoothScroll}
-                  settingId="smooth-preview-scroll"
-                  onChange={setPreviewSmoothScroll}
-                />
-                <SegmentedRow
-                  label="PDFs in edit mode"
-                  description="Compact keeps the editor focused. Full inlines the PDF viewer under your cursor."
-                  value={pdfEmbedInEditMode}
-                  settingId="pdfs-in-edit-mode"
-                  options={[
-                    { value: "compact", label: "Compact" },
-                    { value: "full", label: "Full" },
-                  ]}
-                  onChange={(next) => setPdfEmbedInEditMode(next)}
-                />
-                <SegmentedRow
-                  label="Time format"
-                  description="Clock format the @time macro inserts (@time / @now in a note)."
-                  value={timeFormat}
-                  settingId="time-format"
-                  options={[
-                    { value: "12h", label: "12-hour" },
-                    { value: "24h", label: "24-hour" },
-                  ]}
-                  onChange={(next) => setTimeFormat(next)}
-                />
-                <ToggleRow
-                  label="Date-titled Quick Notes"
-                  description="New Quick Notes use YYYY-MM-DD instead of timestamp-style titles."
-                  value={quickNoteDateTitle}
-                  settingId="date-titled-quick-notes"
-                  onChange={setQuickNoteDateTitle}
-                />
-                {/* A cleared field means no prefix, so the placeholder says so
-                    rather than showing the old default in grey, which read as
-                    if "Quick Note" were still set (#1008). */}
-                <TextInputRow
-                  label="Quick Note prefix"
-                  description="Used when naming new Quick Notes. Leave blank for a bare timestamp or date."
-                  value={quickNoteTitlePrefix ?? ""}
-                  placeholder="No prefix"
-                  settingId="quick-note-prefix"
-                  onChange={setQuickNoteTitlePrefix}
-                />
-              </Section>
-            </div>
-          ),
-        },
-        {
-          id: "text-replacements",
-          title: "Text replacements",
-          description:
-            "Expand short triggers into symbols, words, or phrases as you type.",
-          searchIds: ["text-replacements-enabled"],
-          content: (
-            <div className="space-y-6">
-              <Section
-                title="Text replacements"
-                description="Create snippets that expand immediately in the note editor."
-              >
-                <ToggleRow
-                  label="Enable text replacements"
-                  description="Replace matching text as you type. The default rule turns -> into →. In Vim mode, replacements run only in insert mode."
-                  value={textReplacementsEnabled}
-                  settingId="text-replacements-enabled"
-                  onChange={setTextReplacementsEnabled}
-                />
-                <TextReplacementsSettings
-                  replacements={textReplacements}
-                  onChange={setTextReplacements}
-                />
-              </Section>
-            </div>
-          ),
-        },
-        {
-          id: "languages",
-          title: "Languages",
-          searchIds: ["custom-code-languages"],
-          content: supportsCustomCodeLanguages ? (
-            <div {...settingsSearchTargetProps("custom-code-languages")}>
-              <CustomCodeLanguagesSettings />
-            </div>
-          ) : (
-            <InlineNote>
-              Custom code languages are available in the desktop app.
-            </InlineNote>
-          ),
-        },
-        {
-          id: "quick-capture",
-          title: "Quick capture",
-          searchIds: ["quick-capture-hotkey"],
-          content: (
-            <div className="space-y-6">
-              <Section
-                title="Quick capture"
-                description="Floating capture window for thoughts you want in the vault without leaving whatever you're doing."
-              >
-                <QuickCaptureHotkeyRow settingId="quick-capture-hotkey" />
-              </Section>
-            </div>
-          ),
-        },
-        {
-          id: "atlas",
-          title: "Atlas",
-          description:
-            "The Atlas map of the vault, and whether it appears in the app at all.",
-          searchIds: ["atlas-enabled"],
-          content: (
-            <div className="space-y-6">
-              <Section
-                title="Atlas"
-                description="The whole vault drawn as a map: every note a point, every wikilink a line, regions from your top-level folders. On by default."
-              >
-                <ToggleRow
-                  label="Atlas"
-                  description="Show the Atlas view: the sidebar row, the Open Atlas command, and the Space g leader binding in Vim mode. Custom themes can restyle it through the --z-atlas-region-1 to --z-atlas-region-8 and --z-atlas-bg CSS variables."
-                  value={atlasEnabled}
-                  settingId="atlas-enabled"
-                  onChange={setAtlasEnabled}
-                />
-              </Section>
-            </div>
-          ),
-        },
-        {
-          id: "workflows",
-          title: "Workflows",
-          description:
-            "The Workflows canvas, and whether it appears in the app at all.",
-          searchIds: [
-            "workflows-enabled",
-            "workflow-event-triggers",
-            "workflow-hidden-recipes",
-            "workflow-tutorial",
-          ],
-          content: (
-            <div className="space-y-6">
-              <Section
-                title="Workflows"
-                description="Repeatable steps you write once and run over the vault, edited on a canvas in their own view."
-              >
-                <ToggleRow
-                  label="Workflows"
-                  description="Run saved, repeatable steps over your notes from a canvas view. Off by default; turning it on adds the Workflows view with its sidebar row, command, and Leader shortcut. Turning it off hides all of that again and closes the view if it is open."
-                  value={workflowsEnabled}
-                  settingId="workflows-enabled"
-                  onChange={setWorkflowsEnabled}
-                />
-                <ToggleRow
-                  label="Event triggers"
-                  description="Let an active workflow whose trigger is on note-created, note-saved, note-moved or tag-added run on its own when you make that change in this app. Each run sees only the note that changed, applies without a confirmation, and leaves a receipt with Undo. Off silences every event trigger on this device; a workflow of its own is silenced by trigger: manual or status: draft."
-                  value={workflowEventTriggers}
-                  settingId="workflow-event-triggers"
-                  onChange={setWorkflowEventTriggers}
-                />
+            {(() => {
+              const total = WORKFLOW_PRESETS.length;
+              const hidden = hiddenPresetsInOrder(
+                hiddenWorkflowPresets,
+              ).length;
+              const copy =
+                hidden === 0
+                  ? `All ${total} shipped recipes appear in the recipe gallery, behind New workflow in the Workflows view.`
+                  : hidden === total
+                    ? "Every shipped recipe is hidden; the recipe gallery (New workflow) starts from Blank."
+                    : `${hidden} of ${total} recipes are hidden from the recipe gallery, behind New workflow (press x on a recipe there to hide one at a time).`;
+              return (
                 <div
                   className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 px-5 py-4"
-                  {...settingsSearchTargetProps("workflow-tutorial")}
+                  {...settingsSearchTargetProps("workflow-hidden-recipes")}
                 >
                   <div className="min-w-0 flex-1 basis-56">
                     <div className="text-sm font-medium text-ink-900">
-                      Guided tutorial
+                      Built-in recipes
                     </div>
                     <div className="mt-1 text-xs leading-5 text-ink-500">
-                      A hands-on walkthrough of the whole loop: canvas, text,
-                      editing, activating, the dry run, apply, and undo. It
-                      seeds a small practice folder to learn on and removes
-                      everything it created when you finish.
+                      {copy}
                     </div>
                   </div>
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    className="shrink-0"
-                    onClick={() => void startWorkflowTutorial()}
-                  >
-                    Start tutorial
-                  </Button>
-                </div>
-                {(() => {
-                  const total = WORKFLOW_PRESETS.length;
-                  const hidden = hiddenPresetsInOrder(
-                    hiddenWorkflowPresets,
-                  ).length;
-                  const copy =
-                    hidden === 0
-                      ? `All ${total} shipped recipes appear in the recipe gallery, behind New workflow in the Workflows view.`
-                      : hidden === total
-                        ? "Every shipped recipe is hidden; the recipe gallery (New workflow) starts from Blank."
-                        : `${hidden} of ${total} recipes are hidden from the recipe gallery, behind New workflow (press x on a recipe there to hide one at a time).`;
-                  return (
-                    <div
-                      className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 px-5 py-4"
-                      {...settingsSearchTargetProps("workflow-hidden-recipes")}
+                  <div className="flex max-w-full flex-wrap items-center gap-2">
+                    <Button
+                      size="sm"
+                      disabled={hidden === total}
+                      onClick={() =>
+                        setHiddenWorkflowPresets(
+                          WORKFLOW_PRESETS.map((preset) => preset.id),
+                        )
+                      }
                     >
-                      <div className="min-w-0 flex-1 basis-56">
-                        <div className="text-sm font-medium text-ink-900">
-                          Built-in recipes
-                        </div>
-                        <div className="mt-1 text-xs leading-5 text-ink-500">
-                          {copy}
-                        </div>
-                      </div>
-                      <div className="flex max-w-full flex-wrap items-center gap-2">
-                        <Button
-                          size="sm"
-                          disabled={hidden === total}
-                          onClick={() =>
-                            setHiddenWorkflowPresets(
-                              WORKFLOW_PRESETS.map((preset) => preset.id),
-                            )
-                          }
-                        >
-                          Hide all
-                        </Button>
-                        <Button
-                          size="sm"
-                          disabled={hidden === 0}
-                          onClick={() => setHiddenWorkflowPresets([])}
-                        >
-                          Restore all
-                        </Button>
-                      </div>
-                    </div>
-                  );
-                })()}
-              </Section>
-            </div>
-          ),
-        },
-      ],
+                      Hide all
+                    </Button>
+                    <Button
+                      size="sm"
+                      disabled={hidden === 0}
+                      onClick={() => setHiddenWorkflowPresets([])}
+                    >
+                      Restore all
+                    </Button>
+                  </div>
+                </div>
+              );
+            })()}
+          </Section>
+        </div>
+      ),
     },
     {
       id: "keymaps",
@@ -4490,7 +4540,7 @@ export function SettingsModal(): JSX.Element {
       id: "vault",
       title: "Vault",
       description:
-        "Vault location, note organization, periodic notes, and folder labels.",
+        "Vault location, note organization, periodic notes, folder labels, and search.",
       keywords: ["folder", "root", "location", "open vault", "change", "finder", "explorer", "file manager", "reveal"],
       searchItems: [
         {
@@ -4883,6 +4933,32 @@ export function SettingsModal(): JSX.Element {
           title: "Show week numbers",
           description: "Display the ISO week-number column in the calendar.",
           keywords: ["calendar", "week numbers", "iso week", "weekly notes"],
+        },
+        {
+          id: "search-tagged-blocks",
+          title: "Show tagged blocks in note search",
+          description:
+            "When a Search notes query has a #tag, list the tagged blocks under each note, so a matching idea opens at its line.",
+          keywords: ["search", "tags", "blocks", "palette", "note search", "ideas", "clutter"],
+        },
+        {
+          id: "vault-text-search-backend",
+          title: "Vault text search backend",
+          description:
+            "Auto prefers fzf when available, then ripgrep, and falls back to the built-in searcher.",
+          keywords: ["search", "backend", "ripgrep", "rg", "fzf", "built-in"],
+        },
+        {
+          id: "ripgrep-binary-path",
+          title: "ripgrep binary path",
+          description: "Optional. Leave blank to use `rg` from your PATH.",
+          keywords: ["search", "rg", "path"],
+        },
+        {
+          id: "fzf-binary-path",
+          title: "fzf binary path",
+          description: "Optional. Leave blank to use `fzf` from your PATH.",
+          keywords: ["search", "path"],
         },
         {
           id: "inbox-label",
@@ -6105,6 +6181,85 @@ export function SettingsModal(): JSX.Element {
                     .
                   </InlineNote>
                 </div>
+              </Section>
+            </div>
+          ),
+        },
+        {
+          id: "search",
+          title: "Search",
+          description: "What searching notes lists, and what powers it.",
+          searchIds: [
+            "search-tagged-blocks",
+            "vault-text-search-backend",
+            "ripgrep-binary-path",
+            "fzf-binary-path",
+          ],
+          content: (
+            <div className="space-y-6">
+              <Section
+                title="Note search"
+                description="What the Search notes palette lists."
+              >
+                <ToggleRow
+                  label="Show tagged blocks in note search"
+                  description="When your query has a #tag, list up to two tagged blocks under each note (the list item, paragraph or section carrying the tag), with a row that opens the rest in the Tags view. Off keeps one row per note."
+                  value={searchTaggedBlocks}
+                  settingId="search-tagged-blocks"
+                  onChange={setSearchTaggedBlocks}
+                />
+              </Section>
+              <Section
+                title="Search"
+                description="Choose how vault-wide text search is powered."
+              >
+                <SegmentedRow
+                  label="Vault text search backend"
+                  description="Auto prefers fzf when available, then ripgrep, and falls back to the built-in searcher."
+                  value={vaultTextSearchBackend}
+                  settingId="vault-text-search-backend"
+                  options={[
+                    { value: "auto", label: "Auto" },
+                    { value: "builtin", label: "Built-in" },
+                    { value: "ripgrep", label: "ripgrep" },
+                    { value: "fzf", label: "fzf" },
+                  ]}
+                  onChange={(next) =>
+                    setVaultTextSearchBackend(
+                      next as VaultTextSearchBackendPreference,
+                    )
+                  }
+                />
+                <TextInputRow
+                  label="ripgrep binary path"
+                  description="Optional. Leave blank to use `rg` from your PATH."
+                  value={ripgrepBinaryPath ?? ""}
+                  placeholder="/custom/bin/rg"
+                  settingId="ripgrep-binary-path"
+                  onChange={(next) => setRipgrepBinaryPath(next)}
+                />
+                <TextInputRow
+                  label="fzf binary path"
+                  description="Optional. Leave blank to use `fzf` from your PATH."
+                  value={fzfBinaryPath ?? ""}
+                  placeholder="/custom/bin/fzf"
+                  settingId="fzf-binary-path"
+                  onChange={(next) => setFzfBinaryPath(next)}
+                />
+                <InlineNote>
+                  Runtime backend:{" "}
+                  {resolvedVaultTextSearchBackendLabel(
+                    resolvedVaultTextSearchBackend,
+                  )}
+                </InlineNote>
+                <InlineNote>{resolvedVaultTextSearchMessage}</InlineNote>
+                <InlineNote>
+                  {vaultTextSearchCapabilities == null
+                    ? "Checking configured search tools…"
+                    : availableVaultTextSearchTools.length > 0
+                      ? `Available with the current paths: ${availableVaultTextSearchTools.join(", ")}.`
+                      : "No usable ripgrep or fzf binary was detected from the configured paths or PATH. ZenNotes will use the built-in search backend."}
+                </InlineNote>
               </Section>
             </div>
           ),
@@ -7585,7 +7740,7 @@ function CategorySubTabs({
       <div
         ref={tabListRef}
         role="tablist"
-        className="flex items-center justify-between gap-1 overflow-x-auto rounded-2xl border border-paper-300/60 bg-paper-50/45 p-1"
+        className="flex flex-wrap items-center gap-1 rounded-2xl border border-paper-300/60 bg-paper-50/45 p-1"
       >
         {tabs.map((tab) => {
           const selected = tab.id === active.id;
@@ -8408,6 +8563,25 @@ function TemplateSelectRow({
  * so it travels with the vault and every runtime agrees on which notes are
  * templates.
  */
+/** The journal's name, and its folder's: one thing, saved when the field is left. */
+function OneLineNameRow({ settingId }: { settingId?: string }): JSX.Element {
+  const name = useStore((s) => oneLineName(s.vaultSettings));
+  const renameOneLine = useStore((s) => s.renameOneLine);
+  const [issue, setIssue] = useState<string | null>(null);
+  return (
+    <TextInputRow
+      label="Name"
+      description="Call it whatever you like. Its folder is renamed too."
+      value={name}
+      placeholder={ONE_LINE_FOLDER}
+      settingId={settingId}
+      commitOnBlur
+      issue={issue}
+      onChange={(next) => void renameOneLine(next).then(setIssue)}
+    />
+  );
+}
+
 function TemplateFolderRow({ settingId }: { settingId?: string }): JSX.Element {
   const vaultSettings = useStore((s) => s.vaultSettings);
   const folders = useStore((s) => s.folders);

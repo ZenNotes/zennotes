@@ -1,8 +1,10 @@
+import { oneLineName } from '@shared/one-line'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { copyPdfLocationLink, pdfFrameForCommand } from '../lib/pdf-location-link'
 import { completionStatus } from '@codemirror/autocomplete'
 import {
   isAtlasViewActive,
+  isOneLineViewActive,
   isGalleryViewActive,
   isTagsViewActive,
   isTasksViewActive,
@@ -378,6 +380,15 @@ export function VimNav(): JSX.Element | null {
               keyLabel: getKeymapDisplay(keymapOverrides, 'vim.leaderAtlas'),
               label: 'Open atlas',
               detail: 'See the vault as a map of notes and links.'
+            }
+          ]
+        : []),
+      ...(useStore.getState().oneLineEnabled
+        ? [
+            {
+              keyLabel: getKeymapDisplay(keymapOverrides, 'vim.leaderOneLine'),
+              label: oneLineName(useStore.getState().vaultSettings),
+              detail: "Write today's line."
             }
           ]
         : []),
@@ -1104,12 +1115,14 @@ export function VimNav(): JSX.Element | null {
       ) {
         return
       }
-      // The Unresolved Links view and a folder's Gallery stand where the
+      // The Unresolved Links view, One line a day and a folder's Gallery stand where the
       // editor would, so they hold the keyboard whenever the editor panel
       // does, through their own capture handlers. The leader still reaches
       // the logic below.
       if (
-        (isUnresolvedLinksViewActive(state) || isGalleryViewActive(state)) &&
+        (isUnresolvedLinksViewActive(state) ||
+          isGalleryViewActive(state) ||
+          isOneLineViewActive(state)) &&
         (state.focusedPanel == null || state.focusedPanel === 'editor') &&
         !leaderPending.current &&
         sequenceTokenFromEvent(e) !== leaderToken
@@ -1157,6 +1170,13 @@ export function VimNav(): JSX.Element | null {
           e.stopImmediatePropagation()
           resetLeader()
           void state.openAtlasView()
+          return
+        }
+        if (state.oneLineEnabled && matchesSequenceToken(e, overrides, 'vim.leaderOneLine')) {
+          e.preventDefault()
+          e.stopImmediatePropagation()
+          resetLeader()
+          void state.openOneLineView()
           return
         }
         if (

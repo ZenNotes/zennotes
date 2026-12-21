@@ -104,6 +104,19 @@ import { applyManualMove, manualOrderCompare, parentDirOf } from './lib/manual-o
 import { TAGS_TAB_PATH, isTagsTabPath } from '@shared/tags'
 import { WORKFLOWS_TAB_PATH, isWorkflowsTabPath } from '@shared/workflows-view'
 import { ATLAS_TAB_PATH, isAtlasTabPath } from '@shared/atlas-view'
+import {
+  mergeOneLine,
+  ONE_LINE_FOLDER,
+  normalizeOneLineName,
+  oneLineFolder,
+  type OneLineStamp,
+  rewriteOneLineForRename,
+  ONE_LINE_TAB_PATH,
+  isOneLineTabPath,
+  parseOneLines,
+  setOneLine
+} from '@shared/one-line'
+import { ONE_LINE_OPEN_EVENT, oneLineNotePath } from './lib/one-line'
 import { HELP_TAB_PATH, isHelpTabPath } from '@shared/help'
 import { ARCHIVE_TAB_PATH, isArchiveTabPath } from '@shared/archive'
 import { TRASH_TAB_PATH, isTrashTabPath } from '@shared/trash'
@@ -872,6 +885,7 @@ interface Prefs {
    *  the canvas and manual runs can stay while nothing fires by itself. */
   workflowEventTriggers: boolean
   atlasEnabled: boolean
+  oneLineEnabled: boolean
   /** Built-in workflow recipes hidden from the gallery, by preset id. Unknown
    *  ids are kept rather than pruned, so hiding a preset survives the preset
    *  itself being renamed away and back across versions. */
@@ -1487,6 +1501,7 @@ export const DEFAULT_PREFS: Prefs = {
   workflowsEnabled: false,
   workflowEventTriggers: true,
   atlasEnabled: true,
+  oneLineEnabled: false,
   hiddenWorkflowPresets: [],
   collapsedTagNodes: [],
   autoCalendarPanel: true,
@@ -1870,6 +1885,8 @@ function normalizePrefs(p: Partial<Prefs>): Prefs {
         : DEFAULT_PREFS.workflowEventTriggers,
     atlasEnabled:
       typeof p.atlasEnabled === 'boolean' ? p.atlasEnabled : DEFAULT_PREFS.atlasEnabled,
+    oneLineEnabled:
+      typeof p.oneLineEnabled === 'boolean' ? p.oneLineEnabled : DEFAULT_PREFS.oneLineEnabled,
     hiddenWorkflowPresets: normalizeHiddenWorkflowPresets(p.hiddenWorkflowPresets),
     collapsedTagNodes: Array.isArray(p.collapsedTagNodes)
       ? p.collapsedTagNodes.filter((k): k is string => typeof k === 'string')
@@ -3024,6 +3041,7 @@ function collectPrefs(s: {
    *  the canvas and manual runs can stay while nothing fires by itself. */
   workflowEventTriggers: boolean
   atlasEnabled: boolean
+  oneLineEnabled: boolean
   hiddenWorkflowPresets: string[]
   collapsedTagNodes: string[]
   autoCalendarPanel: boolean
@@ -3158,6 +3176,7 @@ function collectPrefs(s: {
     workflowsEnabled: s.workflowsEnabled,
     workflowEventTriggers: s.workflowEventTriggers,
     atlasEnabled: s.atlasEnabled,
+    oneLineEnabled: s.oneLineEnabled,
     hiddenWorkflowPresets: s.hiddenWorkflowPresets,
     collapsedTagNodes: s.collapsedTagNodes,
     autoCalendarPanel: s.autoCalendarPanel,
@@ -3466,6 +3485,15 @@ export function isAtlasViewActive(state: {
 }): boolean {
   const leaf = findLeaf(state.paneLayout, state.activePaneId)
   return leaf?.activeTab === ATLAS_TAB_PATH
+}
+
+/** True when the active pane is showing One line a day. */
+export function isOneLineViewActive(state: {
+  paneLayout: PaneLayout
+  activePaneId: string
+}): boolean {
+  const leaf = findLeaf(state.paneLayout, state.activePaneId)
+  return leaf?.activeTab === ONE_LINE_TAB_PATH
 }
 
 function hasTasksViewOpen(state: { paneLayout: PaneLayout }): boolean {
@@ -3869,6 +3897,7 @@ interface Store {
    *  the canvas and manual runs can stay while nothing fires by itself. */
   workflowEventTriggers: boolean
   atlasEnabled: boolean
+  oneLineEnabled: boolean
   /** Built-in recipes hidden from the New-workflow gallery, by preset id.
    *  Persisted (portable). Hiding is per taste, not per vault. */
   hiddenWorkflowPresets: string[]
@@ -4109,6 +4138,21 @@ interface Store {
   openWorkflowsView: () => Promise<void>
   /** Open the Atlas map as a tab in the active pane. */
   openAtlasView: () => Promise<void>
+  /** Open One line a day, on today, as a tab in the active pane. */
+  openOneLineView: () => Promise<void>
+  /** Store a day's line in its year note, creating the note on the first one.
+   *  `previous` is the line the writer was looking at; `stamp` says when and where
+   *  it was written (see `setOneLine`). Resolves to what the
+   *  note now holds for that day, or null when it could not be written. */
+  writeOneLine: (
+    iso: string,
+    text: string,
+    previous: string,
+    stamp?: Partial<OneLineStamp>
+  ) => Promise<string | null>
+  /** Call the journal something else, its folder of year notes with it. Null
+   *  goes back to `One line a day`. Resolves to why it could not, or null. */
+  renameOneLine: (name: string | null) => Promise<string | null>
   /** Open a folder's Gallery (its notes as cards, led by their covers) as a
    *  tab in the active pane. */
   openFolderGallery: (folder: NoteFolder, subpath: string) => Promise<void>
@@ -4473,6 +4517,8 @@ interface Store {
   setWorkflowsEnabled: (on: boolean) => void
   setWorkflowEventTriggers: (on: boolean) => void
   setAtlasEnabled: (on: boolean) => void
+  /** Turn One line a day on or off. Its notes are never touched by this. */
+  setOneLineEnabled: (on: boolean) => void
   hideWorkflowPreset: (id: string) => void
   restoreWorkflowPreset: (id: string) => void
   /** Wholesale replacement, for Settings' Hide all / Restore all. The preset
@@ -6108,6 +6154,13 @@ export const useStore = create<Store>((set, get) => {
             s.vaultSettings.templates,
             oldPrefix.replace(/\/$/, ''),
             newPrefix.replace(/\/$/, '')
+          ),
+          // And the one line a day journal, whose name is its folder's.
+          oneLine: rewriteOneLineForRename(
+            s.vaultSettings.oneLine,
+            folder,
+            oldSubpath,
+            newSubpath
           )
         }
       }))
@@ -6445,6 +6498,9 @@ export const useStore = create<Store>((set, get) => {
     }
     if (!get().atlasEnabled) {
       layout = rewritePathsInTree(layout, (path) => (isAtlasTabPath(path) ? null : path))
+    }
+    if (!get().oneLineEnabled) {
+      layout = rewritePathsInTree(layout, (path) => (isOneLineTabPath(path) ? null : path))
     }
     const unreadable = new Set<string>()
     const contents: Record<string, NoteContent> = {}
@@ -7000,6 +7056,7 @@ export const useStore = create<Store>((set, get) => {
   workflowsEnabled: loadPrefs().workflowsEnabled,
   workflowEventTriggers: loadPrefs().workflowEventTriggers,
   atlasEnabled: loadPrefs().atlasEnabled,
+  oneLineEnabled: loadPrefs().oneLineEnabled,
   hiddenWorkflowPresets: loadPrefs().hiddenWorkflowPresets,
   collapsedTagNodes: loadPrefs().collapsedTagNodes,
   autoCalendarPanel: loadPrefs().autoCalendarPanel,
@@ -7357,6 +7414,96 @@ export const useStore = create<Store>((set, get) => {
     await get().openNoteInPane(get().activePaneId, galleryTabPath(folder, subpath))
     ;(document.activeElement as HTMLElement | null)?.blur?.()
     set({ focusedPanel: 'editor' })
+  },
+
+  openOneLineView: async () => {
+    if (!get().oneLineEnabled) return
+    await get().openNoteInPane(get().activePaneId, ONE_LINE_TAB_PATH)
+    ;(document.activeElement as HTMLElement | null)?.blur?.()
+    set({ focusedPanel: 'editor' })
+    window.dispatchEvent(new Event(ONE_LINE_OPEN_EVENT))
+  },
+
+  writeOneLine: trackNoteWrite(null, async (iso, text, previous, stamp = {}) => {
+    const year = Number(iso.slice(0, 4))
+    const settings = normalizeVaultSettings(get().vaultSettings)
+    const wantedPath = oneLineNotePath(year, settings)
+    const listed = get().notes.find((n) => n.path.toLowerCase() === wantedPath.toLowerCase())
+    let path = listed?.path ?? wantedPath
+    try {
+      const openBuffer = get().noteContents[path]
+      let body = openBuffer?.body ?? null
+      // A server that can check it refuses the write if the note changed since
+      // this read; the view then offers to try again, which reads it afresh.
+      let baseSha256: string | undefined
+      if (body === null) {
+        try {
+          const read = await window.zen.readNote(path)
+          body = read.body
+          baseSha256 = read.sha256
+        } catch (err) {
+          // A note the vault lists and cannot read is not a missing note.
+          if (listed) throw err
+        }
+      }
+      const stored = mergeOneLine(
+        body === null ? '' : (parseOneLines(body, year).get(iso) ?? ''),
+        previous,
+        text
+      )
+      if (body === null) {
+        if (!stored) return ''
+        const meta = await window.zen.createNote('inbox', String(year), oneLineFolder(settings))
+        path = meta.path
+        rememberEditModeForCreatedNote(path)
+        set((s) => ({ notes: s.notes.some((n) => n.path === path) ? s.notes : [...s.notes, meta] }))
+        body = (await window.zen.readNote(path)).body
+        await window.zen.writeNote(path, setOneLine(body, iso, stored, stamp))
+        emitNoteEvent('note-created', path)
+        await get().refreshNotes()
+        return stored
+      }
+      const next = setOneLine(body, iso, stored, stamp)
+      if (next === body) return stored
+      // Through the open buffer when there is one, so unsaved edits in the
+      // year note are not stomped.
+      if (openBuffer) get().updateNoteBody(path, next)
+      else if (baseSha256) await window.zen.writeNote(path, next, { baseSha256 })
+      else await window.zen.writeNote(path, next)
+      return stored
+    } catch (err) {
+      console.error('writeOneLine failed', err)
+      return null
+    }
+  }),
+
+  renameOneLine: async (name) => {
+    const wanted = name === null ? ONE_LINE_FOLDER : normalizeOneLineName(name)
+    if (!wanted) return 'That name has nothing a folder can be called.'
+    const settings = get().vaultSettings
+    const from = oneLineFolder(settings)
+    const parent = from.split('/').slice(0, -1).join('/')
+    const to = parent ? `${parent}/${wanted}` : wanted
+    if (to === from) return null
+    try {
+      // Moving the folder moves the setting with it, whoever moves it. With no
+      // line written yet there is no folder, and only the setting to save.
+      const exists = get().folders.some((f) => f.folder === 'inbox' && f.subpath === from)
+      if (exists) {
+        await get().renameFolder('inbox', from, to)
+        return oneLineFolder(get().vaultSettings) === to ? null : 'The name could not be saved.'
+      }
+      const saved = await get().setVaultSettings({
+        ...settings,
+        oneLine: rewriteOneLineForRename(settings.oneLine, 'inbox', from, to)
+      })
+      return saved ? null : 'The name could not be saved.'
+    } catch (err) {
+      console.error('renameOneLine failed', err)
+      return /exist/i.test(String(err))
+        ? `There is already a folder called ${wanted}.`
+        : 'The name could not be saved.'
+    }
   },
 
   openAssetsView: async () => {
@@ -10820,6 +10967,11 @@ export const useStore = create<Store>((set, get) => {
     savePrefs(collectPrefs(get()))
     if (!on) closeAtlasTabsEverywhere()
   },
+  setOneLineEnabled: (on) => {
+    set({ oneLineEnabled: on })
+    savePrefs(collectPrefs(get()))
+    if (!on) closeOneLineTabsEverywhere()
+  },
   hideWorkflowPreset: (id) => {
     set((s) => ({
       hiddenWorkflowPresets: normalizeHiddenWorkflowPresets([...s.hiddenWorkflowPresets, id])
@@ -12183,6 +12335,7 @@ export const useStore = create<Store>((set, get) => {
     // turned it off.
     if (isWorkflowsTabPath(path) && !s.workflowsEnabled) return
     if (isAtlasTabPath(path) && !s.atlasEnabled) return
+    if (isOneLineTabPath(path) && !s.oneLineEnabled) return
     // Tasks / Tags / Help / Trash tabs are virtual — add them without touching disk.
     if (isWorkspaceVirtualTabPath(path)) {
       set((cur) => {
@@ -13366,6 +13519,19 @@ function closeAtlasTabsEverywhere(): void {
   }))
 }
 
+/** Drop the One line a day tab from every pane when it is switched off. */
+function closeOneLineTabsEverywhere(): void {
+  const state = useStore.getState()
+  for (const leaf of allLeaves(state.paneLayout)) {
+    if (leaf.tabs.includes(ONE_LINE_TAB_PATH)) {
+      void state.closeTabInPane(leaf.id, ONE_LINE_TAB_PATH)
+    }
+  }
+  useStore.setState((s) => ({
+    closedTabStack: s.closedTabStack.filter((entry) => !isOneLineTabPath(entry.path))
+  }))
+}
+
 // --- Portable config file sync (desktop) ------------------------------------
 
 /** Apply an externally-changed portable config (synced dotfile / hand-edit)
@@ -13391,6 +13557,7 @@ function applyPortableConfig(next: AppConfigPortable): void {
   // the tab cleanup that setWorkflowsEnabled does has to be repeated here.
   if (!merged.workflowsEnabled) closeWorkflowsTabsEverywhere()
   if (!merged.atlasEnabled) closeAtlasTabsEverywhere()
+  if (!merged.oneLineEnabled) closeOneLineTabsEverywhere()
 }
 
 let configSyncInitialized = false

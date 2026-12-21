@@ -194,6 +194,7 @@ export const PORTABLE_DEFAULTS: Record<PortablePrefKey, unknown> = {
   workflowEventTriggers: true,
   hiddenWorkflowPresets: [],
   atlasEnabled: true,
+  oneLineEnabled: false,
   systemFolderLabels: {},
   noteSortOrder: 'none',
   assetSortOrder: 'name-asc',

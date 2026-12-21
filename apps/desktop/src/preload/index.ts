@@ -165,6 +165,7 @@ const DESKTOP_CAPABILITIES: ZenCapabilities = {
     process.platform === 'darwin' || process.platform === 'linux' || process.platform === 'win32',
   supportsCustomTemplates: true,
   supportsTemplateFolder: true,
+  supportsOneLineFolder: true,
   supportsCustomCodeLanguages: true,
   supportsWorkflows: true,
   supportsUndoFile: true,

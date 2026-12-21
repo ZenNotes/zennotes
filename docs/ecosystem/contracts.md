@@ -14,6 +14,7 @@ behaviour; they never regenerate expected results from their own implementation.
 | `self-hosted-http.json` | znserver `internal/httpserver/testdata`, tui `internal/remote/testdata` | the HTTP API shape |
 | `task-roundtrip.json`, `task-subtasks.json` | znserver `internal/vault/testdata`, tui `internal/vault/testdata` | task line parsing and writing |
 | `trash-origins.cases.json` | znserver and tui `internal/vault/testdata` | where a restored note goes back to |
+| `one-line.json` | znserver and tui `internal/vault/testdata` | the One line a day line format, its folder name, and what a write keeps |
 | `mcp-scope.json` | tui `internal/mcp/testdata` | MCP path scoping. **tui's copy is deliberately ahead; do not sync over it** |
 | `mcp-instructions.md` | tui `internal/mcp/testdata` | the MCP server's instruction text, byte for byte. Generated from `apps/desktop/src/mcp/instructions.ts` with `UPDATE_CONTRACT_FIXTURES=1` |
 
@@ -40,6 +41,7 @@ release, with the fixtures above proving they agree.
 | The task line parser | the editor, the Node CLI, the MCP server, znserver, tui |
 | System folder paths (Inbox, Quick Notes, Archive, Trash can map anywhere) | shared-domain `system-folder-paths.ts` (normative), desktop `mcp/vault-ops.ts`, znserver `types.go`, tui `settings.go` |
 | Trash origins (`.zennotes/trash-origins.json`) | shared-domain `trash-origins.ts` (`followMove`), desktop `vault.ts`, `mcp/vault-ops.ts`, portable-vault `vault-fs.ts`, znserver, tui |
+| One line a day (`- 2026-12-21 (21:14 @ Lisbon) text`, one note per year) | shared-domain `one-line.ts` (normative), tui `internal/vault/one_line.go`; znserver `internal/vault/one_line.go` has only the folder rules |
 | Workflow op fields | three copies, marked in each |
 | Cloud sync protocol and paths | shared-domain `cloud-sync.ts`, `cloud-sync-filesystem.ts`; znserver `sync_protocol.go`, `sync_paths.go` (checked by znserver's sync-engine CI job against the desktop source) |
 

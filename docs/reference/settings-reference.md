@@ -27,17 +27,20 @@ When arrows are hidden:
 
 ## Editor
 
-Editor settings control the writing workflow.
+Editor settings control the writing workflow. The page has a tab for each
+subject:
 
-Current options include:
+- `Typing`: auto-close and auto-pair, tab size, time format, grammar and spelling
+- `Display`: live preview, heading labels, indent guides, word wrap, cursor, PDFs
+- `Notes and tabs`: the view mode notes open in, panels, tabs, renaming, undo history
+- `Links`: the link popover, and links to other apps in desktop builds
+- `Code`: language detection, and custom code languages in desktop builds
+- `Math`: the renderer, size, and delimiters
+- `Text replacements`
 
-- editor behavior
-- search backend preference
-- heading level labels and heading folding shortcuts
-- configurable tab size
-- text replacements
-- Quick Note naming behavior
-- custom code languages in desktop builds
+Vim mode, the leader key hints, and scroll offset are on the `Vim` page. One
+line a day, Quick Notes (with quick capture), Atlas, and Workflows each have a
+page under Features. The search tools are under `Settings → Vault → Search`.
 
 ### Heading level labels and folding
 
@@ -74,7 +77,7 @@ same numbering appears in live editing and Preview.
 ### Custom code languages
 
 The desktop app can install a self-contained TextMate JSON grammar from
-`Settings → Editor → Languages`. During import you choose a primary fenced-code
+`Settings → Editor → Code`. During import you choose a primary fenced-code
 tag and optional aliases, then verify highlighting against an editable sample
 before installing it.
 

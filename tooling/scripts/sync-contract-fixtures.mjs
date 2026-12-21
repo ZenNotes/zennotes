@@ -34,7 +34,9 @@ const fixtures = [
   ['mcp-scope.json', 'tui', 'mcp'],
   ['trash-origins.cases.json', 'server', 'vault'],
   ['trash-origins.cases.json', 'tui', 'vault'],
-  ['mcp-instructions.md', 'tui', 'mcp']
+  ['mcp-instructions.md', 'tui', 'mcp'],
+  ['one-line.json', 'server', 'vault'],
+  ['one-line.json', 'tui', 'vault']
 ]
 const checked = []
 for (const [name, repo, consumer] of fixtures) {

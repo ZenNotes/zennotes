@@ -21,7 +21,7 @@ import { getConfigDir } from "./app-config";
 const README = `# ZenNotes custom code languages
 
 Each installed language has its own folder containing a manifest and a
-self-contained TextMate JSON grammar. Use Settings → Editor → Languages to
+self-contained TextMate JSON grammar. Use Settings → Editor → Code to
 install, edit, enable, disable, or remove languages safely.
 
 \`\`\`

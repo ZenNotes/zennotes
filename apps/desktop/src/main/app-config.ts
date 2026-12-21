@@ -377,6 +377,11 @@ const SCALAR_FIELDS: Partial<Record<PortablePrefKey, ScalarFieldMap>> = {
     tomlKey: 'atlas_enabled',
     comment: 'the Atlas map view of the vault (sidebar row, command, Space g); on by default'
   },
+  oneLineEnabled: {
+    section: 'view',
+    tomlKey: 'one_line_enabled',
+    comment: 'One line a day, a journal of single lines (sidebar row, command, Space j); off by default'
+  },
   workflowsEnabled: {
     section: 'view',
     tomlKey: 'workflows_enabled',

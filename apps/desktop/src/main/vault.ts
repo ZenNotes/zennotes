@@ -117,6 +117,7 @@ import {
   rewriteTemplateFolderForRename
 } from '@shared/template-folder'
 import { normalizeHarperVaultState } from '@shared/harper-settings'
+import { normalizeOneLineSettings, rewriteOneLineForRename } from '@shared/one-line'
 
 const CONFIG_FILE = 'zennotes.config.json'
 const FOLDERS: NoteFolder[] = ['inbox', 'quick', 'archive', 'trash']
@@ -870,6 +871,7 @@ function cloneVaultSettings(settings: VaultSettings): VaultSettings {
       : {}),
     ...(settings.typstPreambles ? { typstPreambles: { ...settings.typstPreambles } } : {}),
     ...(settings.templates ? { templates: { ...settings.templates } } : {}),
+    ...(settings.oneLine ? { oneLine: { ...settings.oneLine } } : {}),
     ...(settings.harper
       ? {
           harper: {
@@ -1124,6 +1126,7 @@ function normalizeVaultSettings(
     tasks?: unknown
     typstPreambles?: unknown
     templates?: unknown
+    oneLine?: unknown
     harper?: unknown
   }
   const folderIcons: Record<string, FolderIconId> = {}
@@ -1189,6 +1192,7 @@ function normalizeVaultSettings(
     // The template folder (#1024): undefined unless a usable path is set, so
     // JSON.stringify leaves the key out of an untouched vault.json.
     templates: normalizeTemplateFolderSettings(candidate.templates),
+    oneLine: normalizeOneLineSettings(candidate.oneLine),
     harper: normalizeHarperVaultState(candidate.harper)
   }
 }
@@ -4254,7 +4258,9 @@ export async function renameFolder(
     // The Tasks folder lists name on-disk paths, so they follow the folder too.
     tasks: rewriteTasksFoldersForRename(settings.tasks, oldRel, newRel),
     // So does the template folder (#1024).
-    templates: rewriteTemplateFolderForRename(settings.templates, oldRel, newRel)
+    templates: rewriteTemplateFolderForRename(settings.templates, oldRel, newRel),
+    // And the one line a day journal, whose name is its folder's.
+    oneLine: rewriteOneLineForRename(settings.oneLine, topFolder, oldClean, newClean)
   }
   await renameFolderTrees(root, oldRel, newRel, () => setVaultSettings(root, nextSettings))
   if (topFolder === 'trash') {

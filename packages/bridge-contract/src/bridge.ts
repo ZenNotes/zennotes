@@ -172,6 +172,9 @@ export interface ZenCapabilities {
    *  later); a host that leaves it out keeps unknown vault.json keys, as the
    *  phones do, and shows the setting. Only an explicit false hides it. */
   supportsTemplateFolder?: boolean
+  /** The host keeps vault.json's `oneLine.folder` through a settings save, so
+   *  the journal can be renamed. Only an explicit false hides that. */
+  supportsOneLineFolder?: boolean
   supportsCustomCodeLanguages?: boolean
   /** Local desktop support, or a web client paired with a server that owns
    *  workflow files and journalled apply/undo. */

@@ -95,6 +95,7 @@ export const PORTABLE_PREF_KEYS = [
   'workflowEventTriggers',
   'hiddenWorkflowPresets',
   'atlasEnabled',
+  'oneLineEnabled',
   // view
   'systemFolderLabels',
   'noteSortOrder',

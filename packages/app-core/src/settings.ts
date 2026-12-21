@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { oneLineName } from '@shared/one-line'
 import { useStore } from './store'
 import { requestSettingsTarget } from './lib/settings-navigation'
 
@@ -10,6 +11,9 @@ export interface SettingsSnapshot {
   readonly dailyNotesEnabled: boolean
   readonly weeklyNotesEnabled: boolean
   readonly calendarAvailable: boolean
+  /** The One line a day journal, and what this vault calls it. */
+  readonly oneLineEnabled: boolean
+  readonly oneLineName: string
   /** The calendar's week start and week-number column, which the phones'
    *  home-screen Calendar widget draws too. */
   readonly calendarWeekStart: 'monday' | 'sunday' | 'locale'
@@ -22,6 +26,7 @@ export function getSettingsSnapshot(): SettingsSnapshot {
     dailyNotesEnabled: state.vaultSettings.dailyNotes.enabled,
     weeklyNotesEnabled: state.vaultSettings.weeklyNotes.enabled,
     calendarAvailable: state.vaultSettings.dailyNotes.enabled || state.vaultSettings.weeklyNotes.enabled,
+    oneLineEnabled: state.oneLineEnabled, oneLineName: oneLineName(state.vaultSettings),
     calendarWeekStart: state.calendarWeekStart, calendarShowWeekNumbers: state.calendarShowWeekNumbers }
   if (!snapshot || (Object.keys(next) as Array<keyof SettingsSnapshot>).some(key => snapshot![key] !== next[key]))
     snapshot = Object.freeze(next)

@@ -47,6 +47,7 @@ import {
   resolveTemplateFolder,
   rewriteTemplateFolderForRename
 } from '@shared/template-folder'
+import { normalizeOneLineSettings, rewriteOneLineForRename } from '@shared/one-line'
 import {
   DEFAULT_TYPST_PREAMBLE_FOLDER,
   isTypstPreamblePath,
@@ -2121,6 +2122,14 @@ async function rewriteSettingsForFolderRename(
   const movedTemplates = rewriteTemplateFolderForRename(templates, oldRel, newRel)
   if (movedTemplates && movedTemplates !== templates) {
     raw['templates'] = movedTemplates
+    changed = true
+  }
+  // The one line a day journal follows its folder too, from the default name on.
+  const oneLine = normalizeOneLineSettings(raw['oneLine'])
+  const movedOneLine = rewriteOneLineForRename(oneLine, folder, oldSub, newSub)
+  if (movedOneLine !== oneLine) {
+    if (movedOneLine) raw['oneLine'] = movedOneLine
+    else delete raw['oneLine']
     changed = true
   }
   for (const key of ['folderIcons', 'folderColors']) {

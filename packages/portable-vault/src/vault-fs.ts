@@ -28,6 +28,7 @@ import type { CustomTemplateFile, WriteTemplateInput } from '@zennotes/bridge-co
 import type { VaultTask } from '@zennotes/shared-domain/tasks'
 import { parseTaskFile, parseTasksFromBody } from '@zennotes/shared-domain/tasks'
 import { normalizeHarperVaultState } from '@zennotes/shared-domain/harper-settings'
+import { normalizeOneLineSettings, rewriteOneLineForRename } from '@zennotes/shared-domain/one-line'
 import { frontmatterAliases } from '@zennotes/shared-domain/frontmatter'
 import { extractMarkdownLinkHrefs } from '@zennotes/shared-domain/markdown-hrefs'
 import { normalizeNoteComments } from '@zennotes/shared-domain/note-comments'
@@ -479,6 +480,9 @@ export class PortableVault<F extends PortableVaultFiles = PortableVaultFiles> {
     const templates = normalizeTemplateFolderSettings(obj.templates)
     if (templates) out.templates = templates
     else delete out.templates
+    const oneLine = normalizeOneLineSettings(obj.oneLine)
+    if (oneLine) out.oneLine = oneLine
+    else delete out.oneLine
     return out
   }
 
@@ -1322,7 +1326,8 @@ export class PortableVault<F extends PortableVaultFiles = PortableVaultFiles> {
       tasks: rewriteTasksFoldersForRename(settings.tasks, oldRel, newRel),
       // So does the template folder (#1024), or its templates would turn back
       // into notes and their checkboxes into tasks.
-      templates: rewriteTemplateFolderForRename(settings.templates, oldRel, newRel)
+      templates: rewriteTemplateFolderForRename(settings.templates, oldRel, newRel),
+      oneLine: rewriteOneLineForRename(settings.oneLine, folder, oldClean, newClean)
       })
       } catch (error) {
         try {

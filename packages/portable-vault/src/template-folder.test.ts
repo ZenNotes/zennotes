@@ -125,6 +125,16 @@ test('renaming the folder, or one it sits in, carries the setting along', async 
   assert.deepEqual(written(fs).templates, { folder: 'inbox/Library/Templates/Office' })
 })
 
+test('the one line a day journal follows its folder, from its first name and back', async () => {
+  const { fs, vault } = fixture({ oneLine: { folder: 'Templates' } })
+  await vault.renameFolder('inbox', 'Templates', 'Diary')
+  assert.deepEqual(written(fs).oneLine, { folder: 'Diary' })
+  await vault.renameFolder('inbox', 'Diary', 'One line a day')
+  assert.equal(written(fs).oneLine, undefined)
+  await vault.renameFolder('inbox', 'One line a day', 'Moments')
+  assert.deepEqual(written(fs).oneLine, { folder: 'Moments' })
+})
+
 test('text search leaves template notes out before ranking', async () => {
   const { vault } = fixture({ templates: { folder: 'inbox/Templates' } })
   const paths = (await vault.searchVaultText('quarterly review')).map((match: { path: string }) => match.path).sort()
