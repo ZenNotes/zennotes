@@ -163,6 +163,15 @@ describe('OneLineView: writing', () => {
     expect(note()).toBe('- 2026-06-10 (08:05 @ Rome) After.\n')
   })
 
+  it('leaves the caret at the end when a line from another device joins this one', async () => {
+    await show()
+    type('Mine ')
+    files.set(path('2026'), `${note()}- 2026-06-10 From the phone.\n`)
+    await wait(1_000)
+    expect(field().value).toBe('From the phone. Mine ')
+    expect(field().selectionStart).toBe(field().value.length)
+  })
+
   it('writes the line when its tab is closed, and has it on coming back while offline', async () => {
     const written = window.zen.writeNote
     window.zen.writeNote = async () => Promise.reject(new Error('offline'))

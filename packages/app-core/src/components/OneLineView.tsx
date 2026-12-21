@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import {
   type OneLineDirection,
@@ -228,11 +228,31 @@ export function OneLineView({ isActive }: { isActive: boolean }): JSX.Element {
 
   // The field shows the stored line, except while it holds something newer. That
   // can gain a line from another device, once a save has found one there.
+  const caretFromEnd = useRef<number | null>(null)
   useEffect(() => {
+    const line = lineRef.current
+    const typingHere = line !== null && line === document.activeElement
     // A save trims the line. What is on screen keeps its trailing space, which
     // the next word is about to need.
-    setDraft((shown) => unwritten ?? (normalizeOneLine(shown) === saved ? shown : saved))
+    const next = (shown: string): string => {
+      if (unwritten !== undefined) return unwritten
+      if (normalizeOneLine(shown) === saved) return shown
+      return typingHere && saved ? saved + (/\s*$/.exec(shown)?.[0] ?? '') : saved
+    }
+    // What was gained goes in front, so the caret keeps its distance to the end.
+    if (typingHere && next(line.value) !== line.value) {
+      caretFromEnd.current = line.value.length - line.selectionEnd
+    }
+    setDraft(next)
   }, [day, saved, unwritten])
+  useLayoutEffect(() => {
+    const line = lineRef.current
+    const fromEnd = caretFromEnd.current
+    caretFromEnd.current = null
+    if (!line || fromEnd === null || line !== document.activeElement) return
+    const at = Math.max(0, line.value.length - fromEnd)
+    if (line.selectionEnd !== at) line.setSelectionRange(at, at)
+  }, [draft])
 
   useEffect(
     () =>
