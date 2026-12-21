@@ -1,9 +1,9 @@
 cask "zennotes" do
   arch arm: "arm64", intel: "x64"
 
-  version "2.100.0"
-  sha256 arm:   "6bdfeea3ea3f0e27c2831252898b47dd105b09acb3a027d04687e4a62ac49a5a",
-         intel: "2277c4c00d577e02ffd4a19bc8847ef4f11d69f4cb82d612bf4450ee415277f0"
+  version "2.101.0"
+  sha256 arm:   "f6dace8b08e96ef07fc081aaf48a9ed1e4b53c041fd583f433ae297efda7edbf",
+         intel: "db3b5f82e075a32f3c0d9b6a2331d75a634581c60de735a14d85a3e9cc6b2a70"
 
   url "https://github.com/ZenNotes/zennotes/releases/download/v#{version}/ZenNotes-#{version}-mac-#{arch}.dmg"
   name "ZenNotes"
