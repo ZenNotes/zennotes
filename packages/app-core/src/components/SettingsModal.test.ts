@@ -459,6 +459,35 @@ describe("SettingsModal date note directories", () => {
     expect(await openTasksPage()).toEqual({ found: true, rows: 2 });
   });
 
+  it("puts a name back with Escape and saves it on leaving the field", async () => {
+    const renameOneLine = vi.fn().mockResolvedValue(null);
+    Object.assign(mocks.state, { oneLineEnabled: true, renameOneLine });
+    await act(async () => root.render(createElement(SettingsModal)));
+    const search = host.querySelector<HTMLInputElement>('input[placeholder="Search settings…"]')!;
+    await act(async () => changeInput(search, "one line a day name"));
+    const result = [...host.querySelectorAll<HTMLButtonElement>("aside nav button")].find(
+      (button) => button.textContent?.includes("One line a day name"),
+    );
+    await act(async () => result!.click());
+    const field = host.querySelector<HTMLInputElement>('[data-settings-search-id="one-line-name"] input')!;
+    const write = async (text: string): Promise<void> => {
+      await act(async () => field.focus());
+      await act(async () => changeInput(field, text));
+    };
+    await write("Trash");
+    // Only the field's part: past it, Escape closes Settings.
+    document.body.addEventListener("keydown", (e) => e.stopPropagation(), { once: true });
+    await act(async () =>
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+    );
+    expect(document.activeElement).not.toBe(field);
+    expect(renameOneLine).not.toHaveBeenCalled();
+    expect(field.value).toBe("One line a day");
+    await write("Moments");
+    await act(async () => field.blur());
+    expect(renameOneLine).toHaveBeenCalledExactlyOnceWith("Moments");
+  });
+
   it("finds the template folder and picks it from the vault's folders (#1024)", async () => {
     await act(async () => root.render(createElement(SettingsModal)));
     const search = host.querySelector<HTMLInputElement>('input[placeholder="Search settings…"]')!;

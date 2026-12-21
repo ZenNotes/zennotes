@@ -67,6 +67,7 @@ import type {
 } from '@zennotes/bridge-contract/workflows'
 import { prepareWorkflowRun } from '@shared/workflows/prepare-run'
 import { REMOTE_CHANGE_POLL_MS, stalePathMessage } from '@shared/remote-workspace-messages'
+import { sayOneLine } from '@shared/one-line'
 import { noteChangedOnServerMessage } from '@shared/remote-conditional-write'
 
 export class RemoteConnectionError extends Error {}
@@ -112,7 +113,7 @@ export class RemoteServerClient {
   async setVaultSettings(next: VaultSettings): Promise<VaultSettings> {
     return this.jsonRequest<VaultSettings>('/api/vault/settings', {
       method: 'POST',
-      body: next
+      body: sayOneLine(next)
     })
   }
 

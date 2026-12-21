@@ -105,7 +105,9 @@ import { TAGS_TAB_PATH, isTagsTabPath } from '@shared/tags'
 import { WORKFLOWS_TAB_PATH, isWorkflowsTabPath } from '@shared/workflows-view'
 import { ATLAS_TAB_PATH, isAtlasTabPath } from '@shared/atlas-view'
 import {
+  isOneLineFolderTaken,
   mergeOneLine,
+  normalizeOneLine,
   ONE_LINE_FOLDER,
   normalizeOneLineName,
   oneLineFolder,
@@ -114,9 +116,18 @@ import {
   ONE_LINE_TAB_PATH,
   isOneLineTabPath,
   parseOneLines,
+  rebaseOneLine,
   setOneLine
 } from '@shared/one-line'
-import { ONE_LINE_OPEN_EVENT, oneLineNotePath } from './lib/one-line'
+import {
+  ONE_LINE_OPEN_EVENT,
+  type OneLineDraft,
+  askForOneLine,
+  canRenameOneLine,
+  oneLineDraftKey,
+  oneLineNotePath,
+  oneLineNotes
+} from './lib/one-line'
 import { HELP_TAB_PATH, isHelpTabPath } from '@shared/help'
 import { ARCHIVE_TAB_PATH, isArchiveTabPath } from '@shared/archive'
 import { TRASH_TAB_PATH, isTrashTabPath } from '@shared/trash'
@@ -4140,6 +4151,20 @@ interface Store {
   openAtlasView: () => Promise<void>
   /** Open One line a day, on today, as a tab in the active pane. */
   openOneLineView: () => Promise<void>
+  /** Lines typed and not written yet. Here, not in the page, so leaving the page
+   *  or losing the server does not lose them. */
+  oneLineDrafts: Record<string, OneLineDraft>
+  /** The last line written, for a page that is showing that day. */
+  oneLineWritten: { iso: string; text: string; time: string | null; place?: string } | null
+  /** Keep what is being typed for a day of the open vault. `was` is the line it
+   *  is typed over. */
+  draftOneLine: (
+    iso: string,
+    typed: Pick<OneLineDraft, 'text' | 'time' | 'place'>,
+    was: string
+  ) => void
+  /** Write the drafts, one save at a time. The ones that fail are tried again. */
+  saveOneLines: () => Promise<void>
   /** Store a day's line in its year note, creating the note on the first one.
    *  `previous` is the line the writer was looking at; `stamp` says when and where
    *  it was written (see `setOneLine`). Resolves to what the
@@ -4848,6 +4873,11 @@ interface Store {
   flushDirtyNotes: () => Promise<void>
   refreshWorkspaceContext: () => Promise<RemoteWorkspaceInfo | null>
 }
+
+/** The save of one line a day under way, and the next try at one that failed. */
+let oneLineSaves: Promise<void> = Promise.resolve()
+let oneLineRetry: ReturnType<typeof setTimeout> | undefined
+let oneLineAttempts = 0
 
 /** Debounced per-path save timers. Module-scoped so they survive re-renders. */
 const pathSaveTimers = new Map<string, ReturnType<typeof setTimeout>>()
@@ -7421,7 +7451,77 @@ export const useStore = create<Store>((set, get) => {
     await get().openNoteInPane(get().activePaneId, ONE_LINE_TAB_PATH)
     ;(document.activeElement as HTMLElement | null)?.blur?.()
     set({ focusedPanel: 'editor' })
+    askForOneLine()
     window.dispatchEvent(new Event(ONE_LINE_OPEN_EVENT))
+  },
+
+  oneLineDrafts: {},
+  oneLineWritten: null,
+
+  draftOneLine: (iso, typed, was) => {
+    const root = get().vault?.root ?? null
+    const key = oneLineDraftKey(root, iso)
+    set((s) => ({
+      oneLineDrafts: {
+        ...s.oneLineDrafts,
+        [key]: {
+          iso,
+          root,
+          ...typed,
+          // The time it was begun, which past midnight nothing else knows.
+          time: s.oneLineDrafts[key]?.time ?? typed.time,
+          base: s.oneLineDrafts[key]?.base ?? was,
+          failed: s.oneLineDrafts[key]?.failed ?? false
+        }
+      }
+    }))
+  },
+
+  saveOneLines: () => {
+    const save = async (): Promise<void> => {
+      const root = get().vault?.root ?? null
+      for (const [key, draft] of Object.entries(get().oneLineDrafts)) {
+        // Typed in a vault that is not the open one: kept for when it is.
+        if (draft.root !== root || (get().vault?.root ?? null) !== root) continue
+        const { iso, base, time, place } = draft
+        const text = normalizeOneLine(draft.text)
+        const changed = text !== base || (text !== '' && place !== undefined)
+        const written = changed
+          ? await get().writeOneLine(iso, draft.text, base, { time, place })
+          : base
+        set((s) => {
+          const { [key]: now, ...rest } = s.oneLineDrafts
+          if (written === null) {
+            return now ? { oneLineDrafts: { ...rest, [key]: { ...now, failed: true } } } : {}
+          }
+          // More was typed while this was written; that is the next save's.
+          const typedOn = now && now !== draft
+          return {
+            oneLineWritten: changed ? { iso, text: written, time, place } : s.oneLineWritten,
+            oneLineDrafts: typedOn
+              ? {
+                  ...rest,
+                  [key]: {
+                    ...now,
+                    text: rebaseOneLine(draft.text, written, now.text),
+                    base: written,
+                    failed: false
+                  }
+                }
+              : rest
+          }
+        })
+      }
+      clearTimeout(oneLineRetry)
+      if (!Object.values(get().oneLineDrafts).some((d) => d.failed && d.root === root)) {
+        oneLineAttempts = 0
+        return
+      }
+      oneLineRetry = setTimeout(() => void get().saveOneLines(), saveRetryDelay(oneLineAttempts))
+      oneLineAttempts += 1
+    }
+    oneLineSaves = oneLineSaves.then(save, save)
+    return oneLineSaves
   },
 
   writeOneLine: trackNoteWrite(null, async (iso, text, previous, stamp = {}) => {
@@ -7453,6 +7553,12 @@ export const useStore = create<Store>((set, get) => {
       )
       if (body === null) {
         if (!stored) return ''
+        // Not listed is not the same as not there, and a second note for the
+        // year would never be read.
+        await get().refreshNotes()
+        if (get().notes.some((n) => n.path.toLowerCase() === wantedPath.toLowerCase())) {
+          throw new Error(`Could not read ${wantedPath}`)
+        }
         const meta = await window.zen.createNote('inbox', String(year), oneLineFolder(settings))
         path = meta.path
         rememberEditModeForCreatedNote(path)
@@ -7467,7 +7573,10 @@ export const useStore = create<Store>((set, get) => {
       if (next === body) return stored
       // Through the open buffer when there is one, so unsaved edits in the
       // year note are not stomped.
-      if (openBuffer) get().updateNoteBody(path, next)
+      if (openBuffer) {
+        if (isNoteEditingLocked(get().vault, path)) throw new Error(`${path} is locked`)
+        get().updateNoteBody(path, next)
+      }
       else if (baseSha256) await window.zen.writeNote(path, next, { baseSha256 })
       else await window.zen.writeNote(path, next)
       return stored
@@ -7479,17 +7588,26 @@ export const useStore = create<Store>((set, get) => {
 
   renameOneLine: async (name) => {
     const wanted = name === null ? ONE_LINE_FOLDER : normalizeOneLineName(name)
-    if (!wanted) return 'That name has nothing a folder can be called.'
+    if (!wanted) return 'A folder cannot have that name.'
     const settings = get().vaultSettings
-    const from = oneLineFolder(settings)
+    const named = oneLineFolder(settings)
+    // The folder as it is on disk, which may differ in case from the setting.
+    const here = (subpath: string): boolean => subpath.toLowerCase() === named.toLowerCase()
+    const area = `${vaultRelativeFolderPath('inbox', '', settings)}/`.replace(/^\//, '')
+    const found =
+      get().folders.find((f) => f.folder === 'inbox' && here(f.subpath))?.subpath ??
+      oneLineNotes(get().notes, settings)[0]?.note.path.slice(area.length).replace(/\/[^/]*$/, '')
+    const from = found ?? named
     const parent = from.split('/').slice(0, -1).join('/')
     const to = parent ? `${parent}/${wanted}` : wanted
     if (to === from) return null
+    if (isOneLineFolderTaken(to, settings)) {
+      return `${wanted} is one of ZenNotes’ own folders. Pick another name.`
+    }
     try {
       // Moving the folder moves the setting with it, whoever moves it. With no
       // line written yet there is no folder, and only the setting to save.
-      const exists = get().folders.some((f) => f.folder === 'inbox' && f.subpath === from)
-      if (exists) {
+      if (found) {
         await get().renameFolder('inbox', from, to)
         return oneLineFolder(get().vaultSettings) === to ? null : 'The name could not be saved.'
       }
@@ -9836,6 +9954,7 @@ export const useStore = create<Store>((set, get) => {
   },
 
   retryFailedSaves: async (paths) => {
+    if (!paths && Object.values(get().oneLineDrafts).some((d) => d.failed)) void get().saveOneLines()
     const targets = paths ?? Object.keys(get().noteSaveErrors)
     await Promise.all(
       targets.map(async (path) => {
@@ -12684,6 +12803,14 @@ export const useStore = create<Store>((set, get) => {
 
   renameFolder: async (folder, oldSubpath, requestedSubpath, hostIsCurrent) => {
     const settings = get().vaultSettings
+    const { oneLine } = settings
+    if (
+      get().oneLineEnabled &&
+      rewriteOneLineForRename(oneLine, folder, oldSubpath, requestedSubpath) !== oneLine &&
+      !canRenameOneLine(get())
+    ) {
+      throw new Error('This server is too old to keep another name for the journal. Update it first.')
+    }
     await renameFolderImpl(
       folder,
       oldSubpath,
@@ -13461,6 +13588,9 @@ export const useStore = create<Store>((set, get) => {
   },
 
   flushDirtyNotes: async () => {
+    // Started first and waited for last: a closing window does not wait, and the
+    // notes below are written without a read.
+    const lines = Object.keys(get().oneLineDrafts).length > 0 ? get().saveOneLines() : null
     while (commentOperations.size > 0)
       await Promise.all([...commentOperations.values()].flatMap(operations => [...operations]))
     while (inFlightNoteWrites.size > 0) await Promise.all([...inFlightNoteWrites])
@@ -13475,11 +13605,23 @@ export const useStore = create<Store>((set, get) => {
     // has open lands in the buffer rather than on disk, so draining first is
     // what puts it in the set the sweep below persists.
     await drainTaskMutationQueues()
-    const dirtyPaths = Object.entries(get().noteDirty)
-      .filter(([, isDirty]) => isDirty)
-      .map(([path]) => path)
-    await Promise.all(dirtyPaths.map(async (path) => get().persistNote(path)))
-    if (Object.values(get().noteDirty).some(Boolean))
+    const persistDirty = (): Promise<unknown> =>
+      Promise.all(
+        Object.entries(get().noteDirty).flatMap(([path, isDirty]) =>
+          isDirty ? [get().persistNote(path)] : []
+        )
+      )
+    await persistDirty()
+    if (lines) {
+      await lines
+      // A line for a year note that is open landed in its buffer.
+      await persistDirty()
+    }
+    const root = get().vault?.root ?? null
+    if (
+      Object.values(get().noteDirty).some(Boolean) ||
+      Object.values(get().oneLineDrafts).some((draft) => draft.root === root)
+    )
       throw new Error('Notes still have unsaved changes. Save them before leaving the vault.')
   }
   }

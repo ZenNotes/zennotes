@@ -27,6 +27,7 @@ import type {
   VaultTextSearchMatch
 } from '@zennotes/shared-domain/ipc'
 import type { VaultTask } from '@zennotes/shared-domain/tasks'
+import { sayOneLine } from '@zennotes/shared-domain/one-line'
 import { importedAssetFilename } from './imported-assets'
 
 export interface RemoteClientOptions {
@@ -175,7 +176,7 @@ export class RemoteClient {
   }
 
   async setVaultSettings(next: VaultSettings): Promise<VaultSettings> {
-    return this.jsonRequest<VaultSettings>('POST', '/api/vault/settings', next)
+    return this.jsonRequest<VaultSettings>('POST', '/api/vault/settings', sayOneLine(next))
   }
 
   async selectVaultPath(path: string): Promise<VaultInfo> {

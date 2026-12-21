@@ -79,6 +79,7 @@ import type {
 import type { VaultTask } from '@shared/tasks'
 import { createDatabaseOps, type DatabaseVaultLayout } from '@shared/database-ops'
 import { isUnknownRouteResponse, parseServerErrorBody } from '@shared/server-error-shape'
+import { sayOneLine } from '@shared/one-line'
 import { pastedImageFilename } from '@shared/pasted-image'
 import { createAbsenceAwareReader } from '@shared/remote-absence'
 import { createUnsplashClient } from '@shared/unsplash'
@@ -366,7 +367,7 @@ function getVaultSettings(): Promise<VaultSettings> {
 function setVaultSettings(next: VaultSettings): Promise<VaultSettings> {
   return jsonRequest<VaultSettings>('/vault/settings', {
     method: 'POST',
-    body: next as unknown as Record<string, unknown>
+    body: sayOneLine(next) as unknown as Record<string, unknown>
   })
 }
 

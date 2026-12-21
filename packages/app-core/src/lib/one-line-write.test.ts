@@ -116,6 +116,82 @@ describe('writeOneLine', () => {
   })
 })
 
+describe('saveOneLines', () => {
+  const DAY = '2026-12-21'
+  const typed = (text: string) => ({ text, time: null, place: undefined })
+
+  it('puts a line typed over an older one next to the one that arrived meanwhile', async () => {
+    files.set(PATH, '- 2026-12-21 abc\n')
+    const s = await store([meta(PATH)])
+    s.getState().draftOneLine(DAY, typed('abcd'), 'abc')
+    files.set(PATH, '- 2026-12-21 From the phone.\n')
+    // The page has read the note again, but the typing began over `abc`.
+    s.getState().draftOneLine(DAY, typed('abcde'), 'From the phone.')
+    await s.getState().saveOneLines()
+    expect(files.get(PATH)).toBe('- 2026-12-21 From the phone. abcde\n')
+  })
+
+  it('keeps what the save found when more is typed during it', async () => {
+    files.set(PATH, '- 2026-12-21 From the phone.\n')
+    const s = await store([meta(PATH)])
+    s.getState().draftOneLine(DAY, typed('abc'), '')
+    const saving = s.getState().saveOneLines()
+    await Promise.resolve()
+    s.getState().draftOneLine(DAY, typed('abc '), '')
+    await saving
+    expect(Object.values(s.getState().oneLineDrafts)[0]?.text).toBe('From the phone. abc ')
+    s.getState().draftOneLine(DAY, typed('From the phone. abc d'), 'From the phone. abc')
+    await s.getState().saveOneLines()
+    expect(files.get(PATH)).toBe('- 2026-12-21 From the phone. abc d\n')
+    expect(s.getState().oneLineDrafts).toEqual({})
+  })
+
+  it('keeps a line that could not be written and tries it again', async () => {
+    vi.useFakeTimers()
+    try {
+      files.set(PATH, '- 2026-12-20 Y\n')
+      const s = await store([meta(PATH)])
+      writeNote.mockRejectedValueOnce(new Error('offline'))
+      s.getState().draftOneLine(DAY, typed('Today.'), '')
+      await s.getState().saveOneLines()
+      expect(Object.values(s.getState().oneLineDrafts)[0]).toMatchObject({ text: 'Today.', failed: true })
+      await vi.advanceTimersByTimeAsync(2_500)
+      expect(files.get(PATH)).toBe('- 2026-12-20 Y\n- 2026-12-21 Today.\n')
+      expect(s.getState().oneLineDrafts).toEqual({})
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('writes a line on the way out, and refuses to leave without it', async () => {
+    files.set(PATH, '- 2026-12-20 Y\n')
+    const s = await store([meta(PATH)])
+    s.getState().draftOneLine(DAY, typed('Today.'), '')
+    await s.getState().flushDirtyNotes()
+    expect(files.get(PATH)).toContain('- 2026-12-21 Today.')
+    writeNote.mockRejectedValue(new Error('offline'))
+    s.getState().draftOneLine(DAY, typed('Today!'), 'Today.')
+    await expect(s.getState().flushDirtyNotes()).rejects.toThrow(/unsaved/)
+  })
+
+  it('never writes a line into another vault', async () => {
+    const s = await store()
+    s.getState().draftOneLine(DAY, typed('Today.'), '')
+    s.setState({ vault: { root: '/other', name: 'other' } as never })
+    await s.getState().saveOneLines()
+    expect(createNote).not.toHaveBeenCalled()
+    expect(Object.keys(s.getState().oneLineDrafts)).toHaveLength(1)
+  })
+
+  it('makes no second note for a year it could not read', async () => {
+    readNote.mockRejectedValue(new Error('offline'))
+    const s = await store()
+    s.setState({ refreshNotes: async () => s.setState({ notes: [meta(PATH)] }) })
+    expect(await s.getState().writeOneLine(DAY, 'Today.', '')).toBeNull()
+    expect(createNote).not.toHaveBeenCalled()
+  })
+})
+
 describe('renameOneLine', () => {
   const inbox = (subpath: string) => ({ folder: 'inbox' as const, subpath, siblingOrder: 0 })
 
@@ -153,7 +229,35 @@ describe('renameOneLine', () => {
     s.setState({ folders: [inbox('One line a day')] })
     renameFolder.mockRejectedValue(new Error('A folder already exists at "Diary"'))
     expect(await s.getState().renameOneLine('Diary')).toBe('There is already a folder called Diary.')
-    expect(await s.getState().renameOneLine('???')).toMatch(/nothing/)
+    expect(await s.getState().renameOneLine('???')).toMatch(/cannot have that name/)
     expect(s.getState().vaultSettings.oneLine).toBeUndefined()
+  })
+  it('leaves ZenNotes’ own folders alone', async () => {
+    const s = await store()
+    s.setState((state) => ({
+      vaultSettings: { ...state.vaultSettings, primaryNotesLocation: 'root' }
+    }))
+    expect(await s.getState().renameOneLine('Trash')).toMatch(/own folders/)
+    expect(setVaultSettings).not.toHaveBeenCalled()
+  })
+
+  it('finds a folder that differs only in case', async () => {
+    const s = await store()
+    s.setState({ folders: [inbox('One Line A Day')] })
+    expect(await s.getState().renameOneLine('Diary')).toBeNull()
+    expect(renameFolder).toHaveBeenCalledWith('inbox', 'One Line A Day', 'Diary')
+  })
+
+  it('does not lose the journal on a server that cannot keep its name', async () => {
+    const s = await store()
+    s.setState({
+      folders: [inbox('One line a day'), inbox('Work')],
+      oneLineEnabled: true,
+      workspaceMode: 'remote',
+      remoteWorkspaceInfo: { capabilities: {} } as never
+    })
+    await expect(s.getState().renameFolder('inbox', 'One line a day', 'Diary')).rejects.toThrow(/too old/)
+    await s.getState().renameFolder('inbox', 'Work', 'Office')
+    expect(renameFolder).toHaveBeenCalledTimes(1)
   })
 })

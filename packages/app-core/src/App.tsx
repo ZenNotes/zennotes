@@ -678,7 +678,11 @@ function App(): JSX.Element {
   // Notes whose save failed hold the only copy of their edits (#1108). Main
   // asks before a quit or a close would drop them, so it needs the count;
   // and the OS saying the network is back is as good a cue as any to retry.
-  const unsavedNoteCount = useStore((s) => Object.keys(s.noteSaveErrors).length)
+  // A line for the journal counts from its first letter: writing it takes a read
+  // first, which a closing window does not wait for.
+  const unsavedNoteCount = useStore(
+    (s) => Object.keys(s.noteSaveErrors).length + Object.keys(s.oneLineDrafts).length
+  )
   useEffect(() => {
     window.zen.reportUnsavedNotes?.(unsavedNoteCount)
   }, [unsavedNoteCount])

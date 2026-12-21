@@ -64,7 +64,7 @@ import {
 } from "@shared/typst-preamble-folder";
 import { useStore, refreshCustomThemes, refreshOverrides } from "../store";
 import { vaultFolderName } from "../lib/rename-vault";
-import { canRenameOneLine } from "../lib/rename-one-line";
+import { canRenameOneLine } from "../lib/one-line";
 import { ONE_LINE_FOLDER, oneLineName } from "@shared/one-line";
 import {
   canOpenCurrentVaultFolder,
@@ -8237,6 +8237,8 @@ function TextInputRow({
 }): JSX.Element {
   const [draft, setDraft] = useState(value);
   const [focused, setFocused] = useState(false);
+  /** Escape blurs the field too, and that blur still sees the typed text. */
+  const discarding = useRef(false);
 
   // The field shows what was typed while it has focus, and the stored value
   // otherwise. A live row commits the trimmed text on every keystroke; drawing
@@ -8257,9 +8259,15 @@ function TextInputRow({
     if (!commitOnBlur) return;
     if (e.key === "Enter" && !isImeComposing(e)) e.currentTarget.blur();
     if (e.key === "Escape") {
+      discarding.current = true;
       setDraft(value);
       e.currentTarget.blur();
     }
+  };
+  const onBlur = (raw: string): void => {
+    setFocused(false);
+    if (commitOnBlur && !discarding.current) commit(raw);
+    discarding.current = false;
   };
 
   // The field wraps under the label when the row is too narrow, as the Vault
@@ -8302,10 +8310,7 @@ function TextInputRow({
             setDraft(next);
             commit(next);
           }}
-          onBlur={(e) => {
-            setFocused(false);
-            if (commitOnBlur) commit(e.target.value);
-          }}
+          onBlur={(e) => onBlur(e.target.value)}
           onKeyDown={onKeyDown}
           placeholder={placeholder}
           className={TEXT_INPUT_ROW_FIELD_CLASS}
@@ -8318,10 +8323,7 @@ function TextInputRow({
             setDraft(e.target.value);
             if (!commitOnBlur) commit(e.target.value);
           }}
-          onBlur={(e) => {
-            setFocused(false);
-            if (commitOnBlur) commit(e.target.value);
-          }}
+          onBlur={(e) => onBlur(e.target.value)}
           onKeyDown={onKeyDown}
           placeholder={placeholder}
           className={TEXT_INPUT_ROW_FIELD_CLASS}
@@ -8555,14 +8557,6 @@ function TemplateSelectRow({
   );
 }
 
-/**
- * Settings editor for the vault's template folder (#1024): a folder picker
- * over the vault's folders, by their path on disk, which is what vault.json
- * stores (#1033). An empty field is None. The sidebar folder menu ("Use as
- * Template Folder", `m` in Vim mode) is the other way in. Saved to vault.json,
- * so it travels with the vault and every runtime agrees on which notes are
- * templates.
- */
 /** The journal's name, and its folder's: one thing, saved when the field is left. */
 function OneLineNameRow({ settingId }: { settingId?: string }): JSX.Element {
   const name = useStore((s) => oneLineName(s.vaultSettings));
@@ -8582,6 +8576,14 @@ function OneLineNameRow({ settingId }: { settingId?: string }): JSX.Element {
   );
 }
 
+/**
+ * Settings editor for the vault's template folder (#1024): a folder picker
+ * over the vault's folders, by their path on disk, which is what vault.json
+ * stores (#1033). An empty field is None. The sidebar folder menu ("Use as
+ * Template Folder", `m` in Vim mode) is the other way in. Saved to vault.json,
+ * so it travels with the vault and every runtime agrees on which notes are
+ * templates.
+ */
 function TemplateFolderRow({ settingId }: { settingId?: string }): JSX.Element {
   const vaultSettings = useStore((s) => s.vaultSettings);
   const folders = useStore((s) => s.folders);

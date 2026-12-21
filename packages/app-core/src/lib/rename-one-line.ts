@@ -3,21 +3,9 @@
  * year notes are in, so the two are changed together. The palette command asks
  * here; Settings has a field instead.
  */
-import { getZenBridge } from '@zennotes/bridge-contract/bridge'
-import type { ServerCapabilities, WorkspaceMode } from '@shared/ipc'
 import { normalizeOneLineName, ONE_LINE_FOLDER, oneLineName } from '@shared/one-line'
 import { promptApp } from './prompt-requests'
 import { useStore } from '../store'
-
-/** Whether whoever keeps this vault's settings keeps the journal's folder. */
-export function canRenameOneLine(state: {
-  workspaceMode: WorkspaceMode
-  remoteWorkspaceInfo: { capabilities?: ServerCapabilities | null } | null
-}): boolean {
-  return state.workspaceMode === 'remote'
-    ? state.remoteWorkspaceInfo?.capabilities?.supportsOneLineFolder === true
-    : getZenBridge().getCapabilities().supportsOneLineFolder !== false
-}
 
 export async function renameOneLineWithPrompt(): Promise<void> {
   const state = useStore.getState()
@@ -34,7 +22,7 @@ export async function renameOneLineWithPrompt(): Promise<void> {
       okLabel: 'Rename',
       allowEmptySubmit: true,
       validate: (value) =>
-        value.trim() && !normalizeOneLineName(value) ? 'Use at least one letter or number' : null
+        value.trim() && !normalizeOneLineName(value) ? 'A folder cannot have that name' : null
     })
     // The answer was for the vault that asked, not whatever is open now.
     if (next === null || useStore.getState().vault?.root !== root) return

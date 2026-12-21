@@ -79,6 +79,28 @@
           "place": null
         }
       }
+    },
+    {
+      "id": "a bullet in a code block is code, unless the block is never closed",
+      "year": 2026,
+      "body": "- 2026-01-02 A\n```md\n- 2026-01-03 (08:05) example\n```\n- 2026-01-04 B\n~~~\n- 2026-01-05 C\n",
+      "lines": {
+        "2026-01-02": "A",
+        "2026-01-04": "B",
+        "2026-01-05": "C"
+      },
+      "stamps": {}
+    },
+    {
+      "id": "a backslash keeps a time in the text out of the stamp",
+      "year": 2026,
+      "body": "- 2026-01-02 \\(14:30) dentist\n- 2026-01-03 \\(@ home) rested\n- 2026-01-04 \\(maybe) not\n",
+      "lines": {
+        "2026-01-02": "(14:30) dentist",
+        "2026-01-03": "(@ home) rested",
+        "2026-01-04": "\\(maybe) not"
+      },
+      "stamps": {}
     }
   ],
   "write": [
@@ -205,6 +227,120 @@
       "text": "B",
       "stamp": {},
       "expected": "# 2026\r\n\r\nMy year.\r\n\r\n- 2026-01-02 A\r\n- 2026-01-03 B\r\n- milk\r\n"
+    },
+    {
+      "id": "what is under a day stays under it",
+      "body": "- 2026-01-02 Dinner\n  - with Ana\n\n  and her sister\n\nMy own words.\n",
+      "iso": "2026-01-03",
+      "text": "B",
+      "stamp": {},
+      "expected": "- 2026-01-02 Dinner\n  - with Ana\n\n  and her sister\n- 2026-01-03 B\n\nMy own words.\n"
+    },
+    {
+      "id": "a day taken out keeps its date for what is under it",
+      "body": "- 2026-01-01 New year\n- 2026-01-02 Dinner\n  - with Ana\n",
+      "iso": "2026-01-02",
+      "text": "",
+      "stamp": {},
+      "expected": "- 2026-01-01 New year\n- 2026-01-02\n  - with Ana\n"
+    },
+    {
+      "id": "and is written again in its place",
+      "body": "- 2026-01-01 New year\n- 2026-01-02\n  - with Ana\n",
+      "iso": "2026-01-02",
+      "text": "Dinner",
+      "stamp": {},
+      "expected": "- 2026-01-01 New year\n- 2026-01-02 Dinner\n  - with Ana\n"
+    },
+    {
+      "id": "a note kept newest first stays that way: the newest",
+      "body": "- 2026-01-04 C\n- 2026-01-02 A\n",
+      "iso": "2026-01-05",
+      "text": "D",
+      "stamp": {},
+      "expected": "- 2026-01-05 D\n- 2026-01-04 C\n- 2026-01-02 A\n"
+    },
+    {
+      "id": "a note kept newest first stays that way: in between",
+      "body": "- 2026-01-04 C\n- 2026-01-02 A\n",
+      "iso": "2026-01-03",
+      "text": "B",
+      "stamp": {},
+      "expected": "- 2026-01-04 C\n- 2026-01-03 B\n- 2026-01-02 A\n"
+    },
+    {
+      "id": "a note kept newest first stays that way: the oldest",
+      "body": "- 2026-01-04 C\n- 2026-01-02 A\n  - more\n",
+      "iso": "2026-01-01",
+      "text": "Z",
+      "stamp": {},
+      "expected": "- 2026-01-04 C\n- 2026-01-02 A\n  - more\n- 2026-01-01 Z\n"
+    },
+    {
+      "id": "a changed line keeps its bullet and indent, and a new one takes its neighbour's",
+      "body": "* Trip\n  * 2026-01-02 A\n",
+      "iso": "2026-01-02",
+      "text": "A!",
+      "stamp": {},
+      "expected": "* Trip\n  * 2026-01-02 A!\n"
+    },
+    {
+      "id": "a new line takes its neighbour's bullet",
+      "body": "* 2026-01-02 A\n",
+      "iso": "2026-01-03",
+      "text": "B",
+      "stamp": {},
+      "expected": "* 2026-01-02 A\n* 2026-01-03 B\n"
+    },
+    {
+      "id": "every line keeps its own ending",
+      "body": "# 2026\r\n\n- 2026-01-02 A\n- 2026-01-04 C\n",
+      "iso": "2026-01-03",
+      "text": "B",
+      "stamp": {},
+      "expected": "# 2026\r\n\n- 2026-01-02 A\n- 2026-01-03 B\n- 2026-01-04 C\n"
+    },
+    {
+      "id": "after a last line with no ending, in a Windows note",
+      "body": "- 2026-01-02 A\r\n- 2026-01-03 B",
+      "iso": "2026-01-04",
+      "text": "C",
+      "stamp": {},
+      "expected": "- 2026-01-02 A\r\n- 2026-01-03 B\r\n- 2026-01-04 C"
+    },
+    {
+      "id": "a day in a code block is not the day",
+      "body": "```\n- 2026-01-02 example\n```\n",
+      "iso": "2026-01-02",
+      "text": "A",
+      "stamp": {},
+      "expected": "```\n- 2026-01-02 example\n```\n\n- 2026-01-02 A\n"
+    },
+    {
+      "id": "text that opens like a time is kept from being one",
+      "body": "",
+      "iso": "2026-01-02",
+      "text": "(14:30) dentist",
+      "stamp": {},
+      "expected": "- 2026-01-02 \\(14:30) dentist\n"
+    },
+    {
+      "id": "and needs nothing after a real one",
+      "body": "",
+      "iso": "2026-01-02",
+      "text": "(14:30) dentist",
+      "stamp": {
+        "time": "08:05"
+      },
+      "expected": "- 2026-01-02 (08:05) (14:30) dentist\n"
+    },
+    {
+      "id": "the last day taken out of a Windows note",
+      "body": "- 2026-01-02 A\r\n- 2026-01-03 B",
+      "iso": "2026-01-03",
+      "text": "",
+      "stamp": {},
+      "expected": "- 2026-01-02 A"
     }
   ],
   "merge": [
@@ -268,6 +404,18 @@
     {
       "typed": "Con: fusing*",
       "expected": "Con fusing"
+    },
+    {
+      "typed": "CON",
+      "expected": null
+    },
+    {
+      "typed": "nul.diary",
+      "expected": null
+    },
+    {
+      "typed": "Console",
+      "expected": "Console"
     }
   ],
   "folders": [
@@ -356,6 +504,91 @@
       "from": "Diary",
       "to": "X",
       "expected": "Diary"
+    },
+    {
+      "id": "found without case, as the folder is",
+      "folder": "One line a day",
+      "area": "inbox",
+      "from": "One Line a Day",
+      "to": "Diary",
+      "expected": "Diary"
+    }
+  ],
+  "rebase": [
+    {
+      "id": "stored as it was sent",
+      "sent": "A ",
+      "stored": "A",
+      "typed": "A b",
+      "expected": "A b"
+    },
+    {
+      "id": "stored after a line from elsewhere",
+      "sent": "abc",
+      "stored": "From the phone. abc",
+      "typed": "abcd ",
+      "expected": "From the phone. abcd "
+    },
+    {
+      "id": "cleared here, kept from elsewhere",
+      "sent": "",
+      "stored": "From the phone.",
+      "typed": "New",
+      "expected": "From the phone. New"
+    }
+  ],
+  "taken": [
+    {
+      "folder": "Trash",
+      "settings": {
+        "primaryNotesLocation": "root"
+      },
+      "expected": true
+    },
+    {
+      "folder": "trash/Diary",
+      "settings": {
+        "primaryNotesLocation": "root"
+      },
+      "expected": true
+    },
+    {
+      "folder": "Journal/Trash",
+      "settings": {
+        "primaryNotesLocation": "root"
+      },
+      "expected": false
+    },
+    {
+      "folder": "Trash",
+      "settings": {
+        "primaryNotesLocation": "inbox"
+      },
+      "expected": false
+    },
+    {
+      "folder": "Assets",
+      "settings": {
+        "primaryNotesLocation": "root"
+      },
+      "expected": true
+    },
+    {
+      "folder": "bin",
+      "settings": {
+        "primaryNotesLocation": "root",
+        "systemFolderPaths": {
+          "trash": "Bin"
+        }
+      },
+      "expected": true
+    },
+    {
+      "folder": "Diary",
+      "settings": {
+        "primaryNotesLocation": "root"
+      },
+      "expected": false
     }
   ]
 }

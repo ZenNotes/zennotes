@@ -70,7 +70,8 @@ import { unsplashSearchAvailable } from './unsplash-search'
 import { openUnsplashKeySettings, unsplashKeySupported } from './unsplash-key'
 import { csvPathFromDatabaseTab, type DbView } from '@shared/databases'
 import { ONE_LINE_FOLDER, oneLineName } from '@shared/one-line'
-import { canRenameOneLine, renameOneLineWithPrompt } from './rename-one-line'
+import { canRenameOneLine } from './one-line'
+import { renameOneLineWithPrompt } from './rename-one-line'
 import {
   databaseCsvPathForTab,
   requestDatabaseViewCommand,

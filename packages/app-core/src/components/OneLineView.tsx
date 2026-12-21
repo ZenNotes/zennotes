@@ -16,10 +16,17 @@ import {
   writtenDays
 } from '@shared/one-line'
 import { useStore } from '../store'
-import { ONE_LINE_OPEN_EVENT, oneLineNotePath, oneLineNotes } from '../lib/one-line'
+import { hostOpensNotesToRead } from '../lib/editor-host'
+import {
+  ONE_LINE_OPEN_EVENT,
+  oneLineDraftKey,
+  oneLineNotePath,
+  oneLineNotes,
+  takeOneLineAsk
+} from '../lib/one-line'
 import type { KeymapId } from '../lib/keymaps'
 import { listViewBindingMatches, listViewKey, listViewYieldsKey } from '../lib/list-view-keys'
-import { isAppOverlayOpen } from '../lib/overlay-open'
+import { isOverlayOrDialogOpen } from '../lib/overlay-open'
 import { watchSoftKeyboard } from '../lib/soft-keyboard'
 import { ChevronLeftIcon, ChevronRightIcon } from './icons'
 import { OneLineLookBack } from './OneLineLookBack'
@@ -35,31 +42,32 @@ const ONE_LINE_VIEW_ACTIONS: readonly KeymapId[] = [
   'nav.openResult'
 ]
 
-/** A line typed and not written yet, with the vault it is for. */
-interface Unwritten {
-  text: string
-  time: string | null
-  /** Undefined leaves the place the line has. */
-  place: string | undefined
-  root: string | null
-}
-
 /** How long after the last keystroke an unfinished line is written anyway. */
 const AUTOSAVE_MS = 600
 
-function useToday(): string {
+function unwrittenFor(iso: string): string | undefined {
+  const { oneLineDrafts, vault } = useStore.getState()
+  return oneLineDrafts[oneLineDraftKey(vault?.root ?? null, iso)]?.text
+}
+
+/** A pause this long past midnight ends the line: the page moves to the new day. */
+const MIDNIGHT_PAUSE_MS = 2 * 60_000
+
+function useToday(lastTyped: { current: number }): string {
   const [today, setToday] = useState(() => isoDay(new Date()))
   useEffect(() => {
     // A timer set for midnight sleeps with the laptop, so look again whenever
     // the window comes back, and once a minute while it stays open.
-    const check = (): void => setToday(isoDay(new Date()))
+    const check = (): void => {
+      if (Date.now() - lastTyped.current > MIDNIGHT_PAUSE_MS) setToday(isoDay(new Date()))
+    }
     const timer = setInterval(check, 60_000)
     window.addEventListener('focus', check)
     return () => {
       clearInterval(timer)
       window.removeEventListener('focus', check)
     }
-  }, [])
+  }, [lastTyped])
   return today
 }
 
@@ -96,10 +104,13 @@ export function OneLineView({ isActive }: { isActive: boolean }): JSX.Element {
   const vaultSettings = useStore((s) => s.vaultSettings)
   const keymapOverrides = useStore((s) => s.keymapOverrides)
   const vimMode = useStore((s) => s.vimMode)
-  const writeOneLine = useStore((s) => s.writeOneLine)
+  const draftOneLine = useStore((s) => s.draftOneLine)
+  const saveOneLines = useStore((s) => s.saveOneLines)
+  const root = useStore((s) => s.vault?.root ?? null)
   const setFocusedPanel = useStore((s) => s.setFocusedPanel)
 
-  const today = useToday()
+  const lastTyped = useRef(0)
+  const today = useToday(lastTyped)
   const [day, setDay] = useState(today)
   /** Lines by day, for every year read so far. Null until the first read. */
   const [days, setDays] = useState<Map<string, string> | null>(null)
@@ -114,15 +125,17 @@ export function OneLineView({ isActive }: { isActive: boolean }): JSX.Element {
   /** The day whose line was just finished, for it to settle into the list. */
   const [justWritten, setJustWritten] = useState<string | null>(null)
   /** A day whose line could not be written. */
-  const [failed, setFailed] = useState<string | null>(null)
+  const failed = useStore(
+    (s) => Object.values(s.oneLineDrafts).find((d) => d.failed && d.root === root)?.iso ?? null
+  )
+  /** What is typed for the day and not written yet. */
+  const unwritten = useStore((s) => s.oneLineDrafts[oneLineDraftKey(root, day)]?.text)
   /** The line being read while looking back; null on the writing page. */
   const [lookingAt, setLookingAt] = useState<string | null>(null)
 
   const rootRef = useRef<HTMLDivElement | null>(null)
   const lineRef = useRef<HTMLTextAreaElement | null>(null)
   const placeRef = useRef<HTMLInputElement | null>(null)
-  /** What was typed and not written yet, by day. */
-  const pending = useRef(new Map<string, Unwritten>())
   /** Where finishing an older line goes: back to the page it was opened from. */
   const cameFrom = useRef<'today' | 'looking back' | null>(null)
   const daysRef = useRef<Map<string, string>>(new Map())
@@ -135,7 +148,7 @@ export function OneLineView({ isActive }: { isActive: boolean }): JSX.Element {
 
   const loaded = days !== null
   const saved = days?.get(day) ?? ''
-  const settled = loaded && saved !== '' && !editing
+  const settled = loaded && saved !== '' && !editing && unwritten === undefined
   const order = useMemo(() => writtenDays(days ?? new Map()), [days])
   // Where the last line written on its own day was: most days are spent where
   // the one before was, so today starts there and is only changed on the move.
@@ -148,20 +161,12 @@ export function OneLineView({ isActive }: { isActive: boolean }): JSX.Element {
   const dayRef = useRef(day)
   dayRef.current = day
 
-  // Today moved on overnight: a page left on it follows, unless mid-line.
-  const lastToday = useRef(today)
-  useEffect(() => {
-    if (lastToday.current === today) return
-    const wasToday = day === lastToday.current
-    lastToday.current = today
-    if (wasToday && !pending.current.has(day)) {
-      setEditing(false)
-      setDay(today)
-    }
-  }, [today, day])
-
   const yearNotes = useMemo(() => oneLineNotes(notes, vaultSettings), [notes, vaultSettings])
   const viewedYear = Number(day.slice(0, 4))
+  // A year note open in the editor is ahead of the one on disk.
+  const openBodies = useStore((s) =>
+    yearNotes.map(({ note }) => s.noteContents[note.path]?.body ?? '').join('\0')
+  )
 
   // Read each year note once per version of it. The viewed year is read even
   // when the listing does not have it: a restored tab can come up before the
@@ -170,7 +175,10 @@ export function OneLineView({ isActive }: { isActive: boolean }): JSX.Element {
   useEffect(() => {
     let cancelled = false
     const wanted = new Map(
-      yearNotes.map(({ year, note }) => [year, { path: note.path, version: `${note.path}:${note.updatedAt}` }])
+      yearNotes.map(({ year, note }) => [year, {
+        path: note.path,
+        version: `${note.path}:${note.updatedAt}:${useStore.getState().noteContents[note.path]?.body ?? ''}`
+      }])
     )
     if (!wanted.has(viewedYear)) {
       const path = oneLineNotePath(viewedYear, vaultSettings)
@@ -186,7 +194,8 @@ export function OneLineView({ isActive }: { isActive: boolean }): JSX.Element {
               const open = useStore.getState().noteContents[path]?.body
               return { year, version, body: open ?? (await window.zen.readNote(path)).body }
             } catch {
-              return { year, version, body: '' }
+              // A listed note that would not open is asked for again.
+              return { year, version: yearNotes.some((n) => n.year === year) ? '' : version, body: '' }
             }
           })
       )
@@ -215,107 +224,100 @@ export function OneLineView({ isActive }: { isActive: boolean }): JSX.Element {
     return () => {
       cancelled = true
     }
-  }, [yearNotes, viewedYear, vaultSettings])
+  }, [yearNotes, openBodies, viewedYear, vaultSettings])
 
-  // The field shows the stored line, except while it holds something newer.
+  // The field shows the stored line, except while it holds something newer. That
+  // can gain a line from another device, once a save has found one there.
   useEffect(() => {
-    if (pending.current.has(day)) return
     // A save trims the line. What is on screen keeps its trailing space, which
     // the next word is about to need.
-    setDraft((shown) => (normalizeOneLine(shown) === saved ? shown : saved))
-  }, [day, saved])
+    setDraft((shown) => unwritten ?? (normalizeOneLine(shown) === saved ? shown : saved))
+  }, [day, saved, unwritten])
 
-  const flush = useCallback(async (): Promise<void> => {
-    let unsaved: string | null = null
-    for (const [iso, work] of [...pending.current]) {
-      // More may be typed while this is written; that is the next save's.
-      const done = (): void => {
-        if (pending.current.get(iso) === work) pending.current.delete(iso)
-      }
-      // Typed in a vault that is no longer open: never write it into this one.
-      if ((useStore.getState().vault?.root ?? null) !== work.root) {
-        done()
-        continue
-      }
-      const before = daysRef.current.get(iso) ?? ''
-      const stamp = stampsRef.current.get(iso)
-      const place =
-        work.place === undefined ? (stamp?.place ?? null) : normalizeOneLinePlace(work.place)
-      const text = normalizeOneLine(work.text)
-      if (text === before && (!text || place === (stamp?.place ?? null))) {
-        done()
-        continue
-      }
-      writes.current += 1
-      const written = await writeOneLine(iso, work.text, before, work)
-      writes.current += 1
-      if (written === null) {
-        unsaved = iso
-        continue
-      }
-      done()
-      const next = new Map(daysRef.current)
-      if (written) next.set(iso, written)
-      else next.delete(iso)
-      daysRef.current = next
-      setDays(next)
-      const nextStamps = new Map(stampsRef.current)
-      const time = before ? (stamp?.time ?? null) : work.time
-      if (written && (time || place)) nextStamps.set(iso, { time, place })
-      else nextStamps.delete(iso)
-      stampsRef.current = nextStamps
-      setStamps(nextStamps)
-    }
-    setFailed(unsaved)
-  }, [writeOneLine])
-
-  // One write at a time, so a line's second save starts from its first.
-  const queue = useRef<Promise<void>>(Promise.resolve())
-  const save = useCallback((): Promise<void> => {
-    queue.current = queue.current.then(flush, flush)
-    return queue.current
-  }, [flush])
+  useEffect(
+    () =>
+      useStore.subscribe(({ oneLineWritten: written }, before) => {
+        if (!written || written === before.oneLineWritten) return
+        writes.current += 1
+        const { iso, text, time, place } = written
+        const had = stampsRef.current.get(iso)
+        const wasWritten = daysRef.current.has(iso)
+        const changed = <T,>(map: ReadonlyMap<string, T>, value: T | null): Map<string, T> => {
+          const next = new Map(map)
+          if (value) next.set(iso, value)
+          else next.delete(iso)
+          return next
+        }
+        const stamp = {
+          time: wasWritten ? (had?.time ?? null) : time,
+          place: place === undefined ? (had?.place ?? null) : normalizeOneLinePlace(place)
+        }
+        daysRef.current = changed(daysRef.current, text || null)
+        stampsRef.current = changed(stampsRef.current, text && (stamp.time || stamp.place) ? stamp : null)
+        setDays(daysRef.current)
+        setStamps(stampsRef.current)
+      }),
+    []
+  )
 
   const autosave = useRef<ReturnType<typeof setTimeout>>()
   const type = (text: string, newPlace?: string): void => {
+    lastTyped.current = Date.now()
     setDraft(text)
     setWriting(true)
     setEditing(true)
     if (newPlace !== undefined) setTypedPlace({ iso: day, text: newPlace })
-    // Only a line written on its own day has a time worth keeping.
-    const now = new Date()
-    const time = pending.current.get(day)?.time ?? (day === isoDay(now) ? clockTime(now) : null)
-    // A new line takes the place on show; a written one keeps its own until
-    // another is typed.
     const typed = newPlace ?? (typedPlace?.iso === day ? typedPlace.text : undefined)
-    pending.current.set(day, {
-      text,
-      time,
-      place: typed ?? (saved ? undefined : place),
-      root: useStore.getState().vault?.root ?? null
-    })
+    const now = new Date()
+    draftOneLine(
+      day,
+      {
+        text,
+        // Only a line written on its own day has a time worth keeping.
+        time: day === isoDay(now) ? clockTime(now) : null,
+        // A new line takes the place on show; a written one keeps its own until
+        // another is typed.
+        place: typed ?? (saved ? undefined : place)
+      },
+      saved
+    )
     clearTimeout(autosave.current)
-    autosave.current = setTimeout(() => void save(), AUTOSAVE_MS)
+    // Clearing a line is often the start of writing it again, which should not
+    // cost it its time and place: it is taken out when the page is left.
+    if (text.trim()) autosave.current = setTimeout(() => void saveOneLines(), AUTOSAVE_MS)
   }
 
-  const finish = useCallback((): void => {
+  const finish = useCallback((): Promise<void> => {
     clearTimeout(autosave.current)
     setWriting(false)
-    void save()
-  }, [save])
+    return saveOneLines()
+  }, [saveOneLines])
+
+  // Today moved on overnight: a page left on it follows.
+  const lastToday = useRef(today)
+  useEffect(() => {
+    if (lastToday.current === today) return
+    const wasToday = day === lastToday.current
+    lastToday.current = today
+    if (!wasToday) return
+    void finish()
+    setEditing(false)
+    setDay(today)
+  }, [today, day, finish])
 
   useEffect(
     () => () => {
       clearTimeout(autosave.current)
-      void save()
+      void saveOneLines()
     },
-    [save]
+    [saveOneLines]
   )
 
   const goTo = useCallback(
     (iso: string): void => {
-      if (iso > isoDay(new Date())) return
-      finish()
+      // A line from a time zone ahead can be dated tomorrow.
+      if (iso > isoDay(new Date()) && !daysRef.current.has(iso)) return
+      void finish()
       cameFrom.current = null
       setLookingAt(null)
       setEditing(false)
@@ -327,8 +329,7 @@ export function OneLineView({ isActive }: { isActive: boolean }): JSX.Element {
 
   const lookBack = useCallback((): void => {
     // Finishing first, so a line still being typed is among those looked at.
-    finish()
-    void queue.current.then(() => {
+    void finish().then(() => {
       setLookingAt(lookBackFrom(writtenDays(daysRef.current), day))
       requestAnimationFrame(() => rootRef.current?.focus({ preventScroll: true }))
     })
@@ -352,7 +353,7 @@ export function OneLineView({ isActive }: { isActive: boolean }): JSX.Element {
       const from = lookingAt ? 'looking back' : iso === dayRef.current ? cameFrom.current : 'today'
       flushSync(() => {
         goTo(iso)
-        setDraft(pending.current.get(iso)?.text ?? daysRef.current.get(iso) ?? '')
+        setDraft(unwrittenFor(iso) ?? daysRef.current.get(iso) ?? '')
       })
       cameFrom.current = from
       write()
@@ -362,13 +363,13 @@ export function OneLineView({ isActive }: { isActive: boolean }): JSX.Element {
 
   /** Enter or Escape: the line is done, and takes its place in the list. */
   const settle = useCallback((): void => {
-    finish()
+    const written = finish()
     rootRef.current?.focus({ preventScroll: true })
-    void queue.current.then(() => {
+    void written.then(() => {
       // Still on that day, not typing again, and nothing left unsaved: a line
       // that could not be written stays in the field where it can be seen.
       if (dayRef.current !== day || document.activeElement === lineRef.current) return
-      if (pending.current.has(day)) return
+      if (unwrittenFor(day) !== undefined) return
       if (daysRef.current.has(day)) setTypedPlace(null)
       if (cameFrom.current === 'looking back') {
         cameFrom.current = null
@@ -403,7 +404,7 @@ export function OneLineView({ isActive }: { isActive: boolean }): JSX.Element {
       performance.now() - tappedButton.current < 500 ||
       (e.relatedTarget instanceof Element && e.relatedTarget.closest('button') !== null)
     if (!tapped && document.hasFocus() && matchMedia('(pointer: coarse)').matches) settle()
-    else finish()
+    else void finish()
   }
 
   // The line is a textarea so a long one wraps; it is as tall as its text.
@@ -421,11 +422,14 @@ export function OneLineView({ isActive }: { isActive: boolean }): JSX.Element {
   }, [draft, loaded, reading, settled])
 
   // Opening the view is for writing: today's empty line takes the caret, a day
-  // already written takes only the keyboard.
+  // already written takes only the keyboard. On a phone the caret is a keyboard
+  // over half the page, so coming back to it (Back, a restored launch) only shows it.
   const takeKeyboard = useCallback((): void => {
+    const asked = takeOneLineAsk()
     const active = document.activeElement
     if (active && active !== document.body) return
-    if (daysRef.current.get(isoDay(new Date()))) rootRef.current?.focus({ preventScroll: true })
+    const toRead = !asked && hostOpensNotesToRead()
+    if (toRead || daysRef.current.get(isoDay(new Date()))) rootRef.current?.focus({ preventScroll: true })
     else write()
   }, [write])
 
@@ -449,13 +453,13 @@ export function OneLineView({ isActive }: { isActive: boolean }): JSX.Element {
   useEffect(() => {
     if (!isActive) return
     const handler = (e: KeyboardEvent): void => {
-      if (isAppOverlayOpen()) return
+      if (isOverlayOrDialogOpen()) return
       const focusedPanel = useStore.getState().focusedPanel
       if (focusedPanel !== null && focusedPanel !== 'editor') return
       const target = e.target instanceof HTMLElement ? e.target : null
       if (
         target &&
-        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+        (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable)
       ) {
         return
       }
@@ -523,7 +527,7 @@ export function OneLineView({ isActive }: { isActive: boolean }): JSX.Element {
       {failed === day && !reading
         ? "This line isn't saved yet."
         : `The line for ${format(failed, { month: 'long', day: 'numeric' })} isn't saved yet.`}
-      <Button variant="ghost" onClick={() => void save()}>
+      <Button variant="ghost" onClick={() => void saveOneLines()}>
         Try again
       </Button>
     </p>

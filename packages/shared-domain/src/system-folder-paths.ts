@@ -22,6 +22,11 @@ const RESERVED_ROOT_NAMES = new Set([
   'comments'
 ])
 
+/** Whether a folder at the top of the vault is one of ZenNotes' own. */
+export function isReservedRootName(name: string): boolean {
+  return RESERVED_ROOT_NAMES.has(name.toLowerCase())
+}
+
 const INVALID_CHARS_RE = /[\\:*?"<>|#^\[\]<>]/
 
 function normalizeSystemFolderPath(value: unknown): string | null {

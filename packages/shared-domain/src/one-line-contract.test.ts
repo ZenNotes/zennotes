@@ -1,12 +1,14 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
+  isOneLineFolderTaken,
   mergeOneLine,
   normalizeOneLineName,
   normalizeOneLineSettings,
   ONE_LINE_FOLDER,
   parseOneLines,
   parseOneLineStamps,
+  rebaseOneLine,
   rewriteOneLineForRename,
   setOneLine
 } from './one-line'
@@ -30,11 +32,17 @@ describe('the one line a day contract', () => {
   it.each(contract.merge)('merges: $id', ({ current, previous, next, expected }) => {
     expect(mergeOneLine(current, previous, next)).toBe(expected)
   })
+  it.each(contract.rebase)('rebases: $id', ({ sent, stored, typed, expected }) => {
+    expect(rebaseOneLine(sent, stored, typed)).toBe(expected)
+  })
   it.each(contract.names)('names: $typed', ({ typed, expected }) => {
     expect(normalizeOneLineName(typed)).toBe(expected)
   })
   it.each(contract.folders)('settings: $setting', ({ setting, expected }) => {
     expect(normalizeOneLineSettings(setting)?.folder ?? null).toBe(expected)
+  })
+  it.each(contract.taken)('is another folder: $folder', ({ folder, settings, expected }) => {
+    expect(isOneLineFolderTaken(folder, settings)).toBe(expected)
   })
   it.each(contract.rename)('renames: $id', ({ folder, area, from, to, expected }) => {
     const setting = folder ? { folder } : undefined

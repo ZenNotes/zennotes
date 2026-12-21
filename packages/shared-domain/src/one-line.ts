@@ -8,11 +8,15 @@
  * written on its own day. The place is whatever the writer calls where they
  * were. Either can stand alone (`(21:14)`, `(@ Lisbon)`) or be missing. The
  * brackets tell them from a line that opens with a time of its own
- * (`14:30 dentist`).
+ * (`14:30 dentist`). A line whose own text opens that way in brackets
+ * (`(14:30) dentist`) is kept with a Markdown backslash before them.
  *
  * The note is the user's. Everything in it that is not one of these bullets
- * (a heading, a paragraph, a bullet of their own) is left exactly as it is.
+ * (a heading, a paragraph, a bullet of their own, what they wrote under a day,
+ * a code block) is left exactly as it is.
  */
+import type { NoteFolder } from '@zennotes/bridge-contract/ipc'
+import { isReservedRootName, systemFolderForDirName } from './system-folder-paths'
 
 // The pseudo-path that opens the view as a tab, like `zen://atlas`.
 export const ONE_LINE_TAB_PATH = 'zen://one-line'
@@ -26,7 +30,10 @@ export function isOneLineTabPath(path: string | null | undefined): boolean {
 export const ONE_LINE_FOLDER = 'One line a day'
 
 const ENTRY =
-  /^\s*[-*+] (\d{4}-\d{2}-\d{2})(?:[ \t]+\((?:((?:[01]\d|2[0-3]):[0-5]\d)(?: @ ([^()]+))?|@ ([^()]+))\))?(?:[ \t]+(.*))?$/
+  /^(\s*[-*+]) (\d{4}-\d{2}-\d{2})(?:[ \t]+\((?:((?:[01]\d|2[0-3]):[0-5]\d)(?: @ ([^()]+))?|@ ([^()]+))\))?(?:[ \t]+(.*))?$/
+/** Text that opens with what would read as a time and place. */
+const LIKE_A_STAMP = /^\((?:(?:[01]\d|2[0-3]):[0-5]\d(?: @ [^()]+)?|@ [^()]+)\)(?: |$)/
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/
 
 const PLACE_MAX_LENGTH = 60
 const NAME_MAX_LENGTH = 64
@@ -77,15 +84,19 @@ export function normalizeOneLinePlace(place: string | null | undefined): string 
   return [...cleaned].slice(0, PLACE_MAX_LENGTH).join('').trim() || null
 }
 
-/** A name the journal's folder can have on every system, or null when nothing
- *  usable was typed. */
+/** Names Windows keeps for devices, with or without an extension. */
+const DEVICE_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i
+
+/** A name the journal's folder can have on every system, or null for one that
+ *  no cleaning up makes usable. */
 export function normalizeOneLineName(name: string): string | null {
   const cleaned = name
     // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, ' ')
     .replace(/\s+/g, ' ')
     .replace(/^[. ]+/, '')
-  return [...cleaned].slice(0, NAME_MAX_LENGTH).join('').replace(/[. ]+$/, '') || null
+  const usable = [...cleaned].slice(0, NAME_MAX_LENGTH).join('').replace(/[. ]+$/, '')
+  return usable && !DEVICE_NAME.test(usable) ? usable : null
 }
 
 /** `VaultSettings.oneLine`. `folder` is a path inside the main notes area, so it
@@ -107,12 +118,33 @@ export function normalizeOneLineSettings(raw: unknown): { folder: string } | und
   return cleaned === ONE_LINE_FOLDER ? undefined : { folder: cleaned }
 }
 
+/** Settings as a server is sent them. One that finds no `oneLine` keeps the
+ *  name it has, for the apps that do not know about it, so the first name is
+ *  said out loud. */
+export function sayOneLine<T extends { oneLine?: OneLineSettings }>(settings: T): T {
+  return { ...settings, oneLine: settings.oneLine ?? {} }
+}
+
 interface WithOneLine {
   oneLine?: OneLineSettings
+  primaryNotesLocation?: 'inbox' | 'root'
+  systemFolderPaths?: Partial<Record<NoteFolder, string>>
+}
+
+/** Whether a folder in the main notes area is really another one: with the notes
+ *  at the top of the vault, a journal called Trash would be the trash. */
+export function isOneLineFolderTaken(
+  folder: string,
+  settings: Omit<WithOneLine, 'oneLine'> | null | undefined
+): boolean {
+  if (settings?.primaryNotesLocation !== 'root') return false
+  const top = folder.split('/')[0]
+  return systemFolderForDirName(top, settings.systemFolderPaths) !== null || isReservedRootName(top)
 }
 
 export function oneLineFolder(settings: WithOneLine | null | undefined): string {
-  return normalizeOneLineSettings(settings?.oneLine)?.folder ?? ONE_LINE_FOLDER
+  const folder = normalizeOneLineSettings(settings?.oneLine)?.folder
+  return folder && !isOneLineFolderTaken(folder, settings) ? folder : ONE_LINE_FOLDER
 }
 
 /** What the journal is called: its folder's own name. */
@@ -131,24 +163,51 @@ export function rewriteOneLineForRename(
 ): OneLineSettings | undefined {
   const folder = oneLineFolder({ oneLine })
   if (area !== 'inbox' || !oldSubpath || !newSubpath) return oneLine
-  if (folder !== oldSubpath && !folder.startsWith(`${oldSubpath}/`)) return oneLine
+  // Without case, as the folder itself is found.
+  if (!`${folder}/`.toLowerCase().startsWith(`${oldSubpath}/`.toLowerCase())) return oneLine
   return normalizeOneLineSettings({ folder: newSubpath + folder.slice(oldSubpath.length) })
 }
 
 interface OneLineEntry extends OneLineStamp {
+  /** The bullet as it is written, with its indent. */
+  bullet: string
   iso: string
   text: string
 }
 
 function entryOf(line: string, year: number): OneLineEntry | null {
-  const match = ENTRY.exec(line)
-  if (!match || Number(match[1].slice(0, 4)) !== year || !dayFromIso(match[1])) return null
+  const match = ENTRY.exec(line.replace(/\r$/, ''))
+  if (!match || Number(match[2].slice(0, 4)) !== year || !dayFromIso(match[2])) return null
+  const time = match[3] ?? null
+  const place = normalizeOneLinePlace(match[4] ?? match[5])
+  const text = normalizeOneLine(match[6] ?? '')
   return {
-    iso: match[1],
-    time: match[2] ?? null,
-    place: normalizeOneLinePlace(match[3] ?? match[4]),
-    text: normalizeOneLine(match[5] ?? '')
+    bullet: match[1],
+    iso: match[2],
+    time,
+    place,
+    text: !time && !place && text[0] === '\\' && LIKE_A_STAMP.test(text.slice(1)) ? text.slice(1) : text
   }
+}
+
+/** What each line of a note says, null for one that is not a day's: a bullet in
+ *  a code block is code. A block that is never closed is not taken for one, so
+ *  a stray fence cannot hide the days under it. */
+function entriesOf(lines: readonly string[], year: number): Array<OneLineEntry | null> {
+  const entries = lines.map((line) => entryOf(line, year))
+  for (let i = 0; i < lines.length; i += 1) {
+    const open = FENCE.exec(lines[i].replace(/\r$/, ''))
+    if (!open || (open[1][0] === '`' && open[2].includes('`'))) continue
+    const end = lines.findIndex((line, at) => {
+      if (at <= i) return false
+      const close = FENCE.exec(line.replace(/\r$/, ''))
+      return close?.[1].startsWith(open[1]) === true && close[2].trim() === ''
+    })
+    if (end === -1) continue
+    entries.fill(null, i, end)
+    i = end
+  }
+  return entries
 }
 
 /**
@@ -158,8 +217,7 @@ function entryOf(line: string, year: number): OneLineEntry | null {
  */
 export function parseOneLines(body: string, year: number): Map<string, string> {
   const days = new Map<string, string>()
-  for (const line of body.split(/\r?\n/)) {
-    const entry = entryOf(line, year)
+  for (const entry of entriesOf(body.split('\n'), year)) {
     if (!entry || !entry.text) continue
     const before = days.get(entry.iso)
     days.set(entry.iso, before ? `${before} ${entry.text}` : entry.text)
@@ -170,8 +228,7 @@ export function parseOneLines(body: string, year: number): Map<string, string> {
 /** When and where each day's line was written, for the days that say. */
 export function parseOneLineStamps(body: string, year: number): Map<string, OneLineStamp> {
   const stamps = new Map<string, OneLineStamp>()
-  for (const line of body.split(/\r?\n/)) {
-    const entry = entryOf(line, year)
+  for (const entry of entriesOf(body.split('\n'), year)) {
     if (!entry?.text || (!entry.time && !entry.place)) continue
     const first = stamps.get(entry.iso)
     stamps.set(entry.iso, {
@@ -182,57 +239,89 @@ export function parseOneLineStamps(body: string, year: number): Map<string, OneL
   return stamps
 }
 
-/** Write one day into a year note, in date order. Empty text takes the day out.
- *  `time` goes on a new line only: changing a line later keeps the time it was
- *  written, and does not make one up for a line that never had one. `place`
- *  replaces the line's place, or leaves it alone when it is undefined. */
+/** The line after a day's own: past what the user wrote under it. */
+function endOfDay(
+  lines: readonly string[],
+  entries: ReadonlyArray<OneLineEntry | null>,
+  at: number
+): number {
+  let end = at + 1
+  for (let i = end; i < lines.length && !entries[i]; i += 1) {
+    if (/^[ \t]+\S/.test(lines[i])) end = i + 1
+    else if (lines[i].trim() !== '') break
+  }
+  return end
+}
+
+/** Write one day into a year note, in date order, whichever way the note runs.
+ *  Empty text takes the day out, down to its date if there is more under it. `time` goes on a new line only: changing a line
+ *  later keeps the time it was written, and does not make one up for a line that
+ *  never had one. `place` replaces the line's place, or leaves it alone when it
+ *  is undefined. */
 export function setOneLine(
   body: string,
   iso: string,
   text: string,
   stamp: Partial<OneLineStamp> = {}
 ): string {
-  const year = Number(iso.slice(0, 4))
-  const eol = body.includes('\r\n') ? '\r\n' : '\n'
-  const lines = body.split(/\r?\n/)
+  const lines = body.split('\n')
+  const entries = entriesOf(lines, Number(iso.slice(0, 4)))
   const entry = normalizeOneLine(text)
-  const own: number[] = []
-  let ownTime: string | null = null
-  let ownPlace: string | null = null
-  let before = -1
-  let after = -1
-  lines.forEach((line, i) => {
-    const found = entryOf(line, year)
-    if (!found) return
-    if (found.iso === iso) {
-      own.push(i)
-      ownTime ??= found.time
-      ownPlace ??= found.place
-    } else if (found.iso < iso) before = i
-    else if (after === -1) after = i
-  })
+  const own = entries.flatMap((found, i) => (found?.iso === iso ? [i] : []))
+  const others = entries.flatMap((found, i) => (found && found.iso !== iso ? [i] : []))
+  const day = (i: number): string => entries[i]!.iso
 
-  const time = own.length > 0 ? ownTime : stamp.time
-  const place = stamp.place === undefined ? ownPlace : normalizeOneLinePlace(stamp.place)
+  const time =
+    own.length > 0 ? own.map((i) => entries[i]!.time).find((t) => t !== null) : stamp.time
+  const place =
+    stamp.place === undefined
+      ? own.map((i) => entries[i]!.place).find((p) => p !== null)
+      : normalizeOneLinePlace(stamp.place)
   const about = [time, place && `@ ${place}`].filter(Boolean).join(' ')
-  const written = entry ? `- ${iso} ${about ? `(${about}) ` : ''}${entry}` : null
+  const said = about ? `(${about}) ${entry}` : LIKE_A_STAMP.test(entry) ? `\\${entry}` : entry
+  /** The new line, with the bullet and the line ending of the one it goes by. */
+  const written = (by: number): string =>
+    `${entries[by]!.bullet} ${iso} ${said}${lines[by].endsWith('\r') ? '\r' : ''}`
 
   if (own.length > 0) {
-    const next = lines.flatMap((line, i) => {
-      if (!own.includes(i)) return [line]
-      return i === own[0] && written ? [written] : []
-    })
-    return next.join(eol)
+    const kept = lines
+      .flatMap((line, i) => {
+        if (entries[i]?.iso !== iso) return [line]
+        if (i === own[0] && entry) return [written(i)]
+        // What is under a day that goes would end up under the one before it,
+        // so that day keeps its date.
+        if (endOfDay(lines, entries, i) === i + 1) return []
+        return [`${entries[i]!.bullet} ${iso}${line.endsWith('\r') ? '\r' : ''}`]
+      })
+      .join('\n')
+    // With the last line gone, half of the ending before it would be left.
+    return body.endsWith('\r') ? kept : kept.replace(/\r$/, '')
   }
-  if (!written) return body
-  if (before !== -1) lines.splice(before + 1, 0, written)
-  else if (after !== -1) lines.splice(after, 0, written)
-  else {
-    while (lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop()
-    if (lines.length > 0) lines.push('')
-    lines.push(written, '')
+  if (!entry) return body
+  if (others.length === 0) {
+    const eol = body.includes('\r\n') ? '\r\n' : '\n'
+    const kept = body.trim() && body.replace(/\r?\n\s*$/, '')
+    return `${kept}${kept && eol + eol}- ${iso} ${said}${eol}`
   }
-  return lines.join(eol)
+  const newestFirst = day(others[0]) > day(others[others.length - 1])
+  const next = newestFirst
+    ? others.find((i) => day(i) < iso)
+    : others.some((i) => day(i) < iso)
+      ? undefined
+      : others[0]
+  if (next !== undefined) {
+    lines.splice(next, 0, written(next))
+    return lines.join('\n')
+  }
+  const after = newestFirst ? others[others.length - 1] : others.filter((i) => day(i) < iso).pop()!
+  const at = endOfDay(lines, entries, after)
+  const line = written(after)
+  // A last line with nothing after it has no ending of its own to copy.
+  if (at === lines.length && body.includes('\r\n') && !lines[at - 1].endsWith('\r')) {
+    lines[at - 1] += '\r'
+    lines.push(line)
+  } else lines.splice(at, 0, line)
+  return lines.join('\n')
 }
 
 /**
@@ -245,6 +334,18 @@ export function mergeOneLine(current: string, previous: string, next: string): s
   const wanted = normalizeOneLine(next)
   if (!stored || stored === wanted || stored === normalizeOneLine(previous)) return wanted
   return wanted ? `${stored} ${wanted}` : stored
+}
+
+/**
+ * What was typed while a save was out, on top of what that save stored. It
+ * stored more than it was `sent` when the note had moved on; the newer text was
+ * typed without seeing that part, and gets it too.
+ */
+export function rebaseOneLine(sent: string, stored: string, typed: string): string {
+  const line = normalizeOneLine(sent)
+  if (stored === line || (line && !stored.endsWith(` ${line}`))) return typed
+  const arrived = line ? stored.slice(0, -line.length) : stored && `${stored} `
+  return arrived + typed
 }
 
 /** The last lines written before a day, newest first. */
