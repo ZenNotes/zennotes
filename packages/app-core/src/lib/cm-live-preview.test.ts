@@ -222,18 +222,21 @@ describe('livePreviewPlugin', () => {
     view.destroy()
   })
 
-  it('reserves each folded marker’s literal width as the caret changes lines', () => {
+  it('folds each marker one character at a time as the caret changes lines', () => {
+    // CodeMirror resolves a widget to its start or end only, so a column needs
+    // a widget of its own for the caret to land on it (#1177).
     const markers = ['[ ]', '[x]', '[X]', '[/]', '[-]', '[>]']
     const doc = 'Intro\n\n' + markers.map((marker) => '- ' + marker + ' task').join('\n')
     const view = mountEditor(doc, 0)
     const folded = () => [...view.dom.querySelectorAll<HTMLElement>('[data-task-source]')]
       .map((widget) => widget.dataset.taskSource)
+    const chars = (list: string[]) => list.flatMap((marker) => [...marker])
     try {
-      expect(folded()).toEqual(markers)
+      expect(folded()).toEqual(chars(markers))
       view.dispatch({ selection: { anchor: doc.indexOf('task') } })
-      expect(folded()).toEqual(markers.slice(1))
+      expect(folded()).toEqual(chars(markers.slice(1)))
       view.dispatch({ selection: { anchor: doc.lastIndexOf('task') } })
-      expect(folded()).toEqual(markers.slice(0, -1))
+      expect(folded()).toEqual(chars(markers.slice(0, -1)))
     } finally {
       view.destroy()
     }

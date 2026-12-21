@@ -100,7 +100,7 @@ async function seedVault(vaultRoot) {
   )
   await writeFile(
     join(vaultRoot, secondPath),
-    '# Second Note\n\nSecond body\n\n- [ ] something first\n- [ ] something other\n'
+    '# Second Note\n\nSecond body\n\n- [ ] something first\n- [ ] something other\n- [x] done\n- [>] sent on\n- [-] dropped\n- [/] started\n'
   )
 }
 
@@ -678,6 +678,28 @@ async function main() {
       start?.text.endsWith('first') && down?.text.endsWith('other') && back?.text === start.text &&
         [start, down, back].every((point) => point.before === '- [ ] something'),
       JSON.stringify({ start, down, back })
+    )
+
+    // Every column of the marker itself, on every kind of marker, down and back
+    // up. A marker folded into one box has no middle column to land on (#1177).
+    const drifted = []
+    for (let column = 0; column <= 6; column++) {
+      await clickExpression(client, lineExpression('something first'))
+      await press(client, 'Home', { windowsVirtualKeyCode: 36 })
+      for (let i = 0; i < column; i++) await press(client, 'ArrowRight', { windowsVirtualKeyCode: 39 })
+      const visited = []
+      for (const key of [...Array(5).fill('ArrowDown'), ...Array(5).fill('ArrowUp')]) {
+        await press(client, key, { windowsVirtualKeyCode: key === 'ArrowDown' ? 40 : 38 })
+        const caret = await taskCaret()
+        visited.push(caret?.text)
+        if (caret?.before !== caret?.text.slice(0, column)) drifted.push({ column, key, caret })
+      }
+      if (new Set(visited).size !== 6) drifted.push({ column, visited })
+    }
+    check(
+      'Up and Down keep every column inside a task marker',
+      drifted.length === 0,
+      JSON.stringify(drifted.slice(0, 4))
     )
 
     await press(client, 'Tab', { code: 'Tab', ctrl: true })

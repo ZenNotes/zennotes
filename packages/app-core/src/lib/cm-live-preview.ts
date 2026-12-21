@@ -36,6 +36,7 @@ import { openAssetInTab, pinPdfReferenceAt } from './asset-tab-location'
 import { openVaultAssetExternally } from './external-file-link'
 import { canShowPdfInline } from './pdf-inline'
 import { checkOffTaskAtMarker } from './cm-task-recurrence'
+import { foldTaskMarker } from './cm-task-source'
 import {
   getExcalidrawPreview,
   parseEmbedSizeHint,
@@ -1156,7 +1157,7 @@ class TaskCheckboxWidget extends WidgetType {
   toDOM(view: EditorView): HTMLElement {
     const wrap = document.createElement('span')
     wrap.className = 'cm-task-checkbox'
-    wrap.dataset.taskSource = this.marker
+    wrap.dataset.taskSource = this.marker[1]
     wrap.setAttribute('contenteditable', 'false')
 
     if (this.marker === '[>]') {
@@ -1221,7 +1222,7 @@ class ForwardedMarkerWidget extends WidgetType {
     // with the checkbox column regardless of the arrow glyph's font metrics.
     const span = document.createElement('span')
     span.className = 'cm-task-forwarded'
-    span.dataset.taskSource = '[>]'
+    span.dataset.taskSource = '>'
     span.title = 'Forwarded to another note'
     span.setAttribute('contenteditable', 'false')
     return span
@@ -1236,7 +1237,7 @@ class CancelledMarkerWidget extends WidgetType {
   toDOM(): HTMLElement {
     const span = document.createElement('span')
     span.className = 'cm-task-cancelled-marker'
-    span.dataset.taskSource = '[-]'
+    span.dataset.taskSource = '-'
     span.title = 'Cancelled'
     span.setAttribute('contenteditable', 'false')
     return span
@@ -1268,7 +1269,7 @@ class InProgressMarkerWidget extends WidgetType {
   toDOM(view: EditorView): HTMLElement {
     const span = document.createElement('span')
     span.className = 'cm-task-in-progress-marker'
-    span.dataset.taskSource = '[/]'
+    span.dataset.taskSource = '/'
     span.title = 'In progress. Click to mark done.'
     span.setAttribute('contenteditable', 'false')
     span.setAttribute('role', 'checkbox')
@@ -1598,11 +1599,7 @@ function computeDecorations(view: EditorView): DecorationSet {
           const before = state.doc.sliceString(markerLine.from, node.from)
           if (/^\s*(?:[-+*]|\d+[.)])[ \t]+$/.test(before)) {
             if (!activeLines.has(markerLine.number) && !replacedLines.has(markerLine.number)) {
-              pending.push({
-                from: node.from,
-                to: node.to,
-                deco: Decoration.replace({ widget: new ForwardedMarkerWidget() })
-              })
+              pending.push(...foldTaskMarker(node.from, '[>]', new ForwardedMarkerWidget()))
             }
             return false
           }
@@ -1619,11 +1616,7 @@ function computeDecorations(view: EditorView): DecorationSet {
               pending.push({ from: node.to, to: markerLine.to, deco: taskCancelledMark })
             }
             if (!activeLines.has(markerLine.number) && !replacedLines.has(markerLine.number)) {
-              pending.push({
-                from: node.from,
-                to: node.to,
-                deco: Decoration.replace({ widget: new CancelledMarkerWidget() })
-              })
+              pending.push(...foldTaskMarker(node.from, '[-]', new CancelledMarkerWidget()))
             }
             return false
           }
@@ -1638,11 +1631,9 @@ function computeDecorations(view: EditorView): DecorationSet {
           const before = state.doc.sliceString(markerLine.from, node.from)
           if (/^\s*(?:[-+*]|\d+[.)])[ \t]+$/.test(before)) {
             if (!activeLines.has(markerLine.number) && !replacedLines.has(markerLine.number)) {
-              pending.push({
-                from: node.from,
-                to: node.to,
-                deco: Decoration.replace({ widget: new InProgressMarkerWidget(node.from) })
-              })
+              pending.push(
+                ...foldTaskMarker(node.from, '[/]', new InProgressMarkerWidget(node.from))
+              )
             }
             return false
           }
@@ -1683,13 +1674,9 @@ function computeDecorations(view: EditorView): DecorationSet {
           // list/quote/heading markers, which also reveal on the active line.
           // Off the line, render the checkbox.
           if (activeLines.has(line)) return
-          pending.push({
-            from: node.from,
-            to: node.to,
-            deco: Decoration.replace({
-              widget: new TaskCheckboxWidget(node.from, markerText)
-            })
-          })
+          pending.push(
+            ...foldTaskMarker(node.from, markerText, new TaskCheckboxWidget(node.from, markerText))
+          )
           return
         }
 

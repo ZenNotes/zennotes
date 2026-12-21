@@ -20,6 +20,7 @@ import { revealedSelectionRanges, sourceRevealChanged } from './cm-source-reveal
 import { calloutGroupFor } from './callout-types'
 import { CALLOUT_HEAD_RE, CalloutFoldChevron } from './cm-callout-fold'
 import { foldedExactly } from './cm-list-fold'
+import { foldTaskSource } from './cm-task-source'
 
 const quoteLine = Decoration.line({ class: 'cm-wq-quote' })
 const quoteInListBody = Decoration.mark({ class: 'cm-wq-quote-body' })
@@ -37,25 +38,6 @@ class BulletWidget extends WidgetType {
   }
   ignoreEvent(): boolean {
     return true
-  }
-}
-
-/** Preserve the bullet's advance when the task folds. Vertical movement
- * hit-tests this row before it reveals the source under the new caret. */
-class TaskBulletWidget extends WidgetType {
-  constructor(private readonly marker: string) {
-    super()
-  }
-
-  eq(other: TaskBulletWidget): boolean {
-    return this.marker === other.marker
-  }
-
-  toDOM(): HTMLElement {
-    const span = document.createElement('span')
-    span.dataset.taskSource = this.marker
-    span.setAttribute('aria-hidden', 'true')
-    return span
   }
 }
 
@@ -280,13 +262,9 @@ function buildDecorations(view: EditorView): DecorationSet {
           if (/^\s*\[[ xX>/-]\]/.test(afterMark)) {
             let to = node.to
             if (state.doc.sliceString(to, to + 1) === ' ') to += 1
-            const marker = state.doc.sliceString(node.from, to)
-            pending.push({
-              from: node.from,
-              to,
-              deco: Decoration.replace({ widget: new TaskBulletWidget(marker) }),
-              line: false
-            })
+            for (const fold of foldTaskSource(node.from, state.doc.sliceString(node.from, to))) {
+              pending.push({ ...fold, line: false })
+            }
             return
           }
           pending.push({ from: node.from, to: node.to, deco: bullet, line: false })

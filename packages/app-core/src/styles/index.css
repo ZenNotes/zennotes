@@ -1923,8 +1923,9 @@ textarea,
 }
 
 /* CodeMirror moves vertically by screen x before the destination reveals its
-   Markdown. Let the font lay out the exact text each widget replaces, including
-   the hidden bullet and space. The glyphs sit over it without adding width. */
+   Markdown. Let the font lay out the exact character each widget replaces, the
+   hidden bullet, space and brackets included. The glyph sits centred over the
+   state character without adding width. */
 .cm-editor [data-task-source]::after {
   content: attr(data-task-source);
   visibility: hidden;

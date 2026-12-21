@@ -140,7 +140,7 @@ describe('wysiwygBlocksPlugin', () => {
     // The task markers' dashes are hidden (no "- [" left in the rendered text).
     expect(view.dom.textContent).not.toContain('- [')
     const spacers = view.dom.querySelectorAll<HTMLElement>('[data-task-source]')
-    expect([...spacers].map((node) => node.dataset.taskSource)).toEqual(['- ', '- '])
+    expect([...spacers].map((node) => node.dataset.taskSource)).toEqual(['-', ' ', '-', ' '])
     view.destroy()
   })
 })
