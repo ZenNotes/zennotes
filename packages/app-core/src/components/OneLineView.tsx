@@ -20,6 +20,7 @@ import { ONE_LINE_OPEN_EVENT, oneLineNotePath, oneLineNotes } from '../lib/one-l
 import type { KeymapId } from '../lib/keymaps'
 import { listViewBindingMatches, listViewKey, listViewYieldsKey } from '../lib/list-view-keys'
 import { isAppOverlayOpen } from '../lib/overlay-open'
+import { watchSoftKeyboard } from '../lib/soft-keyboard'
 import { ChevronLeftIcon, ChevronRightIcon } from './icons'
 import { OneLineLookBack } from './OneLineLookBack'
 import { OneLineStamp } from './OneLineStamp'
@@ -381,26 +382,11 @@ export function OneLineView({ isActive }: { isActive: boolean }): JSX.Element {
     })
   }, [day, finish, goTo])
 
-  // Android can put its keyboard away and leave the field focused: no blur says
-  // so, only the page getting its full height back. It is the full height that
-  // counts, since a keyboard sliding in reports shorter pages than it settles on.
+  // Putting a phone's keyboard away finishes the line, as Enter does.
   const fullPage = useRef({ width: 0, height: 0 })
   useEffect(() => {
-    const viewport = window.visualViewport
-    if (!viewport || !editing || !matchMedia('(pointer: coarse)').matches) return
-    let keyboard = false
-    const measure = (): void => {
-      const { width, height } = viewport
-      // A turned phone is another page.
-      if (width !== fullPage.current.width) fullPage.current = { width, height }
-      else if (height > fullPage.current.height) fullPage.current.height = height
-      const covered = height < fullPage.current.height - 150
-      if (keyboard && !covered) settle()
-      keyboard = covered
-    }
-    measure()
-    viewport.addEventListener('resize', measure)
-    return () => viewport.removeEventListener('resize', measure)
+    if (!editing || !matchMedia('(pointer: coarse)').matches) return
+    return watchSoftKeyboard(window, fullPage.current, settle)
   }, [editing, settle])
 
   /** When a finger last lifted off a button. Safari never focuses the button, so
