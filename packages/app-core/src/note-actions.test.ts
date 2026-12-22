@@ -566,6 +566,34 @@ describe("public note rename", () => {
     expect(s.bridge.renameNote).not.toHaveBeenCalled();
   });
 
+  // #1189: in the GitLab wiki order an open buffer's links are rewritten on
+  // the side after the pipe, never on the label.
+  it("rewrites a late-edited buffer on the note side in a GitLab-order vault", async () => {
+    const s = await publicSetup(),
+      gate = deferred();
+    s.useStore.setState({
+      vaultSettings: {
+        ...s.useStore.getState().vaultSettings,
+        links: { wikilinkOrder: "alias-target" },
+      },
+    });
+    s.bridge.renameNote.mockImplementation(async (path) => {
+      await gate.promise;
+      return s.relocate(path, "inbox/Renamed.md");
+    });
+    const renaming = s.requestRenameNote(s.host, "inbox/One.md");
+    s.answer("Renamed");
+    await vi.waitFor(() => expect(s.bridge.renameNote).toHaveBeenCalled());
+    s.useStore
+      .getState()
+      .updateNoteBody("inbox/Other.md", "Late [[One|x]] and [[Label|One#Heading]].\n");
+    gate.resolve();
+    expect(await renaming).toBe("completed");
+    expect(s.files.get("inbox/Other.md")).toBe(
+      "Late [[One|x]] and [[Label|Renamed#Heading]].\n",
+    );
+  });
+
   it("blocks rename on a failed inbound save and releases the action for retry", async () => {
     const s = await publicSetup();
     vi.spyOn(console, "error").mockImplementation(() => {});

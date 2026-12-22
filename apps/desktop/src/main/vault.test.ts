@@ -2264,6 +2264,27 @@ it('renames note comments and inbound links, including a case-only rename', asyn
 })
 
 
+// #1189: a vault in the GitLab wiki order names the note after the pipe, and
+// the index (which keeps the part before it) must not hide the linking note.
+it('rewrites only the note side of [[label|note]] links in a GitLab-order vault', async () => {
+  const root = await makeTempDir('zennotes-note-rename-gitlab-order-')
+  await ensureVaultLayout(root)
+  const settings = await getVaultSettings(root)
+  await setVaultSettings(root, { ...settings, links: { wikilinkOrder: 'alias-target' } })
+  await writeNote(root, 'inbox/Plan.md', 'A plan.\n')
+  await writeNote(root, 'inbox/x.md', 'The note.\n')
+  await writeNote(root, 'inbox/Links.md', 'See [[Plan|x]] and [[Intro|x#Heading]].\n')
+
+  await renameNote(root, 'inbox/Plan.md', 'Roadmap')
+  expect(await readFile(path.join(root, 'inbox/Links.md'), 'utf8')).toBe(
+    'See [[Plan|x]] and [[Intro|x#Heading]].\n'
+  )
+  await renameNote(root, 'inbox/x.md', 'y')
+  expect(await readFile(path.join(root, 'inbox/Links.md'), 'utf8')).toBe(
+    'See [[Plan|y]] and [[Intro|y#Heading]].\n'
+  )
+})
+
 describe('note lifecycle transactions', () => {
   it.each([
     ['archive', archiveNote, 'inbox/One.md', 'archive/One.md'],

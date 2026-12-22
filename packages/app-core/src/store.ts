@@ -5027,6 +5027,8 @@ let pendingNoteRename: {
   nextPath: string
   title: string
   notesBefore: NoteMeta[]
+  /** The vault's wikilink order (#1189) when the rename started. */
+  wikilinkOrder: WikilinkOrder
   isCurrent: () => boolean
 } | null = null
 
@@ -5042,7 +5044,13 @@ function rewriteRenamingBody(path: string, body: string, folder: NoteFolder): st
     isObsidianExcalidrawMarkdown(body)
   )
     return body
-  return rewriteWikilinksForRename(body, rename.notesBefore, rename.oldPath, rename.title).body
+  return rewriteWikilinksForRename(
+    body,
+    rename.notesBefore,
+    rename.oldPath,
+    rename.title,
+    rename.wikilinkOrder
+  ).body
 }
 
 /** Body writers outside the editor must settle before a file mutation starts. */
@@ -6071,6 +6079,7 @@ export const useStore = create<Store>((set, get) => {
             nextPath: result.path,
             title: result.title,
             notesBefore,
+            wikilinkOrder: resolveWikilinkOrder(get().vaultSettings),
             isCurrent: canReconcile
           }
         const nextPath = result?.path ?? null

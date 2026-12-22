@@ -124,7 +124,7 @@ import {
   resolveTemplateFolder,
   rewriteTemplateFolderForRename
 } from '@shared/template-folder'
-import { normalizeLinkSettings } from '@shared/wikilink-order'
+import { normalizeLinkSettings, resolveWikilinkOrder } from '@shared/wikilink-order'
 import { normalizeHarperVaultState } from '@shared/harper-settings'
 import { normalizeOneLineSettings, rewriteOneLineForRename } from '@shared/one-line'
 
@@ -3799,16 +3799,30 @@ async function updateInboundWikilinks(
     title: n.title,
     folder: n.folder
   }))
+  const order = resolveWikilinkOrder(await getVaultSettings(root))
+  // The index keeps the part of each link before its pipe, which is the note
+  // only in the default order. In the GitLab wiki order (#1189) it is the
+  // label, so every note with links is read rather than trusting it.
   const candidates = notesBefore.filter(
     (n) =>
       n.path !== oldPath &&
       n.folder !== 'trash' &&
-      (n.wikilinks ?? []).some((t) => resolveWikilinkTarget(refs, t.split(/[|#^]/, 1)[0])?.path === oldPath)
+      (order === 'alias-target'
+        ? (n.wikilinks ?? []).length > 0
+        : (n.wikilinks ?? []).some(
+            (t) => resolveWikilinkTarget(refs, t.split(/[|#^]/, 1)[0])?.path === oldPath
+          ))
   )
   for (const candidate of candidates) {
     try {
       const content = await readNote(root, candidate.path)
-      const { body, changed } = rewriteWikilinksForRename(content.body, refs, oldPath, newTitle)
+      const { body, changed } = rewriteWikilinksForRename(
+        content.body,
+        refs,
+        oldPath,
+        newTitle,
+        order
+      )
       if (changed > 0) await writeNote(root, candidate.path, body)
     } catch (err) {
       console.error('updateInboundWikilinks: failed for', candidate.path, err)

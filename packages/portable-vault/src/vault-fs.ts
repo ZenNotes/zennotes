@@ -62,7 +62,7 @@ import {
   resolveTemplateFolder,
   rewriteTemplateFolderForRename
 } from '@zennotes/shared-domain/template-folder'
-import { normalizeLinkSettings } from '@zennotes/shared-domain/wikilink-order'
+import { normalizeLinkSettings, resolveWikilinkOrder } from '@zennotes/shared-domain/wikilink-order'
 import { pastedImageFilename } from '@zennotes/shared-domain/pasted-image'
 import { randomUUID } from './uuid'
 import { bytesToBase64 } from './base64'
@@ -1101,11 +1101,14 @@ export class PortableVault<F extends PortableVaultFiles = PortableVaultFiles> {
       folder: n.folder
     }))
     const oldTitle = stemName(oldPath)
+    const order = resolveWikilinkOrder(await this.getVaultSettings())
     for (const note of preNotes) {
       if (note.folder === 'trash') continue
       if (note.path === oldPath) continue
       if (!note.wikilinks.length) continue
-      const mightLink = note.wikilinks.some((target) => {
+      // The index keeps the part of each link before its pipe, which is the
+      // label in the GitLab wiki order (#1189): read every note with links.
+      const mightLink = order === 'alias-target' || note.wikilinks.some((target) => {
         const t = target.toLowerCase()
         return (
           t === oldTitle.toLowerCase() ||
@@ -1117,7 +1120,13 @@ export class PortableVault<F extends PortableVaultFiles = PortableVaultFiles> {
       if (!mightLink) continue
       const body = await this.fs.readTextOrNull(note.path)
       if (body === null) continue
-      const { body: nextBody, changed } = rewriteWikilinksForRename(body, refs, oldPath, newTitle)
+      const { body: nextBody, changed } = rewriteWikilinksForRename(
+        body,
+        refs,
+        oldPath,
+        newTitle,
+        order
+      )
       if (changed > 0) {
         await this.fs.writeText(note.path, nextBody)
         this.invalidateMeta(note.path)
