@@ -3,32 +3,32 @@
   "release": {
     "repository": "ZenNotes/tui",
     "protocol": 1,
-    "version": "0.23.0",
-    "commit": "c8fda3760df7d50a8441b7eec2785b1c338de127",
+    "version": "0.24.0",
+    "commit": "9f056242801ced10818c4bc852ae4d6b41649d9e",
     "artifacts": {
       "darwin-arm64": {
-        "url": "https://github.com/ZenNotes/tui/releases/download/v0.23.0/zn_0.23.0_darwin_arm64.tar.gz",
-        "sha256": "1e7a28f2fc84e8e3503728fe4a2b6ddc9a1f0f1a506b187d34858ee28e319e18"
+        "url": "https://github.com/ZenNotes/tui/releases/download/v0.24.0/zn_0.24.0_darwin_arm64.tar.gz",
+        "sha256": "298bdecf3ee4e791ebc3eb7353aecad4ab1fe93a90d86ae7b2cd195b0b2a5c27"
       },
       "darwin-x64": {
-        "url": "https://github.com/ZenNotes/tui/releases/download/v0.23.0/zn_0.23.0_darwin_amd64.tar.gz",
-        "sha256": "8f4d934451a7bcba8b6a81b618f2e2ad24ab6626bca84a07d4193baef0c4f1c8"
+        "url": "https://github.com/ZenNotes/tui/releases/download/v0.24.0/zn_0.24.0_darwin_amd64.tar.gz",
+        "sha256": "a223f6d23acc170c86d1e9fed5c911800b48955f3c0eea27fd097b371843b51d"
       },
       "linux-arm64": {
-        "url": "https://github.com/ZenNotes/tui/releases/download/v0.23.0/zn_0.23.0_linux_arm64.tar.gz",
-        "sha256": "1c11e124e845b7b0df48df3e609d1967812d0446dd2193d8e7cee04ac98cf407"
+        "url": "https://github.com/ZenNotes/tui/releases/download/v0.24.0/zn_0.24.0_linux_arm64.tar.gz",
+        "sha256": "dcc0073519d8320ad778c881b3fb1c214f43c17993ff74d4190867f6b9947b58"
       },
       "linux-x64": {
-        "url": "https://github.com/ZenNotes/tui/releases/download/v0.23.0/zn_0.23.0_linux_amd64.tar.gz",
-        "sha256": "f2e6bb846512b2884b0e1a1c10fd209b3a34ea32100460498b6d49bfeaf3de87"
+        "url": "https://github.com/ZenNotes/tui/releases/download/v0.24.0/zn_0.24.0_linux_amd64.tar.gz",
+        "sha256": "8422d93bcb70e0008c033e4cc9959535d829b5e9fdba043ee092a178632a47ac"
       },
       "win32-arm64": {
-        "url": "https://github.com/ZenNotes/tui/releases/download/v0.23.0/zn_0.23.0_windows_arm64.zip",
-        "sha256": "eeb5985702b88974b65c853eb96bda67987406c6ae6baabf6d99cd8fc3c097f6"
+        "url": "https://github.com/ZenNotes/tui/releases/download/v0.24.0/zn_0.24.0_windows_arm64.zip",
+        "sha256": "9f6848f39e92905a9d198c347e8f5122635beb5106109972852871df4736d083"
       },
       "win32-x64": {
-        "url": "https://github.com/ZenNotes/tui/releases/download/v0.23.0/zn_0.23.0_windows_amd64.zip",
-        "sha256": "d8d3dd61b4bd01a82cfa0f03827ba944ff23b37f996c1ace52929e2e2b1fb53e"
+        "url": "https://github.com/ZenNotes/tui/releases/download/v0.24.0/zn_0.24.0_windows_amd64.zip",
+        "sha256": "ac25a82f36ce8174ac4a341fa7184022cde86fab340a1a778059afef85648880"
       }
     }
   }
