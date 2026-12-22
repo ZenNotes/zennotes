@@ -817,6 +817,7 @@ describe("SettingsModal date note directories", () => {
       ["trash folder", "Trash path", "trash-path"],
       ["quick notes folder", "Quick Notes path", "quick-path"],
       ["math renderer", "Math renderer", "math-renderer"],
+      ["gitlab", "Wikilink alias order", "wikilink-order"],
       ["quick note prefix", "Quick Note prefix", "quick-note-prefix"],
     ] as const;
     for (const [query, title, settingId] of cases) {

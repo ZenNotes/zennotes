@@ -15,6 +15,7 @@
 import { extractBlock } from './block-anchors'
 import { isDelimiterRow } from './markdown-table'
 import { wikilinkBlockAnchor } from './wikilinks'
+import type { WikilinkOrder } from './wikilink-order'
 
 export interface ExpandEmbedsCtx {
   /** Resolve an embed target (text inside `![[…]]`) to a note, or null when it
@@ -24,6 +25,10 @@ export interface ExpandEmbedsCtx {
   loadNote: (path: string) => Promise<string | null>
   /** Max embed nesting before we stop and show a notice. Default 6. */
   maxDepth?: number
+  /** The vault's wikilink order (#1189): the title link each embed gets is
+   *  written in it, so the renderer reads it back the right way round.
+   *  Default `target-alias`. */
+  wikilinkOrder?: WikilinkOrder
 }
 
 const DEFAULT_MAX_DEPTH = 6
@@ -104,11 +109,17 @@ function escapeAttr(value: string): string {
 }
 
 /** Wrap embedded content in a styled block with a link back to the source note. */
-function wrapEmbed(target: string, title: string, inner: string): string {
+function wrapEmbed(
+  target: string,
+  title: string,
+  inner: string,
+  order: WikilinkOrder
+): string {
   const label = title || target
+  const link = order === 'alias-target' ? `[[${label}|${target}]]` : `[[${target}|${label}]]`
   return (
     `\n\n<div class="note-embed" data-embed-src="${escapeAttr(target)}">\n\n` +
-    `<div class="note-embed-title">\n\n[[${target}|${label}]]\n\n</div>\n\n` +
+    `<div class="note-embed-title">\n\n${link}\n\n</div>\n\n` +
     `${inner.trim()}\n\n</div>\n\n`
   )
 }
@@ -182,7 +193,12 @@ async function expand(
       source = block
     }
     const inner = await expand(source, note.path, ctx, [...stack, note.path], depth + 1)
-    out += wrapEmbed(target, blockId ? `${note.title || target} > ${blockId}` : note.title, inner)
+    out += wrapEmbed(
+      target,
+      blockId ? `${note.title || target} > ${blockId}` : note.title,
+      inner,
+      ctx.wikilinkOrder ?? 'target-alias'
+    )
   }
   out += md.slice(last)
   return out

@@ -23,7 +23,8 @@
  * renderer bundle) and app-core share one implementation; the Go server
  * carries a port in `internal/vault/asset_link_rename.go`.
  */
-import { wikilinkAliasStart } from './wikilink-rename'
+import { wikilinkTargetSpan } from './wikilink-rename'
+import type { WikilinkOrder } from './wikilink-order'
 import {
   resolveAssetReference,
   type AssetPathRef,
@@ -55,6 +56,9 @@ export interface AssetLinkRewriteOptions {
   /** Write the whole path where a bare name would do, for a caller that may not
    *  see all of `assets`: whether a bare name stays unique depends on them. */
   fullPath?: boolean
+  /** The vault's wikilink order (#1189): in `alias-target`, `[[label|file]]`
+   *  names the file after the pipe. Embeds keep the file first either way. */
+  wikilinkOrder?: WikilinkOrder
 }
 
 /** What a wikilink target reads as something other than a path. */
@@ -184,9 +188,10 @@ export function rewriteAssetReferences(
     ) => {
       if (code !== undefined) return full
       if (wikiContent !== undefined) {
-        const pipe = wikilinkAliasStart(wikiContent)
-        const target = pipe >= 0 ? wikiContent.slice(0, pipe) : wikiContent
-        const rest = pipe >= 0 ? wikiContent.slice(pipe) : ''
+        const span = wikilinkTargetSpan(wikiContent, options.wikilinkOrder, embed === '!')
+        const head = wikiContent.slice(0, span.start)
+        const target = wikiContent.slice(span.start, span.end)
+        const rest = wikiContent.slice(span.end)
         const resolution = resolveOld(target)
         if (!resolution) return full
         // `[[Report#Heading]]` names the note as `[[Report]]` does.
@@ -202,7 +207,7 @@ export function rewriteAssetReferences(
           }
           forceBare = true
         }
-        const next = `${embed ?? ''}[[${retarget(target, resolution, 'wikilink', forceBare)}${rest}]]`
+        const next = `${embed ?? ''}[[${head}${retarget(target, resolution, 'wikilink', forceBare)}${rest}]]`
         // A bare name that still resolves after a move reads exactly as before.
         if (next !== full) changed++
         return next

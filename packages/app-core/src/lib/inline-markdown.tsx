@@ -18,6 +18,8 @@
  * so links render as styled text instead of nested anchors (invalid HTML).
  */
 import { useMemo } from 'react'
+import { useStore } from '../store'
+import { orderWikilinkParts, wikilinkOrderOf, type WikilinkOrder } from './wikilink-order'
 import type { ReactNode } from 'react'
 
 export type InlineToken =
@@ -37,7 +39,7 @@ const MAX_DEPTH = 12
 
 interface Matcher {
   re: RegExp
-  build: (m: RegExpExecArray, depth: number) => InlineToken
+  build: (m: RegExpExecArray, depth: number, order: WikilinkOrder) => InlineToken
 }
 
 /**
@@ -57,41 +59,40 @@ const MATCHERS: Matcher[] = [
   },
   {
     re: /\[\[([^[\]]+?)\]\]/g,
-    build: (m) => {
+    build: (m, _depth, order) => {
       // A table writes the separator as `\|`; the backslash is not the target's.
-      const [rawTarget, rawLabel] = m[1].split(/\\?\|/, 2)
-      const target = (rawTarget ?? '').trim()
-      const label = (rawLabel ?? rawTarget ?? '').trim()
-      return { type: 'wikilink', target, label }
+      const [rawFirst, rawSecond] = m[1].split(/\\?\|/, 2)
+      const parts = orderWikilinkParts(rawFirst ?? '', rawSecond, order)
+      return { type: 'wikilink', target: parts.target.trim(), label: parts.label.trim() }
     }
   },
   {
     re: /\[([^[\]]+?)\]\(([^()\s]+)\)/g,
-    build: (m, depth) => ({
+    build: (m, depth, order) => ({
       type: 'link',
       href: m[2],
-      children: parseInline(m[1], depth + 1)
+      children: parseInline(m[1], depth + 1, order)
     })
   },
   {
     re: /\*\*([^\s*](?:[^*]*?[^\s*])?)\*\*/g,
-    build: (m, depth) => ({ type: 'strong', children: parseInline(m[1], depth + 1) })
+    build: (m, depth, order) => ({ type: 'strong', children: parseInline(m[1], depth + 1, order) })
   },
   {
     re: /(?<![\w])__([^\s_](?:[^_]*?[^\s_])?)__(?![\w])/g,
-    build: (m, depth) => ({ type: 'strong', children: parseInline(m[1], depth + 1) })
+    build: (m, depth, order) => ({ type: 'strong', children: parseInline(m[1], depth + 1, order) })
   },
   {
     re: /~~([^\s~](?:[^~]*?[^\s~])?)~~/g,
-    build: (m, depth) => ({ type: 'del', children: parseInline(m[1], depth + 1) })
+    build: (m, depth, order) => ({ type: 'del', children: parseInline(m[1], depth + 1, order) })
   },
   {
     re: /\*([^\s*](?:[^*]*?[^\s*])?)\*/g,
-    build: (m, depth) => ({ type: 'em', children: parseInline(m[1], depth + 1) })
+    build: (m, depth, order) => ({ type: 'em', children: parseInline(m[1], depth + 1, order) })
   },
   {
     re: /(?<![\w])_([^\s_](?:[^_]*?[^\s_])?)_(?![\w])/g,
-    build: (m, depth) => ({ type: 'em', children: parseInline(m[1], depth + 1) })
+    build: (m, depth, order) => ({ type: 'em', children: parseInline(m[1], depth + 1, order) })
   }
 ]
 
@@ -113,7 +114,7 @@ function pushText(tokens: InlineToken[], text: string): void {
   if (last < text.length) tokens.push({ type: 'text', value: text.slice(last) })
 }
 
-function parseInline(input: string, depth: number): InlineToken[] {
+function parseInline(input: string, depth: number, order: WikilinkOrder): InlineToken[] {
   const tokens: InlineToken[] = []
   if (depth > MAX_DEPTH) {
     pushText(tokens, input)
@@ -136,7 +137,7 @@ function parseInline(input: string, depth: number): InlineToken[] {
       break
     }
     if (best.index > 0) pushText(tokens, rest.slice(0, best.index))
-    tokens.push(best.matcher.build(best.m, depth))
+    tokens.push(best.matcher.build(best.m, depth, order))
     rest = rest.slice(best.index + best.m[0].length)
   }
 
@@ -144,9 +145,14 @@ function parseInline(input: string, depth: number): InlineToken[] {
 }
 
 /** Parse a single line of inline markdown into a token tree. Pure — safe to
- *  unit-test without a DOM. */
-export function parseInlineTokens(input: string): InlineToken[] {
-  return parseInline(input, 0)
+ *  unit-test without a DOM. `order` is the vault's wikilink order (#1189),
+ *  passed in rather than read from shared state so a memoized parse always
+ *  carries the order it was made with. */
+export function parseInlineTokens(
+  input: string,
+  order: WikilinkOrder = 'target-alias'
+): InlineToken[] {
+  return parseInline(input, 0, order)
 }
 
 export interface InlineMarkdownProps {
@@ -248,7 +254,9 @@ export function InlineMarkdown({
   interactiveLinks = true,
   className
 }: InlineMarkdownProps): JSX.Element {
-  const tokens = useMemo(() => parseInlineTokens(text), [text])
+  // Re-parse when the wikilink order changes: it decides which side is shown.
+  const wikilinkOrder = useStore(wikilinkOrderOf)
+  const tokens = useMemo(() => parseInlineTokens(text, wikilinkOrder), [text, wikilinkOrder])
   const content = renderTokens(tokens, interactiveLinks)
   if (className) return <span className={className}>{content}</span>
   return <>{content}</>

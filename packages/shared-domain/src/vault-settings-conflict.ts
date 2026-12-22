@@ -40,6 +40,7 @@ const SECTIONS: Record<VaultSettingsSection, true> = {
   typstPreambles: true,
   templates: true,
   oneLine: true,
+  links: true,
   harper: true
 }
 

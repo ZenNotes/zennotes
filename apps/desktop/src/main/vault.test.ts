@@ -498,6 +498,29 @@ describe('template folder (#1024)', () => {
   })
 })
 
+// #1189: the wikilink order is a vault setting, kept only when it is not the
+// default so an untouched vault.json never grows the key.
+describe('wikilink order (#1189)', () => {
+  it('keeps the GitLab wiki order through set/get and leaves the default out', async () => {
+    const root = await makeTempDir('zennotes-wikilink-order-')
+    await ensureVaultLayout(root)
+    const base = await getVaultSettings(root)
+    expect(base.links).toBeUndefined()
+
+    const returned = await setVaultSettings(root, { ...base, links: { wikilinkOrder: 'alias-target' } })
+    expect(returned.links).toEqual({ wikilinkOrder: 'alias-target' })
+    invalidateVaultSettingsCache(root)
+    expect((await getVaultSettings(root)).links).toEqual({ wikilinkOrder: 'alias-target' })
+    const vaultJson = path.join(root, '.zennotes', 'vault.json')
+    expect(JSON.parse(await readFile(vaultJson, 'utf8')).links).toEqual({ wikilinkOrder: 'alias-target' })
+
+    await setVaultSettings(root, { ...base, links: { wikilinkOrder: 'target-alias' } })
+    invalidateVaultSettingsCache(root)
+    expect((await getVaultSettings(root)).links).toBeUndefined()
+    expect(JSON.parse(await readFile(vaultJson, 'utf8'))).not.toHaveProperty('links')
+  })
+})
+
 describe('remapped system folders (#398)', () => {
   it('creates the REMAPPED inbox on save, not a literal inbox/', async () => {
     const root = await makeTempDir('zennotes-vault-remap-mkdir-')
@@ -951,6 +974,28 @@ describe('deleteAsset', () => {
     await renameAsset(root, 'Docs/Plan', 'Other')
     await expect(readFile(path.join(root, 'inbox', 'N.md'), 'utf8')).resolves.toBe(
       'See [[Plan]] and ![[pic.png]].\n'
+    )
+  })
+
+  // #1189: in a GitLab-order vault a link to a file is `[[label|file]]`; the
+  // index holds its label, so the note is found by having links at all.
+  it('rewrites the file side of [[label|file]] links in a GitLab-order vault', async () => {
+    const root = await makeTempDir('zennotes-asset-rename-gitlab-order-')
+    await ensureVaultLayout(root)
+    const settings = await getVaultSettings(root)
+    await setVaultSettings(root, { ...settings, links: { wikilinkOrder: 'alias-target' } })
+    await mkdir(path.join(root, 'assets'), { recursive: true })
+    await writeFile(path.join(root, 'assets', 'manual.pdf'), 'pdf', 'utf8')
+    await writeFile(
+      path.join(root, 'inbox', 'Docs.md'),
+      'Read [[The manual|assets/manual.pdf]] and ![[assets/manual.pdf|600]].\n',
+      'utf8'
+    )
+
+    await renameAsset(root, 'assets/manual.pdf', 'guide.pdf')
+
+    await expect(readFile(path.join(root, 'inbox', 'Docs.md'), 'utf8')).resolves.toBe(
+      'Read [[The manual|assets/guide.pdf]] and ![[assets/guide.pdf|600]].\n'
     )
   })
 
@@ -2240,6 +2285,27 @@ it('renames note comments and inbound links, including a case-only rename', asyn
   expect((await readNoteComments(root, renamed.path))[0]).toMatchObject({ notePath: renamed.path, body: 'Keep discussion' })
 })
 
+
+// #1189: a vault in the GitLab wiki order names the note after the pipe, and
+// the index (which keeps the part before it) must not hide the linking note.
+it('rewrites only the note side of [[label|note]] links in a GitLab-order vault', async () => {
+  const root = await makeTempDir('zennotes-note-rename-gitlab-order-')
+  await ensureVaultLayout(root)
+  const settings = await getVaultSettings(root)
+  await setVaultSettings(root, { ...settings, links: { wikilinkOrder: 'alias-target' } })
+  await writeNote(root, 'inbox/Plan.md', 'A plan.\n')
+  await writeNote(root, 'inbox/x.md', 'The note.\n')
+  await writeNote(root, 'inbox/Links.md', 'See [[Plan|x]] and [[Intro|x#Heading]].\n')
+
+  await renameNote(root, 'inbox/Plan.md', 'Roadmap')
+  expect(await readFile(path.join(root, 'inbox/Links.md'), 'utf8')).toBe(
+    'See [[Plan|x]] and [[Intro|x#Heading]].\n'
+  )
+  await renameNote(root, 'inbox/x.md', 'y')
+  expect(await readFile(path.join(root, 'inbox/Links.md'), 'utf8')).toBe(
+    'See [[Plan|y]] and [[Intro|y#Heading]].\n'
+  )
+})
 
 describe('note lifecycle transactions', () => {
   it.each([

@@ -180,6 +180,7 @@ import {
   templateSource,
   templateSourceLabel,
 } from "@shared/template-files";
+import { canSetWikilinkOrder, wikilinkOrderOf } from "../lib/wikilink-order";
 import { resolveTemplateFolder } from "@shared/template-folder";
 import { TemplateEditorModal } from "./TemplateEditorModal";
 import type { NoteTemplate } from "@bridge-contract/templates";
@@ -909,6 +910,11 @@ export function SettingsModal(): JSX.Element {
   const setListIndentGuides = useStore((s) => s.setListIndentGuides);
   const linkPopoverOnHover = useStore((s) => s.linkPopoverOnHover);
   const setLinkPopoverOnHover = useStore((s) => s.setLinkPopoverOnHover);
+  const wikilinkOrder = useStore(wikilinkOrderOf);
+  // The order is kept in vault.json (#1189); a server that would drop it on
+  // a save leaves the row hidden.
+  const wikilinkOrderAvailable = useStore(canSetWikilinkOrder);
+  const setWikilinkOrder = useStore((s) => s.setWikilinkOrder);
   const textReplacementsEnabled = useStore((s) => s.textReplacementsEnabled);
   const setTextReplacementsEnabled = useStore(
     (s) => s.setTextReplacementsEnabled,
@@ -2678,6 +2684,13 @@ export function SettingsModal(): JSX.Element {
           keywords: ["link", "popover", "hover", "preview", "wikilink", "peek", "floating", "create"],
         },
         {
+          id: "wikilink-order",
+          title: "Wikilink alias order",
+          description: "Read [[note|label]] (Obsidian) or [[label|note]] (GitLab and Gollum wikis).",
+          keywords: ["wikilink", "alias", "label", "order", "pipe", "gitlab", "gollum", "obsidian", "wiki", "vault"],
+          available: wikilinkOrderAvailable,
+        },
+        {
           id: "text-replacements-enabled",
           title: "Text replacements",
           description: "Replace typed snippets such as -> with →.",
@@ -3071,6 +3084,7 @@ export function SettingsModal(): JSX.Element {
             "Links between notes, and to other apps.",
           searchIds: [
             "link-popover-on-hover",
+            "wikilink-order",
             ...(appInfo.runtime === "desktop" ? ["external-application-links"] : []),
           ],
           content: (
@@ -3083,6 +3097,19 @@ export function SettingsModal(): JSX.Element {
                   settingId="link-popover-on-hover"
                   onChange={setLinkPopoverOnHover}
                 />
+                {wikilinkOrderAvailable && (
+                <SegmentedRow
+                  label="Wikilink alias order"
+                  description="Which side of an aliased [[a|b]] link names the note in this vault."
+                  value={wikilinkOrder}
+                  settingId="wikilink-order"
+                  options={[
+                    { value: "target-alias", label: "[[note|label]]" },
+                    { value: "alias-target", label: "[[label|note]]" },
+                  ]}
+                  onChange={(next) => void setWikilinkOrder(next)}
+                />
+                )}
               </Section>
               {appInfo.runtime === "desktop" && (
                 <Section title="Links to other apps">

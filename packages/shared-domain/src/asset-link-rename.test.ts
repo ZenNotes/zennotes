@@ -264,3 +264,29 @@ describe('a Markdown link whose file gains a space or a parenthesis', () => {
     expect(out).toMatchObject({ body: '![[a.png]]\n', stranded: true })
   })
 })
+
+// #1189: in the GitLab wiki order a link to a file is `[[label|file]]`.
+describe('rewriteAssetReferences in the GitLab wiki order', () => {
+  const gitlab = (body: string, oldPath = 'docs/manual.pdf', newPath = 'docs/guide.pdf') =>
+    rewriteAssetReferences(body, assets, note, oldPath, newPath, { wikilinkOrder: 'alias-target' })
+
+  it('rewrites the file after the pipe and keeps the label', () => {
+    expect(gitlab('Read [[The manual|docs/manual.pdf]].')).toEqual({
+      body: 'Read [[The manual|docs/guide.pdf]].',
+      changed: 1
+    })
+  })
+
+  it('leaves a label that only looks like the file alone', () => {
+    expect(gitlab('[[docs/manual.pdf|Manual]]')).toEqual({
+      body: '[[docs/manual.pdf|Manual]]',
+      changed: 0
+    })
+  })
+
+  it('keeps an embed file first, with its size hint', () => {
+    expect(gitlab('![[assets/old.png|300]]', 'assets/old.png', 'assets/new.png').body).toBe(
+      '![[assets/new.png|300]]'
+    )
+  })
+})

@@ -1,6 +1,7 @@
 /**
  * WYSIWYG rendering for Obsidian-style `[[wikilinks]]`: hide the `[[ ]]`
- * brackets (and the `target|` part of an aliased link), show the label as a
+ * brackets (and the part of an aliased link that names the note: `target|` in
+ * the default order, `|target` in the GitLab wiki order), show the label as a
  * clickable accent link, and navigate to the note on click. The raw `[[...]]`
  * source is revealed on whichever wikilink the cursor is in — matching how the
  * rest of live preview reveals the active token.
@@ -22,6 +23,7 @@ import {
 import { revealedSelectionRanges, sourceRevealChanged } from './cm-source-reveal'
 import { useStore } from '../store'
 import { isSameFileBlockLink, isSameFileHeadingLink, resolveWikilinkTarget } from './wikilinks'
+import { orderWikilinkParts, wikilinkOrderOf } from './wikilink-order'
 import { openDatabaseFromWikilink, openWikilinkTarget } from './wikilink-navigation'
 import { createNoteFromLinkNow, offerCreateNoteFromLink } from './create-note-from-link'
 import { openWikilinkAttachment } from './open-wikilink-attachment'
@@ -147,6 +149,7 @@ function selectionTouches(
 function buildDecorations(view: EditorView): DecorationSet {
   const { state } = view
   const pending: Array<{ from: number; to: number; deco: Decoration }> = []
+  const order = wikilinkOrderOf(useStore.getState())
 
   for (const { from, to } of view.visibleRanges) {
     const firstLine = state.doc.lineAt(from).number
@@ -158,24 +161,29 @@ function buildDecorations(view: EditorView): DecorationSet {
       let m: RegExpExecArray | null
       while ((m = WIKILINK_RE.exec(line.text)) !== null) {
         if (m[1] === '!') continue // embed — handled elsewhere
-        const target = m[2].trim()
+        const target = orderWikilinkParts(m[2], m[3], order).target.trim()
         if (!target) continue
         const matchStart = line.from + m.index
         const matchEnd = matchStart + m[0].length
         // `[[...]]` inside a code span/block is literal code — leave it raw. (#248)
         if (isInsideCode(state, matchStart + 2)) continue
         const hasAlias = m[3] != null
-        const labelStart = hasAlias
-          ? matchEnd - 2 - m[3].length // after `[[target|` or `[[target\|`
-          : matchStart + 2 // after `[[`
-        const labelEnd = matchEnd - 2 // before `]]`
+        // The pipe sits between the first part and the second: `|`, or `\|`
+        // in a table.
+        const pipeStart = matchStart + 2 + m[2].length
+        const secondStart = hasAlias ? matchEnd - 2 - m[3].length : matchEnd - 2
+        // The label is the second part in the default order, the first in the
+        // GitLab wiki order (and the whole link when there is no alias).
+        const labelFirst = hasAlias && order === 'alias-target'
+        const labelStart = hasAlias && !labelFirst ? secondStart : matchStart + 2
+        const labelEnd = labelFirst ? pipeStart : matchEnd - 2
         if (labelEnd <= labelStart) continue
         // Cursor inside this wikilink → reveal the raw `[[...]]`, but mute the
         // brackets / pipe so they read as quiet edit markers.
         if (selectionTouches(state, matchStart, matchEnd)) {
           pending.push({ from: matchStart, to: matchStart + 2, deco: bracketMark })
           if (hasAlias) {
-            pending.push({ from: matchStart + 2 + m[2].length, to: labelStart, deco: bracketMark })
+            pending.push({ from: pipeStart, to: secondStart, deco: bracketMark })
           }
           pending.push({ from: matchEnd - 2, to: matchEnd, deco: bracketMark })
           continue

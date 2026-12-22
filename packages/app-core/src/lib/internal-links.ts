@@ -6,6 +6,8 @@
  * links" mode. This module holds the pure resolution so the editor (`gd`,
  * Cmd/Ctrl-click) and the rendered preview can all share it.
  */
+import { markdownWikilinkOrder } from './markdown-settings'
+import { orderWikilinkParts } from './wikilink-order'
 
 export interface InternalNoteLink {
   /** Vault-relative path of the resolved note. */
@@ -191,7 +193,20 @@ const LINK_SHAPES: ReadonlyArray<{
   re: RegExp
   target: (m: RegExpMatchArray) => string
 }> = [
-  { kind: 'wikilink', re: /\[\[([^\]|]+?)(?:\\?\|[^\]]+)?\]\]/g, target: (m) => m[1] },
+  {
+    kind: 'wikilink',
+    re: /\[\[([^\]|]+?)(?:\\?\|([^\]]+))?\]\]/g,
+    // An embed (`![[pic.png|300]]`) keeps its file first in either order:
+    // what follows its pipe is a size or caption. The `!` stays outside the
+    // match so the link's range is the same for both.
+    target: (m) =>
+      orderWikilinkParts(
+        m[1]!,
+        m[2],
+        markdownWikilinkOrder(),
+        (m.index ?? 0) > 0 && m.input?.[(m.index ?? 0) - 1] === '!'
+      ).target
+  },
   { kind: 'markdown', re: /\[([^\]]*)\]\(<([^>]+)>\)/g, target: (m) => m[2] },
   { kind: 'markdown', re: /\[([^\]]*)\]\(([^)]+)\)/g, target: (m) => unwrapMdUrl(m[2]) },
   { kind: 'url', re: /https?:\/\/[^\s)>\]]+/g, target: (m) => m[0] }

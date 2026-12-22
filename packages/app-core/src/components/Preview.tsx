@@ -9,7 +9,9 @@ import {
   setMarkdownDetectCodeLanguages,
   setMarkdownLooseMathDelimiters,
   setMarkdownMathRenderer,
+  setMarkdownWikilinkOrder,
 } from "../lib/markdown-settings";
+import { wikilinkOrderOf } from "../lib/wikilink-order";
 import { expandEmbeds, hasNoteEmbeds } from "../lib/transclusion";
 import { todayIso } from "../lib/task-metadata-tokens";
 import { selectTypstPreambleFor } from "../lib/typst-preamble-select";
@@ -200,6 +202,7 @@ export const Preview = memo(function Preview({
   const mathRenderer = useStore((s) => s.mathRenderer);
   const looseMathDelimiters = useStore((s) => s.looseMathDelimiters);
   const detectCodeLanguages = useStore((s) => s.detectCodeLanguages);
+  const wikilinkOrder = useStore(wikilinkOrderOf);
   const vault = useStore((s) => s.vault);
   const notes = useStore((s) => s.notes);
   const folders = useStore((s) => s.folders);
@@ -308,16 +311,22 @@ export const Preview = memo(function Preview({
   );
   const [embedExpansion, setEmbedExpansion] = useState<{
     src: string;
+    order: typeof wikilinkOrder;
     out: string;
   } | null>(null);
+  // The expansion writes each embed's title link in the vault's order, so a
+  // change of order expands again.
   const expandedForCurrent =
-    embedExpansion?.src === markdown ? embedExpansion.out : null;
+    embedExpansion?.src === markdown && embedExpansion.order === wikilinkOrder
+      ? embedExpansion.out
+      : null;
   useEffect(() => {
     if (!hasEmbeds || expandedForCurrent != null) return;
     let cancelled = false;
     const timer = setTimeout(() => {
       void expandEmbeds(markdown, notePath, {
         resolve: resolveEmbedTarget,
+        wikilinkOrder,
         loadNote: async (path) => {
           try {
             return (await window.zen.readNote(path)).body ?? null;
@@ -326,14 +335,14 @@ export const Preview = memo(function Preview({
           }
         },
       }).then((out) => {
-        if (!cancelled) setEmbedExpansion({ src: markdown, out });
+        if (!cancelled) setEmbedExpansion({ src: markdown, order: wikilinkOrder, out });
       });
     }, 120);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [hasEmbeds, expandedForCurrent, markdown, notePath, resolveEmbedTarget]);
+  }, [hasEmbeds, expandedForCurrent, markdown, notePath, resolveEmbedTarget, wikilinkOrder]);
   // Gate the PDF-ready signal (onRendered) until embeds resolve, so exports
   // capture the expanded document rather than the bare links.
   const embedsReady = !hasEmbeds || expandedForCurrent != null;
@@ -351,6 +360,7 @@ export const Preview = memo(function Preview({
     setMarkdownMathRenderer(mathRenderer);
     setMarkdownLooseMathDelimiters(looseMathDelimiters);
     setMarkdownDetectCodeLanguages(detectCodeLanguages);
+    setMarkdownWikilinkOrder(wikilinkOrder);
     return renderMarkdown(
       substituteLiveTokens(expandedForCurrent ?? markdown, noteUpdatedAt),
     );
@@ -363,6 +373,7 @@ export const Preview = memo(function Preview({
     mathRenderer,
     looseMathDelimiters,
     detectCodeLanguages,
+    wikilinkOrder,
     customCodeLanguagesRevision,
   ]);
   const assetFilesKey = useMemo(

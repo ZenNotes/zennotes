@@ -20,6 +20,7 @@ import type { VFile } from 'vfile'
 import { recordRendererPerf } from './perf'
 import { stripBlockAnchorMarkers } from './block-anchors'
 import { wikilinkDisplayLabel } from './wikilinks'
+import { orderWikilinkParts } from './wikilink-order'
 import { classifyLocalAssetHref } from './local-assets'
 import { parseEmbedSizeHint, splitEmbedLabel } from './excalidraw-preview'
 import { parseColWidthsComment } from './markdown-table'
@@ -33,7 +34,8 @@ import {
   markdownDetectCodeLanguages,
   markdownLooseMathDelimiters,
   markdownMathRenderer,
-  markdownSettingsRevision
+  markdownSettingsRevision,
+  markdownWikilinkOrder
 } from './markdown-settings'
 import { detectCodeLanguage } from './code-language-detect'
 import { numberLatexEquationEnvironments } from './latex-equation-numbering'
@@ -204,11 +206,12 @@ function remarkWikilinks() {
       if (endIndex === -1 || endNodeIndex === index) continue
 
       const raw = combined.slice(0, endIndex)
-      const [rawTarget, rawLabel] = raw.split('|', 2)
-      const target = rawTarget?.trim() ?? ''
+      const [rawFirst, rawSecond] = raw.split('|', 2)
+      const parts = orderWikilinkParts(rawFirst ?? '', rawSecond, markdownWikilinkOrder(), hasBang)
+      const target = parts.target.trim()
       if (!target) continue
 
-      const label = (rawLabel ?? rawTarget ?? '').trim()
+      const label = parts.label.trim()
       const replacement: AnyNode[] = []
       const prefix = first.slice(0, prefixEnd)
       const suffix = combined.slice(endIndex + 2)
@@ -243,8 +246,9 @@ function remarkWikilinks() {
           next.push({ type: 'text', value: value.slice(last, m.index) })
         }
         const bang = m[1] ?? ''
-        const target = m[2].trim()
-        const label = (m[3] ?? m[2]).trim()
+        const parts = orderWikilinkParts(m[2], m[3], markdownWikilinkOrder(), bang === '!')
+        const target = parts.target.trim()
+        const label = parts.label.trim()
         next.push(buildWikilinkNode(bang, target, label))
         last = regex.lastIndex
       }

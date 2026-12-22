@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { rewriteWikilinksForRename, type RenameNoteRef } from './wikilink-rename'
+import {
+  rewriteWikilinksForRename,
+  wikilinkTargetSpan,
+  type RenameNoteRef
+} from './wikilink-rename'
 
 const notes: RenameNoteRef[] = [
   { path: 'inbox/demo/Old Title.md', title: 'Old Title', folder: 'inbox' },
@@ -90,5 +94,59 @@ describe('rewriteWikilinksForRename with a backslash in the path', () => {
   it('leaves a target it does not read as a path', () => {
     // Only a `/` or a `.md` makes a target a path, as the resolver reads them.
     expect(rewrite('[[demo\\Old Title]]')).toEqual({ body: '[[demo\\Old Title]]', changed: 0 })
+  })
+})
+
+// #1189: in the GitLab wiki order `[[label|note]]` names the note after the
+// pipe, so a rename resolves and rewrites only that side.
+describe('rewriteWikilinksForRename in the GitLab wiki order', () => {
+  const vault: RenameNoteRef[] = [
+    { path: 'inbox/Plan.md', title: 'Plan', folder: 'inbox' },
+    { path: 'inbox/x.md', title: 'x', folder: 'inbox' }
+  ]
+  const rename = (body: string, oldPath: string, newTitle: string) =>
+    rewriteWikilinksForRename(body, vault, oldPath, newTitle, 'alias-target')
+
+  it('leaves the label alone when a note named like it is renamed', () => {
+    expect(rename('See [[Plan|x]].', 'inbox/Plan.md', 'Roadmap')).toEqual({
+      body: 'See [[Plan|x]].',
+      changed: 0
+    })
+  })
+
+  it('rewrites the note side when the linked note is renamed', () => {
+    expect(rename('See [[Plan|x]].', 'inbox/x.md', 'y')).toEqual({
+      body: 'See [[Plan|y]].',
+      changed: 1
+    })
+  })
+
+  it('keeps anchors, table escapes, and links without a pipe', () => {
+    expect(rename('[[Intro|x#Heading]]', 'inbox/x.md', 'y').body).toBe('[[Intro|y#Heading]]')
+    expect(rename('| [[Label\\|x]] |', 'inbox/x.md', 'y').body).toBe('| [[Label\\|y]] |')
+    expect(rename('[[Plan]] and [[x]]', 'inbox/Plan.md', 'Roadmap').body).toBe('[[Roadmap]] and [[x]]')
+  })
+
+  it('keeps an embed file first, as the renderer does', () => {
+    expect(rename('![[x|300]]', 'inbox/x.md', 'y').body).toBe('![[y|300]]')
+    expect(rename('![[Plan|x]]', 'inbox/x.md', 'y').body).toBe('![[Plan|x]]')
+  })
+
+  it('rewrites the first side in the default order, as before', () => {
+    const body = 'See [[Plan|x]].'
+    expect(rewriteWikilinksForRename(body, vault, 'inbox/Plan.md', 'Roadmap').body).toBe(
+      'See [[Roadmap|x]].'
+    )
+    expect(rewriteWikilinksForRename(body, vault, 'inbox/x.md', 'y').body).toBe(body)
+  })
+})
+
+describe('wikilinkTargetSpan', () => {
+  it('spans the note side of the link in each order', () => {
+    expect(wikilinkTargetSpan('a|b')).toEqual({ start: 0, end: 1 })
+    expect(wikilinkTargetSpan('a|b', 'alias-target')).toEqual({ start: 2, end: 3 })
+    expect(wikilinkTargetSpan('a\\|b', 'alias-target')).toEqual({ start: 3, end: 4 })
+    expect(wikilinkTargetSpan('a|b', 'alias-target', true)).toEqual({ start: 0, end: 1 })
+    expect(wikilinkTargetSpan('ab', 'alias-target')).toEqual({ start: 0, end: 2 })
   })
 })

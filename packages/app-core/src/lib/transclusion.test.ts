@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { describe, it, expect } from 'vitest'
+import { afterEach, describe, it, expect } from 'vitest'
 import { expandEmbeds, hasNoteEmbeds } from './transclusion'
 import { renderMarkdown } from './markdown'
+import { setMarkdownWikilinkOrder } from './markdown-settings'
 
 // Mock vault keyed by note name (without .md).
 function ctxFor(vault: Record<string, { title: string; body: string }>) {
@@ -247,4 +248,26 @@ describe('a note embed in a table', () => {
   ])('still expands %s', async (_name, md) => {
     expect(await expandEmbeds(md, 'Master.md', ctx)).toContain('Embedded.')
   })
+})
+
+// #1189: the title link of an embed is generated markdown, so it has to be
+// written in the vault's order or the renderer reads it reversed.
+describe('expandEmbeds — the title link in either wikilink order', () => {
+  afterEach(() => setMarkdownWikilinkOrder('target-alias'))
+  const ctx = ctxFor({ 'zk/x': { title: 'Magnesium', body: 'Body.' } })
+
+  function titleLink(html: string): { target?: string; text?: string } {
+    const host = document.createElement('div')
+    host.innerHTML = html
+    const anchor = host.querySelector<HTMLAnchorElement>('.note-embed-title a.wikilink')
+    return { target: anchor?.dataset.wikilink, text: anchor?.textContent ?? undefined }
+  }
+
+  for (const order of ['target-alias', 'alias-target'] as const) {
+    it(`links the title to the embedded note in the ${order} order`, async () => {
+      setMarkdownWikilinkOrder(order)
+      const out = await expandEmbeds('![[zk/x]]', 'Master.md', { ...ctx, wikilinkOrder: order })
+      expect(titleLink(renderMarkdown(out))).toEqual({ target: 'zk/x', text: 'Magnesium' })
+    })
+  }
 })

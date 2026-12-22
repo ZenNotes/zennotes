@@ -114,6 +114,7 @@ describe('diffVaultSettings', () => {
       typstPreambles: true,
       templates: true,
       oneLine: true,
+      links: true,
       harper: true
     }
     expect([...VAULT_SETTINGS_SECTIONS].sort()).toEqual(Object.keys(declared).sort())

@@ -33,6 +33,7 @@ import {
 } from '@shared/tasks-excluded-folders'
 import { normalizeTypstPreambleSettings } from '@shared/typst-preamble-folder'
 import { normalizeTemplateFolderSettings } from '@shared/template-folder'
+import { normalizeLinkSettings } from '@shared/wikilink-order'
 import { normalizeOneLineSettings } from '@shared/one-line'
 import { normalizeHarperVaultState } from '@shared/harper-settings'
 import { normalizeShareLocation } from '@shared/share-location'
@@ -710,6 +711,7 @@ export function normalizeVaultSettings(
   const normalizedTypstPreambles = normalizeTypstPreambleSettings(settings?.typstPreambles)
   const normalizedTemplates = normalizeTemplateFolderSettings(settings?.templates)
   const normalizedOneLine = normalizeOneLineSettings(settings?.oneLine)
+  const normalizedLinks = normalizeLinkSettings(settings?.links)
   const normalizedHarper = normalizeHarperVaultState(settings?.harper)
   const displayName = normalizeVaultDisplayName(settings?.displayName)
   const primaryNotesLocation =
@@ -794,6 +796,7 @@ export function normalizeVaultSettings(
     ...(normalizedTypstPreambles ? { typstPreambles: normalizedTypstPreambles } : {}),
     ...(normalizedTemplates ? { templates: normalizedTemplates } : {}),
     ...(normalizedOneLine ? { oneLine: normalizedOneLine } : {}),
+    ...(normalizedLinks ? { links: normalizedLinks } : {}),
     ...(normalizedHarper ? { harper: normalizedHarper } : {}),
     ...(displayName ? { displayName } : {})
   }

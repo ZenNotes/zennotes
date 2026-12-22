@@ -458,3 +458,31 @@ describe('conditional note writes (#1108)', () => {
     )
   })
 })
+
+describe('setVaultSettings', () => {
+  // A server keeps what a client leaves out, for apps that do not know a key,
+  // so the default wikilink order (#1189) and journal folder are said out loud.
+  it('sends links and oneLine even at their defaults', async () => {
+    let sent: Record<string, unknown> | null = null
+    const server = http.createServer((req, res) => {
+      let data = ''
+      req.on('data', (chunk) => (data += chunk))
+      req.on('end', () => {
+        sent = JSON.parse(data)
+        res.setHeader('content-type', 'application/json')
+        res.end(data)
+      })
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const { port } = server.address() as AddressInfo
+    try {
+      const client = new RemoteServerClient({ baseUrl: `http://127.0.0.1:${port}` })
+      await client.setVaultSettings({ favorites: [] } as never)
+      expect(sent).toMatchObject({ links: {}, oneLine: {} })
+      await client.setVaultSettings({ links: { wikilinkOrder: 'alias-target' } } as never)
+      expect(sent).toMatchObject({ links: { wikilinkOrder: 'alias-target' } })
+    } finally {
+      await new Promise((resolve) => server.close(resolve))
+    }
+  })
+})

@@ -206,6 +206,8 @@ import {
   type TimeFormat,
   type VimWrappedLineMotionMode
 } from '@shared/app-config'
+import { resolveWikilinkOrder, type WikilinkOrder } from '@shared/wikilink-order'
+import { setMarkdownWikilinkOrder } from './lib/markdown-settings'
 import {
   type LabelKey,
   type SystemFolderLabels,
@@ -4508,6 +4510,8 @@ interface Store {
   resetHeadingStyles: () => void
   setListIndentGuides: (on: boolean) => void
   setLinkPopoverOnHover: (on: boolean) => void
+  /** Save the vault's wikilink order to vault.json (#1189). */
+  setWikilinkOrder: (order: WikilinkOrder) => Promise<void>
   setRenderTablesInLivePreview: (on: boolean) => void
   setDetectCodeLanguages: (on: boolean) => void
   setCompletedTaskStyle: (style: CompletedTaskStyle) => void
@@ -5023,6 +5027,8 @@ let pendingNoteRename: {
   nextPath: string
   title: string
   notesBefore: NoteMeta[]
+  /** The vault's wikilink order (#1189) when the rename started. */
+  wikilinkOrder: WikilinkOrder
   isCurrent: () => boolean
 } | null = null
 
@@ -5038,7 +5044,13 @@ function rewriteRenamingBody(path: string, body: string, folder: NoteFolder): st
     isObsidianExcalidrawMarkdown(body)
   )
     return body
-  return rewriteWikilinksForRename(body, rename.notesBefore, rename.oldPath, rename.title).body
+  return rewriteWikilinksForRename(
+    body,
+    rename.notesBefore,
+    rename.oldPath,
+    rename.title,
+    rename.wikilinkOrder
+  ).body
 }
 
 /** Body writers outside the editor must settle before a file mutation starts. */
@@ -6067,6 +6079,7 @@ export const useStore = create<Store>((set, get) => {
             nextPath: result.path,
             title: result.title,
             notesBefore,
+            wikilinkOrder: resolveWikilinkOrder(get().vaultSettings),
             isCurrent: canReconcile
           }
         const nextPath = result?.path ?? null
@@ -10960,6 +10973,16 @@ export const useStore = create<Store>((set, get) => {
     set({ linkPopoverOnHover: on })
     savePrefs(collectPrefs(get()))
   },
+  setWikilinkOrder: async (order) => {
+    const settings = get().vaultSettings
+    if (order === resolveWikilinkOrder(settings)) return
+    const { links: _previous, ...rest } = settings
+    void _previous
+    // The default is stored as no key at all, so vault.json stays untouched.
+    await get().setVaultSettings(
+      order === 'alias-target' ? { ...rest, links: { wikilinkOrder: order } } : rest
+    )
+  },
   setRenderTablesInLivePreview: (on) => {
     set({ renderTablesInLivePreview: on })
     savePrefs(collectPrefs(get()))
@@ -13736,6 +13759,18 @@ export const useStore = create<Store>((set, get) => {
     )
       throw new Error('Notes still have unsaved changes. Save them before leaving the vault.')
   }
+  }
+})
+
+// Every markdown surface (the reading view, hover previews, comments, tables)
+// reads the wikilink order from markdown-settings. It is the vault's, so it
+// changes with vaultSettings; following the store here, rather than in an
+// App effect, keeps it right in windows that never mount App, such as the
+// floating note window, and before the first render that sees new settings.
+setMarkdownWikilinkOrder(resolveWikilinkOrder(useStore.getState().vaultSettings))
+useStore.subscribe((state, prev) => {
+  if (state.vaultSettings !== prev.vaultSettings) {
+    setMarkdownWikilinkOrder(resolveWikilinkOrder(state.vaultSettings))
   }
 })
 

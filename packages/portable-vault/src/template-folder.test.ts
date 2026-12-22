@@ -67,6 +67,16 @@ test('a save from this device keeps a desktop user\'s template folder', async ()
   assert.deepEqual(written(fs).favorites, ['inbox/Plan.md'])
 })
 
+test('a save from this device keeps the vault\'s wikilink order (#1189), and drops the default', async () => {
+  const { fs, vault } = fixture({ links: { wikilinkOrder: 'alias-target' } })
+  const settings = await vault.getVaultSettings()
+  assert.deepEqual(settings.links, { wikilinkOrder: 'alias-target' })
+  await vault.setVaultSettings({ ...settings, favorites: ['inbox/Plan.md'] })
+  assert.deepEqual(written(fs).links, { wikilinkOrder: 'alias-target' })
+  await vault.setVaultSettings({ ...settings, links: { wikilinkOrder: 'target-alias' } })
+  assert.equal('links' in written(fs), false)
+})
+
 test('the folder is normalized as shared-domain normalizes it: cleaned, folder only, an unusable one dropped', async () => {
   const cases: [unknown, unknown][] = [
     [{ folder: ' inbox//Templates/ ' }, { folder: 'inbox/Templates' }],

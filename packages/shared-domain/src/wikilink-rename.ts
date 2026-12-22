@@ -9,6 +9,8 @@
  * The Go server carries an equivalent port in `internal/vault`.
  */
 
+import type { WikilinkOrder } from './wikilink-order'
+
 export interface RenameNoteRef {
   path: string
   title: string
@@ -90,28 +92,49 @@ export function wikilinkAliasStart(content: string): number {
   return pipe > 0 && content[pipe - 1] === '\\' ? pipe - 1 : pipe
 }
 
-/** Split `[[ ... ]]` inner text into target, `#heading`/`^block` anchor, and
- *  `|alias` , the anchor/alias keep their leading delimiter so the link can be
- *  reassembled verbatim. */
-function splitWikilinkContent(content: string): {
+/**
+ * Where the side of `[[ ... ]]` inner text that names the note starts and
+ * ends. Obsidian's `[[note|label]]` (the default) names it before the pipe;
+ * the GitLab wiki's `[[label|note]]` (#1189) after it. An embed keeps its file
+ * first in both orders, and a link without a pipe is all note.
+ */
+export function wikilinkTargetSpan(
+  content: string,
+  order: WikilinkOrder = 'target-alias',
+  embed = false
+): { start: number; end: number } {
+  const aliasStart = wikilinkAliasStart(content)
+  if (aliasStart < 0) return { start: 0, end: content.length }
+  if (order === 'alias-target' && !embed) {
+    return { start: content.indexOf('|', aliasStart) + 1, end: content.length }
+  }
+  return { start: 0, end: aliasStart }
+}
+
+/** Split `[[ ... ]]` inner text into the part before the note's name, the
+ *  name, its `#heading`/`^block` anchor, and what follows. The pieces keep
+ *  their delimiters, so the link can be reassembled verbatim. */
+function splitWikilinkContent(
+  content: string,
+  order: WikilinkOrder,
+  embed: boolean
+): {
+  head: string
   target: string
   anchor: string
   alias: string
 } {
-  let rest = content
-  let alias = ''
-  const aliasStart = wikilinkAliasStart(rest)
-  if (aliasStart >= 0) {
-    alias = rest.slice(aliasStart)
-    rest = rest.slice(0, aliasStart)
-  }
+  const span = wikilinkTargetSpan(content, order, embed)
+  const head = content.slice(0, span.start)
+  const alias = content.slice(span.end)
+  let rest = content.slice(span.start, span.end)
   let anchor = ''
   const anchorIdx = rest.search(/[#^]/)
   if (anchorIdx >= 0) {
     anchor = rest.slice(anchorIdx)
     rest = rest.slice(0, anchorIdx)
   }
-  return { target: rest, anchor, alias }
+  return { head, target: rest, anchor, alias }
 }
 
 /** Replace a wikilink target's final segment (the renamed file's name) with the
@@ -136,22 +159,29 @@ const TOKEN_RE = /(```[\s\S]*?```|`[^`\n]*`)|(!?)\[\[([^\]\n]+?)\]\]/g
  *
  * `notes` must reflect the pre-rename vault (the renamed note still under its
  * old title/path) so resolution matches what the links currently point to.
+ * `order` is the vault's wikilink order (#1189): it says which side of an
+ * aliased link names the note, so only that side is resolved and rewritten.
  */
 export function rewriteWikilinksForRename(
   body: string,
   notes: RenameNoteRef[],
   oldPath: string,
-  newTitle: string
+  newTitle: string,
+  order: WikilinkOrder = 'target-alias'
 ): { body: string; changed: number } {
   let changed = 0
   const next = body.replace(TOKEN_RE, (full, code, embed, content) => {
     if (code !== undefined) return full
-    const { target, anchor, alias } = splitWikilinkContent(content as string)
+    const { head, target, anchor, alias } = splitWikilinkContent(
+      content as string,
+      order,
+      embed === '!'
+    )
     if (resolveWikilinkTarget(notes, target)?.path !== oldPath) return full
     const newTarget = swapBasename(target, newTitle)
     if (newTarget === target) return full
     changed++
-    return `${embed}[[${newTarget}${anchor}${alias}]]`
+    return `${embed}[[${head}${newTarget}${anchor}${alias}]]`
   })
   return { body: next, changed }
 }

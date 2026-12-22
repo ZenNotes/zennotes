@@ -124,6 +124,7 @@ import {
   resolveTemplateFolder,
   rewriteTemplateFolderForRename
 } from '@shared/template-folder'
+import { normalizeLinkSettings, resolveWikilinkOrder } from '@shared/wikilink-order'
 import { normalizeHarperVaultState } from '@shared/harper-settings'
 import { normalizeOneLineSettings, rewriteOneLineForRename } from '@shared/one-line'
 
@@ -880,6 +881,7 @@ function cloneVaultSettings(settings: VaultSettings): VaultSettings {
     ...(settings.typstPreambles ? { typstPreambles: { ...settings.typstPreambles } } : {}),
     ...(settings.templates ? { templates: { ...settings.templates } } : {}),
     ...(settings.oneLine ? { oneLine: { ...settings.oneLine } } : {}),
+    ...(settings.links ? { links: { ...settings.links } } : {}),
     ...(settings.harper
       ? {
           harper: {
@@ -1135,6 +1137,7 @@ function normalizeVaultSettings(
     typstPreambles?: unknown
     templates?: unknown
     oneLine?: unknown
+    links?: unknown
     harper?: unknown
   }
   const folderIcons: Record<string, FolderIconId> = {}
@@ -1201,6 +1204,8 @@ function normalizeVaultSettings(
     // JSON.stringify leaves the key out of an untouched vault.json.
     templates: normalizeTemplateFolderSettings(candidate.templates),
     oneLine: normalizeOneLineSettings(candidate.oneLine),
+    // The wikilink order (#1189): undefined at the default, so it stays out.
+    links: normalizeLinkSettings(candidate.links),
     harper: normalizeHarperVaultState(candidate.harper)
   }
 }
@@ -3794,16 +3799,30 @@ async function updateInboundWikilinks(
     title: n.title,
     folder: n.folder
   }))
+  const order = resolveWikilinkOrder(await getVaultSettings(root))
+  // The index keeps the part of each link before its pipe, which is the note
+  // only in the default order. In the GitLab wiki order (#1189) it is the
+  // label, so every note with links is read rather than trusting it.
   const candidates = notesBefore.filter(
     (n) =>
       n.path !== oldPath &&
       n.folder !== 'trash' &&
-      (n.wikilinks ?? []).some((t) => resolveWikilinkTarget(refs, t.split(/[|#^]/, 1)[0])?.path === oldPath)
+      (order === 'alias-target'
+        ? (n.wikilinks ?? []).length > 0
+        : (n.wikilinks ?? []).some(
+            (t) => resolveWikilinkTarget(refs, t.split(/[|#^]/, 1)[0])?.path === oldPath
+          ))
   )
   for (const candidate of candidates) {
     try {
       const content = await readNote(root, candidate.path)
-      const { body, changed } = rewriteWikilinksForRename(content.body, refs, oldPath, newTitle)
+      const { body, changed } = rewriteWikilinksForRename(
+        content.body,
+        refs,
+        oldPath,
+        newTitle,
+        order
+      )
       if (changed > 0) await writeNote(root, candidate.path, body)
     } catch (err) {
       console.error('updateInboundWikilinks: failed for', candidate.path, err)
@@ -4010,11 +4029,15 @@ async function updateAssetReferences(
   oldRel: string,
   newRel: string
 ): Promise<void> {
+  const order = resolveWikilinkOrder(await getVaultSettings(root))
+  // In the GitLab wiki order (#1189) the index's wikilinks are the labels of
+  // `[[label|file]]`, so a note with any link is read.
   const candidates = notesBefore.filter(
     (n) =>
       n.folder !== 'trash' &&
       (n.hasAttachments ||
         (n.assetEmbeds ?? []).length > 0 ||
+        (order === 'alias-target' && (n.wikilinks ?? []).length > 0) ||
         (n.wikilinks ?? []).some(
           (t) =>
             localAssetTargetKind(t) !== null &&
@@ -4030,7 +4053,7 @@ async function updateAssetReferences(
         candidate.path,
         oldRel,
         newRel,
-        { notes: notesBefore.filter((note) => note.folder !== 'trash') }
+        { notes: notesBefore.filter((note) => note.folder !== 'trash'), wikilinkOrder: order }
       )
       if (changed > 0) await writeNote(root, candidate.path, body)
     } catch (err) {
