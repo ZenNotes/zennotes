@@ -6,6 +6,8 @@
  * reflect the store state at that moment (toggle labels flip, context-
  * sensitive commands like "Unarchive" only show up when applicable).
  */
+import { minimalInterfaceOn } from './interface-style'
+import { isMinimalInterface } from './use-interface-style'
 import { toggleSidePanelFromKeyboard } from './side-panel-keys'
 import { requestAgentEditReview } from './agent-review-runtime'
 import {
@@ -1128,13 +1130,13 @@ export function buildCommands(options?: { includeUnavailable?: boolean }): Comma
       id: 'view.side-panel',
       title: 'Toggle Side Panel',
       unavailableReason: () =>
-        getState().interfaceStyle === 'minimal'
+        isMinimalInterface(getState())
           ? 'Open a note first'
           : 'The side panel is part of the minimal interface',
       category: 'View',
       shortcut: getState().vimMode ? leaderShortcut('vim.leaderSidePanel') : undefined,
       keywords: 'side panel right sidebar tabs connections comments outline calendar timeline minimal',
-      when: () => getState().interfaceStyle === 'minimal' && hasNote(),
+      when: () => isMinimalInterface(getState()) && hasNote(),
       run: () => {
         toggleSidePanelFromKeyboard()
       }
@@ -1143,14 +1145,14 @@ export function buildCommands(options?: { includeUnavailable?: boolean }): Comma
       id: 'view.pin-side-panel',
       title: 'Pin or Unpin Side Panel',
       unavailableReason: () =>
-        getState().interfaceStyle === 'minimal'
+        isMinimalInterface(getState())
           ? 'Open the side panel first'
           : 'The side panel is part of the minimal interface',
       category: 'View',
       shortcut: vimOnly(':pinpanel'),
       keywords: 'pin keep open side panel beside tabs connections comments outline calendar timeline minimal',
       when: () =>
-        getState().interfaceStyle === 'minimal' &&
+        isMinimalInterface(getState()) &&
         hasNote() &&
         typeof document !== 'undefined' &&
         document.querySelector('[data-side-panel]') !== null,
@@ -2186,6 +2188,8 @@ export function buildCommands(options?: { includeUnavailable?: boolean }): Comma
       title: `Interface: ${getState().interfaceStyle === 'minimal' ? 'Default' : 'Minimal'}`,
       category: 'View',
       keywords: 'interface layout minimal default quiet clean chrome bars space distraction',
+      // The phones have a layout of their own.
+      when: () => minimalInterfaceOn('minimal', window.zen.platformSync()),
       run: () =>
         getState().setInterfaceStyle(
           getState().interfaceStyle === 'minimal' ? 'default' : 'minimal'
@@ -2196,14 +2200,14 @@ export function buildCommands(options?: { includeUnavailable?: boolean }): Comma
       bindTitle: 'Toggle Note Tools',
       title: getState().noteToolsPinned ? 'Hide Note Tools' : 'Show Note Tools',
       unavailableReason: () =>
-        getState().interfaceStyle === 'minimal'
+        isMinimalInterface(getState())
           ? 'Open a note first'
           : 'Note tools always show in the default interface',
       category: 'View',
       keywords: 'toolbar edit split preview mode word count minimal hide show buttons',
       shortcut: vimOnly(':notetools'),
       when: () =>
-        getState().interfaceStyle === 'minimal' && !!getState().activeNote && !getState().zenMode,
+        isMinimalInterface(getState()) && !!getState().activeNote && !getState().zenMode,
       run: () => getState().setNoteToolsPinned(!getState().noteToolsPinned)
     },
     {
@@ -2234,7 +2238,7 @@ export function buildCommands(options?: { includeUnavailable?: boolean }): Comma
       // while Cloud needs the user (lib/status-bar-visibility.ts).
       id: 'view.status-bar',
       unavailableReason: () => 'The minimal interface has no status bar',
-      when: () => getState().interfaceStyle !== 'minimal',
+      when: () => !isMinimalInterface(getState()),
       title: 'Toggle Status Bar',
       category: 'View',
       keywords: 'status bar footer bottom bar hide show cloud sync word count backlinks chrome',

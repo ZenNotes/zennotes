@@ -222,6 +222,7 @@ import { consumeSettingsTarget } from "../lib/settings-navigation";
 import { unsplashKeySupported } from "../lib/unsplash-key";
 import { laneFieldLabel } from "../lib/kanban-lanes";
 import type { KanbanLaneBy } from "../store";
+import { minimalInterfaceOn } from "../lib/interface-style";
 import { UnsplashKeySetting } from "./UnsplashKeySetting";
 import { normalizeApplicationSchemes } from "@shared/application-links";
 import {
@@ -1144,7 +1145,9 @@ export function SettingsModal(): JSX.Element {
   const darkSidebar = useStore((s) => s.darkSidebar);
   const interfaceStyle = useStore((s) => s.interfaceStyle);
   const setInterfaceStyle = useStore((s) => s.setInterfaceStyle);
-  const minimalInterface = interfaceStyle === "minimal";
+  // The phones have a layout of their own, so there is nothing to choose there.
+  const offersMinimal = minimalInterfaceOn("minimal", zenBridge.platformSync());
+  const minimalInterface = offersMinimal && interfaceStyle === "minimal";
   const showWindowTitleBar = useStore((s) => s.showWindowTitleBar);
   const keepRunningInTray = useTrayStore((s) => s.keepRunningInTray);
   const setShowWindowTitleBar = useStore((s) => s.setShowWindowTitleBar);
@@ -1821,6 +1824,7 @@ export function SettingsModal(): JSX.Element {
         {
           id: "interface-style",
           title: "Interface",
+          available: offersMinimal,
           description: "Minimal gives the title bar, status bar and sidebar footer back to your notes.",
           keywords: ["layout", "minimal", "default", "quiet", "clean", "simple", "chrome", "bars", "space", "distraction"],
         },
@@ -2296,17 +2300,19 @@ export function SettingsModal(): JSX.Element {
             title="Chrome"
             description="Small visual adjustments that change how the shell feels."
           >
-            <SegmentedRow
-              label="Interface"
-              description="Minimal gives the title bar, status bar and sidebar footer back to your notes."
-              value={interfaceStyle}
-              options={[
-                { value: "default", label: "Default" },
-                { value: "minimal", label: "Minimal" },
-              ]}
-              settingId="interface-style"
-              onChange={setInterfaceStyle}
-            />
+            {offersMinimal && (
+              <SegmentedRow
+                label="Interface"
+                description="Minimal gives the title bar, status bar and sidebar footer back to your notes."
+                value={interfaceStyle}
+                options={[
+                  { value: "default", label: "Default" },
+                  { value: "minimal", label: "Minimal" },
+                ]}
+                settingId="interface-style"
+                onChange={setInterfaceStyle}
+              />
+            )}
             {minimalInterface ? (
               // No bar to show there, but the same choice still says whether
               // the window draws its buttons.

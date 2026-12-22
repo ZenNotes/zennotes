@@ -1687,8 +1687,12 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
   const toggleSidePanel = useCallback((focus = false) => {
     if (openSidePanelsRef.current.length > 0) return hideSidePanels(openSidePanelsRef.current)
     const last = useStore.getState().sidePanelTab
-    const tab = last && last !== pinnedSidePanel ? last : pinnedSidePanel ? null : 'connections'
-    if (pinnedSidePanel) showSidePanel(pinnedSidePanel)
+    // A pinned calendar has nothing to show without daily notes or in Quick
+    // Notes: the button must still open something.
+    const usable = (id: SidePanelId | null | undefined): boolean => !!id && (id !== 'calendar' || calendarAvailable)
+    const pinned = usable(pinnedSidePanel)
+    const tab = last && last !== pinnedSidePanel && usable(last) ? last : pinned ? null : 'connections'
+    if (pinned && pinnedSidePanel) showSidePanel(pinnedSidePanel)
     if (tab) showSidePanel(tab)
     const opened = tab ?? pinnedSidePanel
     // Opened with a key, it takes the keyboard; with a click, the note keeps it.
@@ -1696,7 +1700,7 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
       setFocusedPanel(opened)
       requestAnimationFrame(() => focusPanel(opened))
     }
-  }, [hideSidePanels, pinnedSidePanel, setFocusedPanel, showSidePanel])
+  }, [calendarAvailable, hideSidePanels, pinnedSidePanel, setFocusedPanel, showSidePanel])
   const toggleSidePanelPin = useCallback(
     (id: SidePanelId) => {
       if (pinnedSidePanel !== id) return setPinnedSidePanel(id)

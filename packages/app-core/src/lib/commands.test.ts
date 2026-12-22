@@ -6,6 +6,7 @@ function installZen(): void {
   Object.defineProperty(window, 'zen', {
     configurable: true,
     value: {
+      platformSync: () => 'darwin',
       getAppInfo: vi.fn().mockReturnValue({ runtime: 'desktop' }),
       getCapabilities: vi.fn().mockReturnValue({
         supportsUpdater: false,
@@ -137,6 +138,7 @@ describe('vault commands', () => {
     Object.defineProperty(window, 'zen', {
       configurable: true,
       value: {
+        platformSync: () => 'darwin',
         getAppInfo: vi.fn().mockReturnValue({ runtime: 'desktop' }),
         getCapabilities: vi.fn().mockReturnValue({
           supportsUpdater: false,
@@ -807,6 +809,18 @@ describe('Go Back and Go Forward keys', () => {
     const shown = new Map(buildCommands({ includeUnavailable: true }).map((c) => [c.id, c.shortcut ?? '']))
     expect(shown.get('nav.back')).toBe(getKeymapDisplay(overrides, 'global.historyBack'))
     expect(shown.get('nav.forward')).toBe(getKeymapDisplay(overrides, 'global.historyForward'))
+  })
+})
+
+describe('the interface choice', () => {
+  const offered = async (platform: string): Promise<boolean> => {
+    const { buildCommands } = await loadCommands()
+    ;(window.zen as unknown as { platformSync: () => string }).platformSync = () => platform
+    return buildCommands().some((command) => command.id === 'view.interface')
+  }
+  it('is a choice on computers only: the phones have a layout of their own', async () => {
+    expect(await Promise.all(['darwin', 'linux', 'win32'].map(offered))).toEqual([true, true, true])
+    expect(await Promise.all(['ios', 'android'].map(offered))).toEqual([false, false])
   })
 })
 

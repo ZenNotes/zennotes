@@ -11,17 +11,17 @@ import { activeReferencePath } from './pinned-reference'
 import { chromeCarriesWindowDrag } from './window-chrome'
 
 /** Asks for the platform only once minimal is chosen. */
-function isMinimal(s: { interfaceStyle: InterfaceStyle }): boolean {
+export function isMinimalInterface(s: { interfaceStyle: InterfaceStyle }): boolean {
   return s.interfaceStyle === 'minimal' && minimalInterfaceOn('minimal', window.zen.platformSync())
 }
 
 export function useMinimalInterface(): boolean {
-  return useStore(isMinimal)
+  return useStore(isMinimalInterface)
 }
 
 export function useWindowButtonsOverPage(): 'left' | 'right' | null {
   return useStore((s) => {
-    if (!isMinimal(s)) return null
+    if (!isMinimalInterface(s)) return null
     return windowButtonsOverPage({
       minimal: true,
       runtime: window.zen.getAppInfo().runtime,
@@ -36,7 +36,7 @@ export function useWindowButtonsOverPage(): 'left' | 'right' | null {
 export function useChromeCarriesWindowDrag(): boolean {
   return useStore((s) =>
     chromeCarriesWindowDrag(
-      s.showWindowTitleBar && !isMinimal(s),
+      s.showWindowTitleBar && !isMinimalInterface(s),
       window.zen.getAppInfo().runtime
     )
   )

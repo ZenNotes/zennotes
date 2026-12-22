@@ -5206,7 +5206,10 @@ function SubTree({
         label={isDatabase ? formTitleFromDir(node.name) : node.name}
         isSymlink={node.isSymlink}
         count={countNotesInTree(node)}
-        active={isFolderActive(folder, node.subpath)}
+        active={
+          isFolderActive(folder, node.subpath) ||
+          (!!databaseCsvPath && databaseCsvPath === csvPathFromDatabaseTab(selectedPath))
+        }
         expandable={hasChildren}
         collapsed={isCollapsed}
         depth={depth}

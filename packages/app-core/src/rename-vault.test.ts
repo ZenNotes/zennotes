@@ -11,6 +11,7 @@ function installZen(overrides: Record<string, unknown> = {}): void {
   Object.defineProperty(window, 'zen', {
     configurable: true,
     value: {
+      platformSync: () => 'darwin',
       getAppInfo: vi.fn().mockReturnValue({ runtime: 'desktop', version: 'test' }),
       getCapabilities: vi.fn().mockReturnValue({
         supportsUpdater: false,
