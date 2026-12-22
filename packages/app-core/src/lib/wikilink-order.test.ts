@@ -64,6 +64,20 @@ describe('wikilink order across surfaces', () => {
     expect(linkRangeAtCursor(doc, 8)?.target).toBe('zk/zk-magnesium')
   })
 
+  it('follows the file of an embed, not its size or caption', () => {
+    setMarkdownWikilinkOrder('alias-target')
+    const doc = 'A picture ![[pic.png|300]] and ![[zk/x|Caption]] here.'
+    expect(linkRangeAtCursor(doc, doc.indexOf('pic.png'))?.target).toBe('pic.png')
+    expect(linkRangeAtCursor(doc, doc.indexOf('300'))?.target).toBe('pic.png')
+    expect(linkRangeAtCursor(doc, doc.indexOf('Caption'))?.target).toBe('zk/x')
+    // The range still starts at `[[`, as it does in the default order.
+    expect(linkRangeAtCursor(doc, doc.indexOf('300'))?.from).toBe(doc.indexOf('[[pic'))
+    // An embed at the very start of a line is an embed too.
+    expect(linkRangeAtCursor('![[pic.png|300]]', 5)?.target).toBe('pic.png')
+    // A plain link right after one still reads the GitLab order.
+    expect(linkRangeAtCursor('[[Label|notes/a]]', 3)?.target).toBe('notes/a')
+  })
+
   it('reads a table-escaped pipe in the GitLab wiki order', () => {
     setMarkdownWikilinkOrder('alias-target')
     expect(linkRangeAtCursor('| [[Label\\|notes/a]] |', 4)?.target).toBe('notes/a')
