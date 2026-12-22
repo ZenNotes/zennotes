@@ -4195,7 +4195,8 @@ interface Store {
   /** Open the built-in Trash tab in the active pane. */
   openTrashView: () => Promise<void>
   /** Read a CSV database (CSV + sidecar) into `databases` if not already loaded. */
-  loadDatabase: (csvPath: string) => Promise<void>
+  /** Resolves 'missing' when there is no file at that path to load. */
+  loadDatabase: (csvPath: string) => Promise<'missing' | undefined>
   /** Load a database and open it as a tab in the active pane. */
   openDatabase: (csvPath: string) => Promise<void>
   /** Create a new database under `folder`/`subpath` and open it: empty by
@@ -4989,6 +4990,15 @@ function databaseToSidecar(doc: DatabaseDoc): DatabaseSidecar {
 }
 
 const databaseLoadVersions = new Map<string, number>()
+
+/** Why a database someone opened has nothing to show. Names the folder, since
+ *  that is what is left in the vault to fill again or delete. */
+function missingDatabaseMessage(csvPath: string): string {
+  const folder = formDirFromCsvPath(csvPath)?.split('/').pop()
+  return folder
+    ? `“${formTitleFromCsvPath(csvPath)}” can’t be opened because ${folder} has no data.csv.`
+    : `“${csvPath.split('/').pop()}” can’t be opened because the file is missing.`
+}
 const databaseWriteQueues = new Map<string, Promise<void>>()
 const databaseCreations = new Map<string, Promise<void>>()
 const databaseRowActions = new Map<string, Promise<void>>()
@@ -7656,7 +7666,7 @@ export const useStore = create<Store>((set, get) => {
         // The .csv is gone — drop it and close any stale tab rather than leave
         // a grid pointed at a deleted file (and re-requesting it on every render).
         await get().forgetDatabase(csvPath)
-        return
+        return 'missing'
       }
       set((s) => ({ databases: { ...s.databases, [csvPath]: doc } }))
     } catch (err) {
@@ -7681,8 +7691,17 @@ export const useStore = create<Store>((set, get) => {
   openDatabase: async (csvPath) => {
     const isCurrent = captureNavigationContext()
     if (!isCurrent()) return
-    await get().loadDatabase(csvPath)
+    const outcome = await get().loadDatabase(csvPath)
     if (!isCurrent()) return
+    // Someone asked for this one, so a missing file needs an answer. The
+    // sidebar lists every `.base` folder, and one without its data.csv looked
+    // like any other database and did nothing when clicked (#1187). A restored
+    // tab goes through loadDatabase alone and still closes without a word.
+    if (outcome === 'missing') {
+      const { useToastStore } = await import('./lib/toast')
+      useToastStore.getState().addToast(missingDatabaseMessage(csvPath), 'error')
+      return
+    }
     // The load may have failed/forgotten a now-missing database — don't open an
     // empty tab for it.
     if (!get().databases[csvPath]) return

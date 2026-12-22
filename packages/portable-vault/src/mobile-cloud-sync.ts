@@ -376,6 +376,12 @@ function hostVault(vault: PortableVault, cacheScan = false): CloudSyncHostVault 
         folders.delete(parent)
         throw error
       }
+    },
+    removeFolderIfEmpty: async (path) => {
+      // Forgotten first: a later file pulled into this folder has to make it
+      // again, whether or not the removal went through.
+      folders.delete(path)
+      await files.rmdirIfEmpty(path)
     }
   }
 

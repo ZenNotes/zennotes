@@ -45,6 +45,7 @@ import {
   type CloudSyncTrackedItem
 } from './cloud-sync-engine'
 import { mergeCloudSyncText, resolveCloudSyncMerge } from './cloud-sync-merge'
+import { formDirContaining } from './databases'
 import { CloudIssueError, cloudProtocolError } from './cloud-error-copy'
 import { CLOUD_SYNC_REFUSED_PATH_RETRY_MS, cloudSyncPathRefusal } from './cloud-sync-refusal'
 import {
@@ -52,6 +53,11 @@ import {
   cloudSyncStagedHandle, releaseCloudSyncStagedFile, throwIfCloudSyncCancelled,
   type CloudContentDecryptor, type CloudSyncDownloadSource, type CloudSyncStagedFile, type CloudSyncStagedConflict
 } from './cloud-sync-content'
+
+function parentFolder(path: string): string {
+  const slash = path.lastIndexOf('/')
+  return slash < 0 ? '' : path.slice(0, slash)
+}
 
 /** A decision another window or device already made. */
 const CONFLICT_SETTLED =
@@ -157,6 +163,10 @@ export interface CloudSyncRepository {
       displace_existing?: boolean
     }>
   }): Promise<void>
+  /** Remove this folder when nothing at all is left in it, hidden files
+   *  included. A folder that holds anything has to stay and reject; the
+   *  coordinator treats every failure as "leave it". */
+  removeFolderIfEmpty?(path: string): Promise<void>
   /** Apply the local filesystem half of an explicit first-sync decision. */
   resolveBootstrapConflict?(input: {
     path: string
@@ -340,12 +350,14 @@ export class CloudSyncCoordinator {
           cloud_path: stored.cloud.path!, file,
           ...(resolution.choice === 'both' ? { keep_both_path: resolution.keep_both_path } : {})
         }))
+        await this.clearEmptiedDatabaseFolder(local.path)
         await this.saveWithoutConflict(state, stored.id)
         return
       }
       const current = await this.withCloudBytes(stored, manifest)
       if (resolution.choice === 'cloud') await this.applyCloudChoice(current, local)
       else await this.applyKeepBothChoice(current, local, resolution.keep_both_path)
+      await this.clearEmptiedDatabaseFolder(local.path)
       await this.saveWithoutConflict(state, stored.id)
       return
     }
@@ -1192,8 +1204,35 @@ export class CloudSyncCoordinator {
       if (!(await this.applyAutomaticMerge(pending))) return withConflict(state, pending)
     } else if (conflict) {
       localConflicts.push(publicLocalConflict(conflict))
+    } else if (previous && (change.type === 'delete' || previous.path !== change.path)) {
+      await this.clearEmptiedDatabaseFolder(previous.path)
     }
     return state
+  }
+
+  /**
+   * Sync carries files, not folders, so a database renamed or deleted on
+   * another device arrives here as its files leaving one by one, and its
+   * `<Name>.base` folder stayed behind with nothing in it. The app lists every
+   * `.base` folder as a database, so that was a row in the sidebar that could
+   * never open (#1187). Once a file has left, take the database's folders that
+   * are now empty, up to the `.base` folder itself and no further: an ordinary
+   * folder someone emptied is still a folder, and may be there on purpose.
+   */
+  private async clearEmptiedDatabaseFolder(path: string | null): Promise<void> {
+    if (!path || !this.repository.removeFolderIfEmpty) return
+    let folder = parentFolder(path)
+    const database = formDirContaining(folder)
+    if (!database) return
+    try {
+      while (folder.length >= database.length) {
+        await this.repository.removeFolderIfEmpty(folder)
+        folder = parentFolder(folder)
+      }
+    } catch {
+      // Still holds something, already gone, or the disk would not let go of
+      // it. The change itself has landed, so this never fails the run.
+    }
   }
 
   /**
