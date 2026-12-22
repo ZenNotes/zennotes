@@ -3,6 +3,7 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { NoteMeta } from "@shared/ipc";
 import { useStore } from "../store";
 import { markdownWikilinkOrder } from "../lib/markdown-settings";
 import { Preview } from "./Preview";
@@ -80,6 +81,79 @@ describe("the reading view follows the vault's wikilink order", () => {
     expect(await linkTarget(host, "zk/magnesium")).toBe("zk/magnesium");
     act(() => useStore.setState({ vaultSettings: defaults }));
     expect(await linkTarget(host, "Magnesium")).toBe("Magnesium");
+  });
+});
+
+describe("an embedded note's title link", () => {
+  const embedded = {
+    path: "zk/x.md",
+    title: "Magnesium",
+    folder: "inbox",
+    siblingOrder: 0,
+    createdAt: 0,
+    updatedAt: 0,
+    size: 0,
+    tags: [],
+    wikilinks: [],
+    assetEmbeds: [],
+    hasAttachments: false,
+    excerpt: "",
+  } as NoteMeta;
+  let host: HTMLElement;
+  let unmount: () => void;
+
+  beforeEach(() => {
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      value: vi.fn().mockReturnValue({
+        matches: false,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }),
+    });
+    Object.defineProperty(window, "zen", {
+      configurable: true,
+      value: {
+        getAppInfo: () => ({ runtime: "web" }),
+        readNote: async () => ({ ...embedded, body: "Embedded body." }),
+      },
+    });
+    useStore.setState({ vaultSettings: defaults, notes: [embedded] });
+    host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    act(() =>
+      root.render(createElement(Preview, { markdown: "![[zk/x]]", notePath: "inbox/Health.md" })),
+    );
+    unmount = () => {
+      act(() => root.unmount());
+      host.remove();
+    };
+  });
+
+  afterEach(() => {
+    unmount();
+    useStore.setState({ vaultSettings: defaults, notes: [] });
+    delete (window as unknown as { zen?: unknown }).zen;
+  });
+
+  async function titleLink(expected: string): Promise<{ target?: string; text?: string }> {
+    let last: { target?: string; text?: string } = {};
+    for (let i = 0; i < 60; i++) {
+      const anchor = host.querySelector<HTMLAnchorElement>(".note-embed-title a.wikilink");
+      last = { target: anchor?.dataset.wikilink, text: anchor?.textContent ?? undefined };
+      if (last.target === expected && last.text === "Magnesium") return last;
+      await settle();
+    }
+    return last;
+  }
+
+  it("links to the embedded note in both orders, after a change too", async () => {
+    expect(await titleLink("zk/x")).toEqual({ target: "zk/x", text: "Magnesium" });
+    act(() => useStore.setState({ vaultSettings: gitlabOrder }));
+    // The re-expansion waits 120 ms; read the link back once it has landed.
+    for (let i = 0; i < 10; i++) await settle();
+    expect(await titleLink("zk/x")).toEqual({ target: "zk/x", text: "Magnesium" });
   });
 });
 

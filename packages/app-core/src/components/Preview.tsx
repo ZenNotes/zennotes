@@ -311,16 +311,22 @@ export const Preview = memo(function Preview({
   );
   const [embedExpansion, setEmbedExpansion] = useState<{
     src: string;
+    order: typeof wikilinkOrder;
     out: string;
   } | null>(null);
+  // The expansion writes each embed's title link in the vault's order, so a
+  // change of order expands again.
   const expandedForCurrent =
-    embedExpansion?.src === markdown ? embedExpansion.out : null;
+    embedExpansion?.src === markdown && embedExpansion.order === wikilinkOrder
+      ? embedExpansion.out
+      : null;
   useEffect(() => {
     if (!hasEmbeds || expandedForCurrent != null) return;
     let cancelled = false;
     const timer = setTimeout(() => {
       void expandEmbeds(markdown, notePath, {
         resolve: resolveEmbedTarget,
+        wikilinkOrder,
         loadNote: async (path) => {
           try {
             return (await window.zen.readNote(path)).body ?? null;
@@ -329,14 +335,14 @@ export const Preview = memo(function Preview({
           }
         },
       }).then((out) => {
-        if (!cancelled) setEmbedExpansion({ src: markdown, out });
+        if (!cancelled) setEmbedExpansion({ src: markdown, order: wikilinkOrder, out });
       });
     }, 120);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [hasEmbeds, expandedForCurrent, markdown, notePath, resolveEmbedTarget]);
+  }, [hasEmbeds, expandedForCurrent, markdown, notePath, resolveEmbedTarget, wikilinkOrder]);
   // Gate the PDF-ready signal (onRendered) until embeds resolve, so exports
   // capture the expanded document rather than the bare links.
   const embedsReady = !hasEmbeds || expandedForCurrent != null;
