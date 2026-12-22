@@ -22,6 +22,15 @@ import { isCheckboxTrue } from './database-transforms'
 
 const MAX_LENGTH = 8192
 const MAX_DEPTH = 64
+// Limits the Go copy in ZenNotes/tui shares, so a formula neither program can
+// finish answers the same error in both. schema.json may come from anywhere,
+// and running out of stack or memory would keep the database from opening.
+/** How many steps may stand on each other in one formula. */
+const MAX_STEPS = 200
+/** The same across the columns that formulas read from each other. */
+const MAX_NESTING = 1000
+/** The longest text a formula makes, which is what a spreadsheet cell holds. */
+const MAX_TEXT = 32_767
 
 export type FormulaError =
   | '#DIV/0!' | '#NAME?' | '#VALUE!' | '#REF!' | '#NUM!' | '#N/A' | '#CIRC!' | '#ERROR!'
@@ -196,13 +205,22 @@ function parse(text: string): Node {
   const peek = (): Token | undefined => tokens[pos]
   const isOp = (token: Token | undefined, ops: readonly string[]): boolean =>
     token?.kind === 'op' && ops.includes(token.value)
+  // 1+1+1… puts each sum on top of the last one, however flat it looks.
+  const heights = new Map<Node, number>()
+  const onTop = (node: Node, ...parts: Node[]): Node => {
+    const height = 1 + parts.reduce((most, part) => Math.max(most, heights.get(part) ?? 0), 0)
+    if (height > MAX_STEPS) throw new FormulaSyntaxError('The formula has too many steps')
+    heights.set(node, height)
+    return node
+  }
 
   function level(n: number): Node {
     if (n === LEVELS.length) return unary()
     let left = level(n + 1)
     while (isOp(peek(), LEVELS[n])) {
       const op = (tokens[pos++] as { value: Op }).value
-      left = { kind: 'binary', op, left, right: level(n + 1) }
+      const right = level(n + 1)
+      left = onTop({ kind: 'binary', op, left, right }, left, right)
     }
     return left
   }
@@ -212,12 +230,13 @@ function parse(text: string): Node {
     try {
       if (isOp(peek(), ['-', '+'])) {
         const op = (tokens[pos++] as { value: '-' | '+' }).value
-        return { kind: 'unary', op, arg: unary() }
+        const arg = unary()
+        return onTop({ kind: 'unary', op, arg }, arg)
       }
       let node = primary()
       while (isOp(peek(), ['%'])) {
         pos++
-        node = { kind: 'unary', op: '%', arg: node }
+        node = onTop({ kind: 'unary', op: '%', arg: node }, node)
       }
       return node
     } finally {
@@ -262,7 +281,7 @@ function parse(text: string): Node {
             if (!peek()) args.push({ kind: 'value', value: null })
           }
         }
-        return { kind: 'call', name: token.value, args }
+        return onTop({ kind: 'call', name: token.value, args }, ...args)
       }
       default:
         throw new FormulaSyntaxError('Something is missing before this point')
@@ -520,7 +539,7 @@ function addNumbers(x: number, y: number): number {
 function binary(op: Op, a: Scalar, b: Scalar): Scalar {
   if (isFailure(a)) return a
   if (isFailure(b)) return b
-  if (op === '&') return toText(a) + toText(b)
+  if (op === '&') return joined([toText(a), toText(b)], '')
   if (op === '=' || op === '<>' || op === '<' || op === '>' || op === '<=' || op === '>=') {
     const order = compare(a, b)
     return op === '=' ? order === 0 : op === '<>' ? order !== 0 : op === '<' ? order < 0
@@ -547,6 +566,11 @@ function binary(op: Op, a: Scalar, b: Scalar): Scalar {
     default:
       return x === 0 && y < 0 ? fail('#DIV/0!') : finite(x ** y)
   }
+}
+/** Texts as one, measured before it is made. */
+function joined(texts: string[], separator: string): Scalar {
+  const length = texts.reduce((sum, text) => sum + text.length, separator.length * Math.max(0, texts.length - 1))
+  return length > MAX_TEXT ? fail('#VALUE!') : texts.join(separator)
 }
 const finite = (n: number): Scalar => (Number.isFinite(n) ? n : fail('#NUM!'))
 
@@ -776,7 +800,8 @@ const dayPart = (read: (date: Date) => number) => numeric((n) => {
 function addMonths(n: number, months: number, endOfMonth: boolean): Scalar {
   const from = new Date(Math.floor(n) * DAY_MS)
   if (Number.isNaN(from.getTime())) return fail('#NUM!')
-  const last = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + Math.trunc(months) + 1, 0))
+  // Not Date.UTC, which reads the year 50 as 1950.
+  const last = new Date(new Date(0).setUTCFullYear(from.getUTCFullYear(), from.getUTCMonth() + Math.trunc(months) + 1, 0))
   if (Number.isNaN(last.getTime())) return fail('#NUM!')
   return dayFromParts(last.getUTCFullYear(), last.getUTCMonth() + 1,
     endOfMonth ? last.getUTCDate() : Math.min(from.getUTCDate(), last.getUTCDate()))
@@ -844,12 +869,12 @@ const FUNCTIONS: Record<string, FunctionSpec> = {
       const value = one(v)
       return typeof value === 'number' || (value !== null && isDay(value))
     } },
-  CONCAT: { args: 'text, …', hint: 'Joins text', min: 1, max: MANY, lists: true, run: (args) => args.flatMap(list).map(toText).join('') },
+  CONCAT: { args: 'text, …', hint: 'Joins text', min: 1, max: MANY, lists: true, run: (args) => joined(args.flatMap(list).map(toText), '') },
   TEXTJOIN: { args: 'separator, skip empty, [Column]', hint: 'Joins text with a separator', min: 3, max: MANY,
     lists: (i) => i >= 2,
     run: ([separator, skip, ...rest]) => {
       const texts = rest.flatMap(list).map(toText)
-      return (toBoolean(one(skip)) === false ? texts : texts.filter((t) => t !== '')).join(toText(one(separator)))
+      return joined(toBoolean(one(skip)) === false ? texts : texts.filter((t) => t !== ''), toText(one(separator)))
     } },
   LEN: { args: 'text', hint: 'How many characters', min: 1, max: 1, run: ([v]) => [...toText(one(v))].length },
   LEFT: { args: 'text, count', hint: 'The first characters', min: 1, max: 2, run: ([v, n]) => slice(v, n, (c, k) => c.slice(0, k)) },
@@ -867,7 +892,7 @@ const FUNCTIONS: Record<string, FunctionSpec> = {
     run: ([v, old, next]) => {
       const from = toText(one(old))
       const text = toText(one(v))
-      return from === '' ? text : text.split(from).join(toText(one(next)))
+      return from === '' ? text : joined(text.split(from), toText(one(next)))
     } },
   TODAY: { args: '', hint: "Today's date", min: 0, max: 0, run: (_args, { today }) => ({ day: today }) },
   DATE: { args: 'year, month, day', hint: 'A date', min: 3, max: 3,
@@ -929,6 +954,7 @@ class Calculation {
   private readonly running = new Set<string>()
   private readonly collecting = new Set<string>()
   private circular = false
+  private nesting = 0
   private readonly columns = new Map<string, Scalar[]>()
   private readonly parsed = new Map<string, Node | null>()
   private readonly constants = new Map<Node, Value>()
@@ -1010,6 +1036,16 @@ class Calculation {
 
   private evaluate(node: Node, row: number, asList: boolean): Value {
     if (node.kind === 'value') return node.value
+    if (this.nesting >= MAX_NESTING) return fail('#ERROR!')
+    this.nesting++
+    try {
+      return this.answer(node, row, asList)
+    } finally {
+      this.nesting--
+    }
+  }
+
+  private answer(node: Exclude<Node, { kind: 'value' }>, row: number, asList: boolean): Value {
     if (node.kind === 'ref') {
       const field = node.id !== undefined ? this.fields.get(node.id) : fieldByName(this.doc.fields, node.name!)
       if (!field) return fail(node.id !== undefined || node.name === '#REF!' ? '#REF!' : '#NAME?')
@@ -1041,8 +1077,9 @@ class Calculation {
       const length = Math.max(Array.isArray(left) ? left.length : 0, Array.isArray(right) ? right.length : 0)
       const out = new Array<Scalar>(length)
       for (let i = 0; i < length; i++) {
-        const l = Array.isArray(left) ? left[i] : left
-        const r = Array.isArray(right) ? right[i] : right
+        // A column cut short by a circle is one error long.
+        const l = Array.isArray(left) ? (left[i] ?? null) : left
+        const r = Array.isArray(right) ? (right[i] ?? null) : right
         out[i] = node.op === '*' && typeof l === 'number' && typeof r === 'number' ? finite(l * r) : binary(node.op, l, r)
       }
       return out

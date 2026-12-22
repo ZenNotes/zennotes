@@ -36,7 +36,8 @@ const fixtures = [
   ['trash-origins.cases.json', 'tui', 'vault'],
   ['mcp-instructions.md', 'tui', 'mcp'],
   ['one-line.json', 'server', 'vault'],
-  ['one-line.json', 'tui', 'vault']
+  ['one-line.json', 'tui', 'vault'],
+  ['database-formulas.cases.json', 'tui', 'database']
 ]
 const checked = []
 for (const [name, repo, consumer] of fixtures) {

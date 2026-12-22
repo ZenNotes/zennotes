@@ -115,3 +115,14 @@ leave everything it did not change as it was. TypeScript runs it through
 `shared-domain/src/one-line-contract.test.ts`, and ZenNotes/tui through
 `internal/vault/one_line_test.go`. ZenNotes/znserver runs the `folders` and
 `rename` sections, the part it has a say in, through the test of the same name.
+
+`database-formulas.cases.json` is what a formula in a `.base` database answers.
+Its result is stored in `data.csv` by whichever program made the last change, so
+two engines that differ in one digit rewrite each other's cells. `formulas` puts
+one formula in one cell of `table`, in a column of the given type; `databases`
+works out whole tables (circles, cells with a formula of their own, nonsense in
+`schema.json`); `shown` is a stored formula with its columns by name; and
+`typedOver` is what a value written over a formula leaves on the field. `today`
+is the day `TODAY()` answers. TypeScript runs it through
+`shared-domain/src/database-formulas-contract.test.ts`, and ZenNotes/tui through
+`internal/database/formulas_test.go`.

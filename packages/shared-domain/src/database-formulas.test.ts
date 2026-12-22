@@ -275,8 +275,9 @@ describe('what a spreadsheet would answer', () => {
     const big = setColumnFormula({ ...doc, rows }, 'out', storeFormula('=SUMIF([Category],[@Category],[Actual])+COUNTIF([Budget],">"&[@Budget])', doc.fields))
     const start = performance.now()
     const out = recalcDatabase(big, NOW).rows
-    // It took 2,000 ms walking the column for every row.
-    expect(performance.now() - start).toBeLessThan(700)
+    // It took 2,000 ms walking the column for every row, on a machine about
+    // twice as fast as the shared ones CI runs on.
+    expect(performance.now() - start).toBeLessThan(process.env.CI ? 3000 : 700)
     expect([out[0].cells.out, out[4999].cells.out]).toEqual(['5714', '715'])
   })
 
@@ -289,5 +290,32 @@ describe('what a spreadsheet would answer', () => {
     expect(sameFormulaInputs(doc, change({ formula: '=1' }))).toBe(false)
     expect(sameFormulaInputs(doc, { ...doc, rows: [...doc.rows] })).toBe(false)
     expect(sameFormulaInputs(undefined, doc)).toBe(false)
+  })
+})
+
+// Opening a database works its formulas out, so one that threw kept the whole
+// database from opening. The Go copy has the same limits.
+describe('a formula nobody could work out still answers', () => {
+  const chain = (n: number, formula: string): string => {
+    const field = (id: string, own?: string): DbField => ({ id, name: id, type: 'text', ...(own ? { formula: own } : {}) })
+    const fields = Array.from({ length: n }, (_, i) => field(`f${i}`, formula.replaceAll('NEXT', i === n - 1 ? 's' : `f${i + 1}`)))
+    const doc = { ...budget(), idFieldId: 'id', fields: [...fields, field('s')], rows: [{ id: 'r', cells: { s: 'x' } }] }
+    return recalcDatabase(doc, NOW).rows[0].cells.f0
+  }
+  it('when it is one long chain of steps', () => {
+    expect(calc(`=1${'+1'.repeat(200)}`)).toBe('201')
+    expect(calc(`=1${'+1'.repeat(4000)}`)).toBe('#ERROR!')
+    expect(calc(`=1${'%'.repeat(8000)}`)).toBe('#ERROR!')
+  })
+  it('when columns read each other a thousand deep', () => {
+    expect(chain(1000, '={@NEXT}')).toBe('x')
+    expect(chain(1001, '={@NEXT}')).toBe('#ERROR!')
+    expect(chain(5000, '=IFERROR(IF(TRUE,SUM({NEXT},1)+1,2),3)')).toMatch(/^(#ERROR!|\d+)$/)
+  })
+  it('when its text doubles with every column', () => {
+    expect(chain(14, '={@NEXT}&{@NEXT}')).toHaveLength(2 ** 14)
+    expect(chain(15, '={@NEXT}&{@NEXT}')).toBe('#VALUE!')
+    expect(chain(40, '={@NEXT}&{@NEXT}')).toBe('#VALUE!')
+    expect(chain(40, '=SUBSTITUTE({@NEXT}&{@NEXT},"x","xxxxxxxx")')).toBe('#VALUE!')
   })
 })
