@@ -3100,7 +3100,7 @@ export function SettingsModal(): JSX.Element {
                 {wikilinkOrderAvailable && (
                 <SegmentedRow
                   label="Wikilink alias order"
-                  description="Which side of an aliased [[a|b]] link names the note. Obsidian writes [[note|label]]; GitLab and Gollum wikis write [[label|note]], so pick that one for a vault that is also published as one of those wikis. Embeds keep the file first either way. Applies to drawing and following links; backlinks and the Unresolved Links view still read the Obsidian order."
+                  description="Which side of an aliased [[a|b]] link names the note in this vault."
                   value={wikilinkOrder}
                   settingId="wikilink-order"
                   options={[
