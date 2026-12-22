@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "defaultOrder": "target-alias",
+  "settings": [
+    { "setting": { "wikilinkOrder": "alias-target" }, "expected": { "wikilinkOrder": "alias-target" } },
+    { "setting": { "wikilinkOrder": "alias-target", "other": 1 }, "expected": { "wikilinkOrder": "alias-target" } },
+    { "setting": { "wikilinkOrder": "target-alias" }, "expected": null },
+    { "setting": { "wikilinkOrder": "gitlab" }, "expected": null },
+    { "setting": { "wikilinkOrder": 1 }, "expected": null },
+    { "setting": {}, "expected": null },
+    { "setting": ["alias-target"], "expected": null },
+    { "setting": "alias-target", "expected": null },
+    { "setting": null, "expected": null }
+  ],
+  "spans": [
+    { "content": "note", "order": "target-alias", "embed": false, "expected": [0, 4] },
+    { "content": "note", "order": "alias-target", "embed": false, "expected": [0, 4] },
+    { "content": "note|label", "order": "target-alias", "embed": false, "expected": [0, 4] },
+    { "content": "label|note", "order": "alias-target", "embed": false, "expected": [6, 10] },
+    { "content": "label\\|note", "order": "alias-target", "embed": false, "expected": [7, 11] },
+    { "content": "pic.png|300", "order": "alias-target", "embed": true, "expected": [0, 7] }
+  ],
+  "rename": [
+    {
+      "id": "the default order rewrites the first side",
+      "order": "target-alias",
+      "oldPath": "inbox/Plan.md",
+      "newTitle": "Roadmap",
+      "body": "See [[Plan|x]] and [[x]].\n",
+      "expected": "See [[Roadmap|x]] and [[x]].\n",
+      "changed": 1
+    },
+    {
+      "id": "a label named like the renamed note is left alone",
+      "order": "alias-target",
+      "oldPath": "inbox/Plan.md",
+      "newTitle": "Roadmap",
+      "body": "See [[Plan|x]].\n",
+      "expected": "See [[Plan|x]].\n",
+      "changed": 0
+    },
+    {
+      "id": "the note after the pipe follows its rename",
+      "order": "alias-target",
+      "oldPath": "inbox/x.md",
+      "newTitle": "y",
+      "body": "See [[Plan|x]] and [[Intro|x#Heading]].\n",
+      "expected": "See [[Plan|y]] and [[Intro|y#Heading]].\n",
+      "changed": 2
+    },
+    {
+      "id": "a table-escaped pipe keeps its escape",
+      "order": "alias-target",
+      "oldPath": "inbox/x.md",
+      "newTitle": "y",
+      "body": "| [[Label\\|x]] |\n",
+      "expected": "| [[Label\\|y]] |\n",
+      "changed": 1
+    },
+    {
+      "id": "a link without a pipe reads the same in both orders",
+      "order": "alias-target",
+      "oldPath": "inbox/Plan.md",
+      "newTitle": "Roadmap",
+      "body": "[[Plan]] and [[x]]\n",
+      "expected": "[[Roadmap]] and [[x]]\n",
+      "changed": 1
+    },
+    {
+      "id": "an embed keeps its file first",
+      "order": "alias-target",
+      "oldPath": "inbox/x.md",
+      "newTitle": "y",
+      "body": "![[x|300]] and ![[Plan|x]]\n",
+      "expected": "![[y|300]] and ![[Plan|x]]\n",
+      "changed": 1
+    },
+    {
+      "id": "links in code stay as written",
+      "order": "alias-target",
+      "oldPath": "inbox/x.md",
+      "newTitle": "y",
+      "body": "`[[Plan|x]]` and [[Plan|x]]\n",
+      "expected": "`[[Plan|x]]` and [[Plan|y]]\n",
+      "changed": 1
+    }
+  ],
+  "renameNotes": [
+    { "path": "inbox/Plan.md", "title": "Plan", "folder": "inbox" },
+    { "path": "inbox/x.md", "title": "x", "folder": "inbox" }
+  ]
+}

@@ -115,3 +115,11 @@ leave everything it did not change as it was. TypeScript runs it through
 `shared-domain/src/one-line-contract.test.ts`, and ZenNotes/tui through
 `internal/vault/one_line_test.go`. ZenNotes/znserver runs the `folders` and
 `rename` sections, the part it has a say in, through the test of the same name.
+
+`wikilink-order.json` is which side of an aliased `[[a|b]]` names the note
+(ZenNotes/zennotes#1189): how vault.json's `links` is kept (only a
+non-default order is stored), which side of a link a rename reads and rewrites
+in each order, and the rename itself, an embed keeping its file first.
+Offsets in `spans` are into ASCII strings, so UTF-16 and byte offsets agree.
+TypeScript runs it through `shared-domain/src/wikilink-order-contract.test.ts`,
+and ZenNotes/znserver through `internal/vault/wikilink_order_test.go`.
