@@ -4029,11 +4029,15 @@ async function updateAssetReferences(
   oldRel: string,
   newRel: string
 ): Promise<void> {
+  const order = resolveWikilinkOrder(await getVaultSettings(root))
+  // In the GitLab wiki order (#1189) the index's wikilinks are the labels of
+  // `[[label|file]]`, so a note with any link is read.
   const candidates = notesBefore.filter(
     (n) =>
       n.folder !== 'trash' &&
       (n.hasAttachments ||
         (n.assetEmbeds ?? []).length > 0 ||
+        (order === 'alias-target' && (n.wikilinks ?? []).length > 0) ||
         (n.wikilinks ?? []).some(
           (t) =>
             localAssetTargetKind(t) !== null &&
@@ -4049,7 +4053,7 @@ async function updateAssetReferences(
         candidate.path,
         oldRel,
         newRel,
-        { notes: notesBefore.filter((note) => note.folder !== 'trash') }
+        { notes: notesBefore.filter((note) => note.folder !== 'trash'), wikilinkOrder: order }
       )
       if (changed > 0) await writeNote(root, candidate.path, body)
     } catch (err) {

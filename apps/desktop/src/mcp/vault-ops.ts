@@ -48,6 +48,7 @@ import {
   rewriteTemplateFolderForRename
 } from '@shared/template-folder'
 import { normalizeOneLineSettings, rewriteOneLineForRename } from '@shared/one-line'
+import { resolveWikilinkOrder } from '@shared/wikilink-order'
 import {
   DEFAULT_TYPST_PREAMBLE_FOLDER,
   isTypstPreamblePath,
@@ -1254,6 +1255,7 @@ async function rewriteAssetLinks(
   const failed: string[] = []
   const notes = notesBefore.filter((note) => note.folder !== 'trash')
   const nameable = rewriteIn ? notes.filter((note) => rewriteIn(note.path)) : notes
+  const wikilinkOrder = resolveWikilinkOrder(await readVaultSettingsRaw(root))
   for (const note of nameable) {
     await noteTurn(root, note.path, async () => {
       const content = await readNote(root, note.path).catch(() => null)
@@ -1267,7 +1269,7 @@ async function rewriteAssetLinks(
         note.path,
         oldRel,
         newRel,
-        { notes: nameable, fullPath: rewriteIn != null }
+        { notes: nameable, fullPath: rewriteIn != null, wikilinkOrder }
       )
       // One note that cannot be written leaves the rest to do.
       const written =

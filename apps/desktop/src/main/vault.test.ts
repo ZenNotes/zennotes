@@ -977,6 +977,28 @@ describe('deleteAsset', () => {
     )
   })
 
+  // #1189: in a GitLab-order vault a link to a file is `[[label|file]]`; the
+  // index holds its label, so the note is found by having links at all.
+  it('rewrites the file side of [[label|file]] links in a GitLab-order vault', async () => {
+    const root = await makeTempDir('zennotes-asset-rename-gitlab-order-')
+    await ensureVaultLayout(root)
+    const settings = await getVaultSettings(root)
+    await setVaultSettings(root, { ...settings, links: { wikilinkOrder: 'alias-target' } })
+    await mkdir(path.join(root, 'assets'), { recursive: true })
+    await writeFile(path.join(root, 'assets', 'manual.pdf'), 'pdf', 'utf8')
+    await writeFile(
+      path.join(root, 'inbox', 'Docs.md'),
+      'Read [[The manual|assets/manual.pdf]] and ![[assets/manual.pdf|600]].\n',
+      'utf8'
+    )
+
+    await renameAsset(root, 'assets/manual.pdf', 'guide.pdf')
+
+    await expect(readFile(path.join(root, 'inbox', 'Docs.md'), 'utf8')).resolves.toBe(
+      'Read [[The manual|assets/guide.pdf]] and ![[assets/guide.pdf|600]].\n'
+    )
+  })
+
   it('rewrites every reference to a renamed asset, in the shapes people write them (#785)', async () => {
     const root = await makeTempDir('zennotes-asset-rename-links-')
     await ensureVaultLayout(root)
