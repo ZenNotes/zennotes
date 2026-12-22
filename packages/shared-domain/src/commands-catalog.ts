@@ -63,6 +63,7 @@ export const COMMAND_CATALOG: CommandCatalogEntry[] = [
   { id: "note.cover.reposition", title: "Reposition Cover", category: "Note", keywords: "banner header image move focal" },
   { id: "note.cover.remove", title: "Remove Cover", category: "Note", keywords: "banner header image delete" },
   { id: "note.archive", title: "Move Note to Archive", category: "Note" },
+  { id: "folder.archive", title: "Move Folder to Archive", category: "Note", keywords: "archive directory whole" },
   { id: "note.unarchive", title: "Unarchive Note", category: "Note" },
   { id: "note.trash", title: "Move Note to Trash", category: "Note", keywords: "delete" },
   { id: "note.restore", title: "Restore Note from Trash", category: "Note" },

@@ -15,6 +15,7 @@ import type {
   DeletedAsset,
   DirectoryBrowseResult,
   FolderEntry,
+  FolderMoveStep,
   NoteComment,
   NoteCommentInput,
   NoteContent,
@@ -320,6 +321,19 @@ export class RemoteClient {
       newSubpath
     })
     return resp.subpath
+  }
+
+  async moveFolder(
+    folder: NoteFolder,
+    subpath: string,
+    target: NoteFolder
+  ): Promise<FolderMoveStep[]> {
+    const resp = await this.jsonRequest<{ steps: FolderMoveStep[] }>('POST', '/api/folders/move', {
+      folder,
+      subpath,
+      targetFolder: target
+    })
+    return resp.steps
   }
 
   async deleteFolder(folder: NoteFolder, subpath: string): Promise<void> {

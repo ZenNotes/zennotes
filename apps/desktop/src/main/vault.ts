@@ -3,7 +3,8 @@ import {
   noteCommentsPath,
   noteCommentsRoot,
   relocateFolderTrees,
-  relocateNote
+  relocateNote,
+  renameDirectory
 } from './note-sidecars'
 import { agentEditFolderPath, removeAgentEditRecord } from './agent-edit-files'
 import { promises as fs, type Dirent } from 'node:fs'
@@ -19,6 +20,13 @@ import { isAtomicWriteTempPath, renameWithRetry, writeFileAtomic } from '@zennot
 import { followMove, forgetTrashed, forgetTrashedUnder, restoreTarget } from '@shared/trash-origins'
 import { readTrashOrigins, updateTrashOrigins } from './trash-origins-file'
 import { fileIdentity, isSameFile } from './same-file'
+import {
+  isFolderArea,
+  moveFolderBetweenAreas,
+  rekeyFolderMapForAreaMove,
+  type FolderAreaMoveIO,
+  type FolderMoveStep
+} from '@shared/folder-area-move'
 
 export { renameWithRetry }
 import {
@@ -4267,6 +4275,66 @@ export async function renameFolder(
     await updateTrashOrigins(root, (origins) => followMove(origins, oldRel, 'trash', newRel, 'trash'))
   }
   return newClean
+}
+
+function folderAreaMoveIO(root: string): FolderAreaMoveIO {
+  const at = (rel: string): string => resolveSafe(root, rel)
+  return {
+    stat: async (rel) => {
+      try {
+        return (await fs.lstat(at(rel))).isDirectory() ? 'directory' : 'file'
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+        throw error
+      }
+    },
+    mkdir: async (rel) => void (await fs.mkdir(at(rel), { recursive: true })),
+    rename: (from, to) => renameDirectory(at(from), at(to)),
+    list: (rel) => fs.readdir(at(rel)),
+    removeFile: (rel) => fs.rm(at(rel)),
+    removeEmptyFolder: (rel) => fs.rmdir(at(rel))
+  }
+}
+
+/**
+ * Move a whole folder between the notes area and the Archive (#1188), keeping
+ * its path inside the area the way an archived note keeps its own. Answers
+ * what moved where: one step for the folder, or several when it was merged
+ * into a folder already there (shared-domain/folder-area-move).
+ */
+export async function moveFolder(
+  root: string,
+  folder: NoteFolder,
+  subpath: string,
+  target: NoteFolder
+): Promise<FolderMoveStep[]> {
+  const clean = subpath.replace(/^\/+|\/+$/g, '')
+  if (!clean) throw new Error('Cannot move the top-level folder')
+  if (folder === target || !isFolderArea(folder) || !isFolderArea(target))
+    throw new Error('A folder can only move between the notes area and the Archive')
+  const from = toPosix(path.relative(root, resolveSafe(await folderRoot(root, folder), clean)))
+  const to = toPosix(path.relative(root, resolveSafe(await folderRoot(root, target), clean)))
+  const settings = await getVaultSettings(root)
+  // With notes at the vault root, `quick` or `assets` is not a notes folder,
+  // on either side of the move.
+  if (folderForRelativePath(from, settings) !== folder || folderForRelativePath(to, settings) !== target)
+    throw new Error(`“${clean.split('/')[0]}” is a reserved name there. Rename the folder first.`)
+  // Refuses a sidecar tree that is a link, as every other move does.
+  await noteMetadataPath(root, from, true)
+  await noteMetadataPath(root, to, true)
+  const nextSettings: VaultSettings = {
+    ...settings,
+    folderIcons: rekeyFolderMapForAreaMove(settings.folderIcons, folder, target, clean),
+    folderColors: rekeyFolderMapForAreaMove(settings.folderColors, folder, target, clean),
+    tasks: rewriteTasksFoldersForRename(settings.tasks, from, to),
+    templates: rewriteTemplateFolderForRename(settings.templates, from, to)
+  }
+  const steps = await moveFolderBetweenAreas(folderAreaMoveIO(root), from, to, () =>
+    setVaultSettings(root, nextSettings)
+  )
+  invalidateNoteMetaCache(root)
+  invalidateVaultTextSearchCache(root)
+  return steps
 }
 
 /**

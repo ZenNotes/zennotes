@@ -616,3 +616,19 @@ describe('Move Note to Trash follows the sidebar (#972)', () => {
     expect(archiveActive).not.toHaveBeenCalled()
   })
 })
+
+describe('sidebarCommandFolder (#1188)', () => {
+  it('is the notes folder under the cursor, and only while the sidebar holds the keyboard', async () => {
+    const { sidebarCommandFolder } = await load()
+    const { useStore } = await import('../store')
+    drawSidebar()
+    const at = (sidebarCursorIndex: number, focusedPanel = 'sidebar') => {
+      useStore.setState({ ...closedState, sidebarCursorIndex, focusedPanel } as never)
+      return sidebarCommandFolder()
+    }
+    expect(at(13)).toEqual({ folder: 'inbox', subpath: 'Projects' })
+    expect(at(13, 'editor')).toBeNull()
+    expect(at(9)).toBeNull()
+    expect(at(10)).toBeNull()
+  })
+})

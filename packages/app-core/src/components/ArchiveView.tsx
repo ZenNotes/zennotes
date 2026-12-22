@@ -3,7 +3,14 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import type { ContextMenuItem } from './ContextMenu'
 import type { NoteMeta } from '@shared/ipc'
 import { isArchiveViewActive, useStore } from '../store'
-import { ArchiveIcon, ArrowUpRightIcon, TrashIcon } from './icons'
+import {
+  ArchiveIcon,
+  ArrowUpRightIcon,
+  ChevronRightIcon,
+  DatabaseIcon,
+  TrashIcon
+} from './icons'
+import { resolveFolderIconOption } from './FolderIcons'
 import { CollectionViewHeader } from './CollectionViewHeader'
 import { ContextMenu } from './ContextMenu'
 import { buildMoveNotePrompt, moveNoteVocabulary, parseMoveNoteTarget } from '../lib/move-note'
@@ -18,6 +25,17 @@ import {
 import { resolveSystemFolderLabels } from '../lib/system-folder-labels'
 import { isAppOverlayOpen } from '../lib/overlay-open'
 import { excerptBesideTitle } from '../lib/note-excerpt'
+import { buildArchiveRows, type ArchiveRow } from '../lib/archive-rows'
+import { canMoveFolders, runFolderMove } from '../lib/folder-move'
+import { vaultRelativeFolderPath } from '../lib/vault-layout'
+import { csvPathForFormDir } from '@shared/databases'
+
+type ArchiveFolderRow = Extract<ArchiveRow, { kind: 'folder' }>
+
+// Which folders are open, kept while the app runs: opening a note replaces
+// this view, and coming back should find it as it was left.
+const openFoldersByVault = new Map<string, ReadonlySet<string>>()
+const NONE_OPEN: ReadonlySet<string> = new Set()
 
 // Every action this view answers, so a chord bound to one reaches it.
 const ARCHIVE_VIEW_ACTIONS: readonly KeymapId[] = [
@@ -78,7 +96,14 @@ export function ArchiveView(): JSX.Element {
 
   const [filter, setFilter] = useState('')
   const [cursorIndex, setCursorIndex] = useState(0)
-  const [menu, setMenu] = useState<{ x: number; y: number; path: string } | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; key: string } | null>(null)
+  const assetFiles = useStore((s) => s.assetFiles)
+  const moveFolderToArea = useStore((s) => s.moveFolderToArea)
+  const openDatabase = useStore((s) => s.openDatabase)
+  const foldersMovable = useStore(canMoveFolders)
+  const vaultRoot = vault?.root ?? ''
+  const [openFolders, setOpenFolders] = useState(() => openFoldersByVault.get(vaultRoot) ?? NONE_OPEN)
+  useEffect(() => setOpenFolders(openFoldersByVault.get(vaultRoot) ?? NONE_OPEN), [vaultRoot])
   const filterRef = useRef<HTMLInputElement>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const gPending = useRef(0)
@@ -103,20 +128,66 @@ export function ArchiveView(): JSX.Element {
     )
   }, [archived, filter])
 
-  const safeCursor = Math.min(cursorIndex, Math.max(0, filtered.length - 1))
-  const current = filtered[safeCursor] ?? null
+  // A filter looks through every archived note, in closed folders too.
+  const rows = useMemo<ArchiveRow[]>(
+    () =>
+      filter.trim()
+        ? filtered.map((note) => ({ kind: 'note', key: note.path, note }))
+        : buildArchiveRows({
+            notes: archived,
+            folders,
+            assetPaths: assetFiles.map((asset) => asset.path),
+            settings: vaultSettings,
+            openFolders
+          }),
+    [archived, assetFiles, filter, filtered, folders, openFolders, vaultSettings]
+  )
+
+  const safeCursor = Math.min(cursorIndex, Math.max(0, rows.length - 1))
+  const currentRow = rows[safeCursor] ?? null
+  const current = currentRow?.kind === 'note' ? currentRow.note : null
+
+  const toggleFolder = useCallback(
+    (subpath: string) => {
+      setOpenFolders((prev) => {
+        const next = new Set(prev)
+        if (!next.delete(subpath)) next.add(subpath)
+        openFoldersByVault.set(vaultRoot, next)
+        return next
+      })
+    },
+    [vaultRoot]
+  )
+
+  const activateFolder = useCallback(
+    (row: ArchiveFolderRow) => {
+      if (!row.isDatabase) return toggleFolder(row.subpath)
+      void openDatabase(
+        csvPathForFormDir(vaultRelativeFolderPath('archive', row.subpath, vaultSettings))
+      )
+    },
+    [openDatabase, toggleFolder, vaultSettings]
+  )
+
+  const unarchiveFolder = useCallback(
+    async (row: ArchiveFolderRow) => {
+      if (foldersMovable)
+        await runFolderMove(moveFolderToArea, [{ folder: 'archive', subpath: row.subpath }], 'inbox')
+    },
+    [foldersMovable, moveFolderToArea]
+  )
 
   useEffect(() => {
     if (safeCursor !== cursorIndex) setCursorIndex(safeCursor)
   }, [cursorIndex, safeCursor])
 
   useEffect(() => {
-    if (!current) return
+    if (!currentRow) return
     const el = rootRef.current?.querySelector<HTMLElement>(
-      `[data-archive-row="${cssEscape(current.path)}"]`
+      `[data-archive-row="${cssEscape(currentRow.key)}"]`
     )
     el?.scrollIntoView({ block: 'nearest' })
-  }, [current])
+  }, [currentRow])
 
   const openNote = useCallback(
     async (path: string) => {
@@ -142,22 +213,56 @@ export function ArchiveView(): JSX.Element {
   )
 
   const openMenuForCurrent = useCallback(() => {
-    if (!current) return
+    if (!currentRow) return
     const el = rootRef.current?.querySelector<HTMLElement>(
-      `[data-archive-row="${cssEscape(current.path)}"]`
+      `[data-archive-row="${cssEscape(currentRow.key)}"]`
     )
     if (!el) return
     const rect = el.getBoundingClientRect()
     setMenu({
-      path: current.path,
+      key: currentRow.key,
       x: Math.min(window.innerWidth - 12, Math.max(12, rect.left + Math.min(rect.width * 0.45, 240))),
       y: Math.min(window.innerHeight - 12, Math.max(12, rect.top + rect.height / 2))
     })
-  }, [current])
+  }, [currentRow])
 
   const menuItems = useMemo<ContextMenuItem[]>(() => {
     if (!menu) return []
-    const note = notes.find((item) => item.path === menu.path)
+    const row = rows.find((item) => item.key === menu.key)
+    if (row?.kind === 'folder') {
+      const relPath = vaultRelativeFolderPath('archive', row.subpath, vaultSettings)
+      const folderItems: ContextMenuItem[] = [
+        {
+          label: row.isDatabase ? 'Open database' : row.open ? 'Close folder' : 'Open folder',
+          onSelect: async () => activateFolder(row)
+        },
+        {
+          label: 'Copy Path',
+          onSelect: async () => {
+            window.zen.clipboardWriteText(relPath)
+          }
+        }
+      ]
+      if (canRevealInFileManager) {
+        folderItems.push({
+          label: 'Reveal in File Manager',
+          onSelect: async () => {
+            await window.zen.revealFolder('archive', row.subpath)
+          }
+        })
+      }
+      if (foldersMovable) {
+        folderItems.push(
+          { kind: 'separator' },
+          {
+            label: `Move to ${folderLabels.inbox}`,
+            onSelect: () => unarchiveFolder(row)
+          }
+        )
+      }
+      return folderItems
+    }
+    const note = notes.find((item) => item.path === menu.key)
     if (!note) return []
 
     const items: ContextMenuItem[] = [
@@ -251,14 +356,12 @@ export function ArchiveView(): JSX.Element {
     items.push({ kind: 'separator' })
     items.push({
       label: `Move to ${folderLabels.inbox}`,
-      icon: <ArrowUpRightIcon />,
       onSelect: async () => {
         await runNoteLifecycleAction(note.path, 'restore')
       }
     })
     items.push({
       label: `Move to ${folderLabels.trash}`,
-      icon: <TrashIcon />,
       danger: true,
       onSelect: async () => {
         await runNoteLifecycleAction(note.path, 'trash')
@@ -267,9 +370,14 @@ export function ArchiveView(): JSX.Element {
 
     return items
   }, [
+    activateFolder,
     folders,
+    foldersMovable,
     menu,
     moveNote,
+    rows,
+    unarchiveFolder,
+    vaultSettings,
     notes,
     openNote,
     openNoteInTab,
@@ -330,7 +438,7 @@ export function ArchiveView(): JSX.Element {
         return
       }
 
-      if (seq('nav.contextMenu') && current) {
+      if (seq('nav.contextMenu') && currentRow) {
         consume()
         openMenuForCurrent()
         return
@@ -338,17 +446,17 @@ export function ArchiveView(): JSX.Element {
 
       if (seq('nav.moveDown') || key === 'ArrowDown') {
         consume()
-        setCursorIndex((i) => Math.max(0, Math.min(filtered.length - 1, i + 1)))
+        setCursorIndex((i) => Math.max(0, Math.min(rows.length - 1, i + 1)))
         return
       }
       if (seq('nav.moveUp') || key === 'ArrowUp') {
         consume()
-        setCursorIndex((i) => Math.max(0, Math.min(filtered.length - 1, i - 1)))
+        setCursorIndex((i) => Math.max(0, Math.min(rows.length - 1, i - 1)))
         return
       }
       if (seq('nav.jumpBottom')) {
         consume()
-        setCursorIndex(filtered.length - 1)
+        setCursorIndex(rows.length - 1)
         return
       }
       if (
@@ -365,14 +473,16 @@ export function ArchiveView(): JSX.Element {
       ) {
         return
       }
-      if ((key === 'Enter' || seq('nav.openResult')) && current) {
+      if ((key === 'Enter' || seq('nav.openResult')) && currentRow) {
         consume()
-        void openNote(current.path)
+        if (currentRow.kind === 'folder') activateFolder(currentRow)
+        else void openNote(currentRow.note.path)
         return
       }
-      if (seq('nav.unarchive') && current) {
+      if (seq('nav.unarchive') && currentRow) {
         consume()
-        void unarchiveNote(current)
+        if (currentRow.kind === 'folder') void unarchiveFolder(currentRow)
+        else void unarchiveNote(currentRow.note)
         return
       }
       if ((seq('nav.delete') || (vimMode && key === 'd')) && current) {
@@ -389,9 +499,12 @@ export function ArchiveView(): JSX.Element {
   }, [
     amActive,
     closeActiveNote,
+    activateFolder,
     current,
+    currentRow,
     filter,
-    filtered.length,
+    rows.length,
+    unarchiveFolder,
     keymapOverrides,
     vimMode,
     moveNoteToTrash,
@@ -426,7 +539,7 @@ export function ArchiveView(): JSX.Element {
             ref={rootRef}
             className="overflow-hidden rounded-3xl border border-paper-300/70 bg-paper-50/34 shadow-[0_12px_42px_rgba(15,23,42,0.06)]"
           >
-            {filtered.length === 0 ? (
+            {rows.length === 0 ? (
               <div className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
                 <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-paper-300/70 bg-paper-100/85 text-ink-500">
                   <ArchiveIcon width={24} height={24} />
@@ -444,8 +557,65 @@ export function ArchiveView(): JSX.Element {
               </div>
             ) : (
               <div className="divide-y divide-paper-300/60">
-                {filtered.map((note, index) => {
+                {rows.map((row, index) => {
                   const active = index === safeCursor
+                  if (row.kind === 'folder') {
+                    return (
+                      <div
+                        key={row.key}
+                        role="button"
+                        tabIndex={-1}
+                        aria-expanded={row.isDatabase ? undefined : row.open}
+                        data-archive-row={row.key}
+                        onMouseMove={() => setCursorIndex(index)}
+                        onClick={() => activateFolder(row)}
+                        onContextMenu={(e) => {
+                          e.preventDefault()
+                          setCursorIndex(index)
+                          setMenu({ x: e.clientX, y: e.clientY, key: row.key })
+                        }}
+                        className={[
+                          'group flex w-full items-center gap-3 px-4 py-3 text-left transition-colors',
+                          active ? 'bg-paper-200/80' : 'hover:bg-paper-100/80'
+                        ].join(' ')}
+                      >
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-paper-300/70 bg-paper-100/85 text-ink-500">
+                          {row.isDatabase ? (
+                            <DatabaseIcon width={15} height={15} />
+                          ) : (
+                            resolveFolderIconOption('archive', row.subpath, vaultSettings.folderIcons).icon
+                          )}
+                        </div>
+                        <span className="min-w-0 truncate text-sm font-medium text-ink-900">
+                          {row.label}
+                        </span>
+                        {row.count > 0 && (
+                          <span className="shrink-0 text-xs text-ink-500">{row.count}</span>
+                        )}
+                        {!row.isDatabase && (
+                          <ChevronRightIcon
+                            width={13}
+                            height={13}
+                            className={`shrink-0 text-ink-500 transition-transform ${row.open ? 'rotate-90' : ''}`}
+                          />
+                        )}
+                        {foldersMovable && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              void unarchiveFolder(row)
+                            }}
+                            className="zn-hover-reveal ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-paper-100/85 px-2.5 py-1 text-xs font-medium text-ink-700 opacity-100 transition-[color,background-color,opacity] hover:bg-paper-200 hover:text-ink-900 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+                          >
+                            <ArrowUpRightIcon width={13} height={13} />
+                            Unarchive
+                          </button>
+                        )}
+                      </div>
+                    )
+                  }
+                  const note = row.note
                   return (
                   <div
                     key={note.path}
@@ -457,7 +627,7 @@ export function ArchiveView(): JSX.Element {
                     onContextMenu={(e) => {
                       e.preventDefault()
                       setCursorIndex(index)
-                      setMenu({ x: e.clientX, y: e.clientY, path: note.path })
+                      setMenu({ x: e.clientX, y: e.clientY, key: note.path })
                     }}
                     className={[
                       'group flex w-full items-start gap-3 px-4 py-3 text-left transition-colors',

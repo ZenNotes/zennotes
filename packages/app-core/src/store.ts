@@ -128,6 +128,8 @@ import {
   oneLineNotePath,
   oneLineNotes
 } from './lib/one-line'
+import { canMoveFolders } from './lib/folder-move'
+import { rekeyFolderMapForAreaMove, rewriteFavoritesForAreaMove } from '@shared/folder-area-move'
 import { HELP_TAB_PATH, isHelpTabPath } from '@shared/help'
 import { ARCHIVE_TAB_PATH, isArchiveTabPath } from '@shared/archive'
 import { TRASH_TAB_PATH, isTrashTabPath } from '@shared/trash'
@@ -4300,7 +4302,7 @@ interface Store {
    *  when nothing is open or the user confirmed; every archive entry point
    *  (single or bulk) calls this first so the warning cannot be bypassed by
    *  surface, and a bulk archive asks once, not once per note. */
-  confirmArchiveNotes: (paths: string[]) => Promise<boolean>
+  confirmArchiveNotes: (paths: string[], folderName?: string) => Promise<boolean>
   setKanbanGroupBy: (group: KanbanGroupBy) => void
   setKanbanCardSort: (sort: KanbanCardSort) => void
   setHideEmptyTasks: (hide: boolean) => void
@@ -4841,6 +4843,13 @@ interface Store {
     newSubpath: string,
     isCurrent?: () => boolean
   ) => Promise<void>
+  /** Move a folder between the notes area and the Archive (#1188). Asks first
+   *  when it still holds open tasks; false when the answer was no. */
+  moveFolderToArea: (
+    folder: NoteFolder,
+    subpath: string,
+    target: 'inbox' | 'archive'
+  ) => Promise<boolean>
   deleteFolder: (folder: NoteFolder, subpath: string, isCurrent?: () => boolean) => Promise<void>
   duplicateFolder: (folder: NoteFolder, subpath: string) => Promise<void>
   revealFolder: (folder: NoteFolder, subpath: string) => Promise<void>
@@ -8930,7 +8939,7 @@ export const useStore = create<Store>((set, get) => {
     set({ showArchivedTasks: show })
     savePrefs(collectPrefs(get()))
   },
-  confirmArchiveNotes: async (paths) => {
+  confirmArchiveNotes: async (paths, folderName) => {
     const state = get()
     const targets = new Set(paths)
     // Open = not done, not cancelled, not forwarded; waiting and in-progress
@@ -8939,11 +8948,14 @@ export const useStore = create<Store>((set, get) => {
       (t) => targets.has(t.sourcePath) && !t.checked && !t.cancelled && !t.forwarded
     ).length
     if (open === 0) return true
-    const subject =
-      paths.length === 1 ? 'This note still has' : `These ${paths.length} notes still have`
+    const subject = folderName
+      ? `“${folderName}” still has`
+      : paths.length === 1
+        ? 'This note still has'
+        : `These ${paths.length} notes still have`
     const hidden = !state.showArchivedTasks
     return await confirmApp({
-      title: paths.length === 1 ? 'Archive note?' : 'Archive notes?',
+      title: folderName ? 'Archive folder?' : paths.length === 1 ? 'Archive note?' : 'Archive notes?',
       description: `${subject} ${open} open task${open === 1 ? '' : 's'}.${
         hidden ? ' Tasks from archived notes leave the Tasks views.' : ''
       } Archive anyway?`,
@@ -12840,6 +12852,87 @@ export const useStore = create<Store>((set, get) => {
       },
       hostIsCurrent
     )
+  },
+
+  moveFolderToArea: async (folder, subpath, target) => {
+    const bridge = window.zen
+    if (!bridge.moveFolder || !canMoveFolders(get()))
+      throw new Error('This server is too old to archive a folder. Update it first.')
+    const isCurrent = captureFolderActionContext(get)
+    const canReconcile = isCurrent
+    const prefix = `${vaultRelativeFolderPath(folder, subpath, get().vaultSettings)}/`
+    if (target === 'archive') {
+      const paths = get().notes.filter((note) => note.path.startsWith(prefix)).map((note) => note.path)
+      const name = subpath.split('/').pop()!.replace(/\.base$/i, '')
+      if (!(await get().confirmArchiveNotes(paths, name)) || !isCurrent()) return false
+    }
+    if (inFlightTaskMutations.size > 0 || taskMutationQueues.size > 0)
+      throw new Error('Wait for pending task changes to finish before moving this folder')
+    await mutateFolderContents(get, prefix, isCurrent, canReconcile, async () => {
+      const steps = await bridge.moveFolder!(folder, subpath, target)
+      if (!canReconcile()) return null
+      noteIndexRequest += 1
+      taskIndexRevision += 1
+      assetIndexRequest += 1
+      set((s) => {
+        const follow = (state: Store, close: boolean): Store =>
+          steps.reduce<Store>((current, step) => {
+            const end = step.directory ? '/' : ''
+            return {
+              ...current,
+              ...rewriteFolderWorkspace(
+                current,
+                (close ? step.to : step.from) + end,
+                close ? null : step.to + end
+              )
+            }
+          }, state)
+        const moved = follow(s, false)
+        // An archived note's tab closes, so an archived folder's do; what is
+        // remembered about its notes stays with them.
+        const tabs = target === 'archive' ? follow(moved, true) : moved
+        const old = vaultRelativeFolderPath(folder, subpath, s.vaultSettings)
+        const next = vaultRelativeFolderPath(target, subpath, s.vaultSettings)
+        return {
+          ...moved,
+          paneLayout: tabs.paneLayout,
+          activePaneId: tabs.activePaneId,
+          noteContents: tabs.noteContents,
+          noteDirty: tabs.noteDirty,
+          databases: tabs.databases,
+          pinnedRefPath: tabs.pinnedRefPath,
+          linkPopover: tabs.linkPopover,
+          pendingJumpLocation: tabs.pendingJumpLocation,
+          selectedPath: tabs.selectedPath,
+          activeNote: tabs.activeNote,
+          activeDirty: tabs.activeDirty,
+          view:
+            s.view.kind === 'folder' &&
+            s.view.folder === folder &&
+            (s.view.subpath === subpath || s.view.subpath.startsWith(`${subpath}/`))
+              ? { kind: 'folder', folder, subpath: '' }
+              : s.view,
+          // The host saved these with the move; the next settings save here
+          // would otherwise write the old folder back.
+          vaultSettings: {
+            ...s.vaultSettings,
+            folderIcons: rekeyFolderMapForAreaMove(s.vaultSettings.folderIcons, folder, target, subpath),
+            folderColors: rekeyFolderMapForAreaMove(s.vaultSettings.folderColors, folder, target, subpath),
+            tasks: rewriteTasksFoldersForRename(s.vaultSettings.tasks, old, next),
+            templates: rewriteTemplateFolderForRename(s.vaultSettings.templates, old, next)
+          }
+        }
+      })
+      savePrefs(collectPrefs(get()))
+      writeManualOrder(get().vault?.root ?? '', get().manualNoteOrder)
+      await get().applyFavorites(
+        rewriteFavoritesForAreaMove(get().vaultSettings.favorites, folder, target, subpath, steps)
+      )
+      if (isCurrent()) await Promise.all([get().refreshNotes(), get().refreshAssets()])
+      return null
+    })
+    if (isCurrent() && tasksSurfaceVisible(get())) await get().refreshTasks()
+    return true
   },
 
   deleteFolder: async (folder, subpath, hostIsCurrent) => {

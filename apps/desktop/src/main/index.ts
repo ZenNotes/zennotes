@@ -107,6 +107,7 @@ import {
   trashNoteToSystem,
   readNoteComments,
   readNote,
+  moveFolder,
   renameFolder,
   renameNote,
   renameAsset,
@@ -6151,6 +6152,17 @@ function registerIpc(): void {
       }
       const v = requireVault();
       await deleteFolder(v.root, folder, subpath);
+    },
+  );
+
+  handle(
+    IPC.VAULT_MOVE_FOLDER,
+    async (_e, folder: NoteFolder, subpath: string, target: NoteFolder) => {
+      if (isRemoteWorkspaceActive()) {
+        return await requireRemoteWorkspaceClient().moveFolder(folder, subpath, target);
+      }
+      const v = requireVault();
+      return await moveFolder(v.root, folder, subpath, target);
     },
   );
 

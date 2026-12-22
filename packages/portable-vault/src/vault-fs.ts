@@ -1,3 +1,8 @@
+import {
+  isFolderArea,
+  moveFolderBetweenAreas,
+  rekeyFolderMapForAreaMove
+} from '@zennotes/shared-domain/folder-area-move'
 import { relocateVaultEntries, type VaultRelocation, type VaultRelocationIO } from '@zennotes/shared-domain/vault-relocation'
 /**
  * The vault the phones and the browser open: desktop `vault.ts` semantics
@@ -12,6 +17,7 @@ import type {
   AssetMeta,
   DeletedAsset,
   FolderEntry,
+  FolderMoveStep,
   ImportedAsset,
   NoteComment,
   NoteCommentInput,
@@ -1271,6 +1277,27 @@ export class PortableVault<F extends PortableVaultFiles = PortableVaultFiles> {
     emitVaultChange({ kind: 'add', path: joinPath(topRel, clean), folder, scope: 'folder' })
   }
 
+  /** Save the settings a folder move changes, or put vault.json back as it
+   *  was, bytes and all, so the caller can put the files back too. */
+  private async commitFolderSettings(next: VaultSettings, previous: VaultSettings): Promise<void> {
+    const settingsPath = `${INTERNAL_VAULT_DIR}/vault.json`
+    const original = await this.fs.statVerified(settingsPath) === null
+      ? null
+      : await this.fs.readText(settingsPath)
+    try {
+      await this.setVaultSettings(next)
+    } catch (error) {
+      try {
+        if (original !== null) await this.fs.writeText(settingsPath, original)
+        else if (await this.fs.statVerified(settingsPath) !== null) await this.fs.deleteFile(settingsPath)
+        this.settingsCache = previous
+      } catch (rollback) {
+        throw new AggregateError([error, rollback], 'FOLDER_STATE_UNCERTAIN: Could not restore vault settings')
+      }
+      throw error
+    }
+  }
+
   async renameFolder(folder: NoteFolder, oldSubpath: string, newSubpath: string): Promise<string> {
     const topRel = await this.folderRootRel(folder)
     const oldClean = oldSubpath.replace(/^\/+|\/+$/g, '')
@@ -1300,9 +1327,6 @@ export class PortableVault<F extends PortableVaultFiles = PortableVaultFiles> {
       }
       return out
     }
-    const settingsPath = `${INTERNAL_VAULT_DIR}/vault.json`
-    const hadSettings = await this.fs.statVerified(settingsPath) !== null
-    const originalSettings = hadSettings ? await this.fs.readText(settingsPath) : null
     // A creation-date tree already at the destination refuses the rename, as
     // desktop's relocateFolderTrees does: only a single note's stale date is
     // discarded (relocateNote).
@@ -1314,9 +1338,7 @@ export class PortableVault<F extends PortableVaultFiles = PortableVaultFiles> {
         to: `${INTERNAL_VAULT_DIR}/${NOTE_METADATA_DIR}/${newRel}` },
       { from: `${INTERNAL_VAULT_DIR}/${AGENT_EDITS_DIR}/${oldRel}`,
         to: `${INTERNAL_VAULT_DIR}/${AGENT_EDITS_DIR}/${newRel}` }
-    ], async () => {
-      try {
-      await this.setVaultSettings({
+    ], () => this.commitFolderSettings({
       ...settings,
       folderIcons: rekey(settings.folderIcons as Record<string, string>) as VaultSettings['folderIcons'],
       folderColors: rekey(settings.folderColors as Record<string, string>) as VaultSettings['folderColors'],
@@ -1328,18 +1350,7 @@ export class PortableVault<F extends PortableVaultFiles = PortableVaultFiles> {
       // into notes and their checkboxes into tasks.
       templates: rewriteTemplateFolderForRename(settings.templates, oldRel, newRel),
       oneLine: rewriteOneLineForRename(settings.oneLine, folder, oldClean, newClean)
-      })
-      } catch (error) {
-        try {
-          if (originalSettings !== null) await this.fs.writeText(settingsPath, originalSettings)
-          else if (await this.fs.statVerified(settingsPath) !== null) await this.fs.deleteFile(settingsPath)
-          this.settingsCache = settings
-        } catch (rollback) {
-          throw new AggregateError([error, rollback], 'FOLDER_STATE_UNCERTAIN: Could not restore vault settings')
-        }
-        throw error
-      }
-    })
+    }, settings))
     for (const key of [...this.metaCache.keys()]) {
       if (key.startsWith(`${oldRel}/`)) this.invalidateMeta(key)
     }
@@ -1347,6 +1358,48 @@ export class PortableVault<F extends PortableVaultFiles = PortableVaultFiles> {
     emitVaultChange({ kind: 'unlink', path: oldRel, folder, scope: 'folder' })
     emitVaultChange({ kind: 'add', path: newRel, folder, scope: 'folder' })
     return newClean
+  }
+
+  /** Move a whole folder between the notes area and the Archive, as desktop's
+   *  vault.ts `moveFolder` does (#1188). */
+  async moveFolder(
+    folder: NoteFolder,
+    subpath: string,
+    target: NoteFolder
+  ): Promise<FolderMoveStep[]> {
+    const clean = subpath.replace(/^\/+|\/+$/g, '')
+    if (!clean) throw new Error('Folder path required')
+    if (folder === target || !isFolderArea(folder) || !isFolderArea(target))
+      throw new Error('A folder can only move between the notes area and the Archive')
+    const from = resolveSafeRel(joinPath(await this.folderRootRel(folder), clean))
+    const to = resolveSafeRel(joinPath(await this.folderRootRel(target), clean))
+    if ((await this.folderOf(from)) !== folder || (await this.folderOf(to)) !== target)
+      throw new Error(`“${clean.split('/')[0]}” is a reserved name there. Rename the folder first.`)
+    const settings = await this.getVaultSettings()
+    const steps = await moveFolderBetweenAreas(
+      {
+        ...this.relocationIO(),
+        list: async (path) => (await this.fs.readdirStrict(path)).map((entry) => entry.name),
+        removeFile: (path) => this.fs.deleteFile(path),
+        removeEmptyFolder: (path) => this.fs.rmdirIfEmpty(path)
+      },
+      from,
+      to,
+      () =>
+        this.commitFolderSettings({
+          ...settings,
+          folderIcons: rekeyFolderMapForAreaMove(settings.folderIcons, folder, target, clean),
+          folderColors: rekeyFolderMapForAreaMove(settings.folderColors, folder, target, clean),
+          tasks: rewriteTasksFoldersForRename(settings.tasks, from, to),
+          templates: rewriteTemplateFolderForRename(settings.templates, from, to)
+        }, settings)
+    )
+    for (const key of [...this.metaCache.keys()]) {
+      if (key.startsWith(`${from}/`)) this.invalidateMeta(key)
+    }
+    emitVaultChange({ kind: 'unlink', path: from, folder, scope: 'folder' })
+    emitVaultChange({ kind: 'add', path: to, folder: target, scope: 'folder' })
+    return steps
   }
 
   async deleteFolder(folder: NoteFolder, subpath: string): Promise<void> {

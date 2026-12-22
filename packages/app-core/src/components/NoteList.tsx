@@ -5,13 +5,7 @@ import { focusEditorNormalMode } from '../lib/editor-focus'
 import type { AssetMeta, NoteMeta } from '@shared/ipc'
 import { isDatabaseCsvPath } from '@shared/databases'
 import { DENSITY, densityFromTweaks } from '@shared/overrides'
-import {
-  ArchiveIcon,
-  ArrowUpRightIcon,
-  ColumnsIcon,
-  PlusIcon,
-  TrashIcon
-} from './icons'
+import { ColumnsIcon, PlusIcon } from './icons'
 import { ContextMenu, type ContextMenuItem } from './ContextMenu'
 import { ResizeHandle } from './ResizeHandle'
 import { Button, IconButton } from './ui/Button'
@@ -252,34 +246,29 @@ export function NoteList(): JSX.Element {
     items.push({ kind: 'separator' })
 
     if (n.folder === 'inbox' || n.folder === 'quick') {
-      items.push({ label: folderLabels.archive, icon: <ArchiveIcon />, onSelect: onArchive })
+      items.push({ label: folderLabels.archive, onSelect: onArchive })
       items.push({
         label: `Move to ${folderLabels.trash}`,
-        icon: <TrashIcon />,
         danger: true,
         onSelect: onTrash
       })
     } else if (n.folder === 'archive') {
       items.push({
         label: `Move to ${folderLabels.inbox}`,
-        icon: <ArrowUpRightIcon />,
         onSelect: onUnarchive
       })
       items.push({
         label: `Move to ${folderLabels.trash}`,
-        icon: <TrashIcon />,
         danger: true,
         onSelect: onTrash
       })
     } else {
       items.push({
         label: 'Restore',
-        icon: <ArrowUpRightIcon />,
         onSelect: onRestore
       })
       items.push({
         label: 'Delete Permanently',
-        icon: <TrashIcon />,
         danger: true,
         onSelect: onDeleteForever
       })
@@ -403,7 +392,6 @@ export function NoteList(): JSX.Element {
       items.push({ kind: 'separator' })
       items.push({
         label: 'Delete Asset…',
-        icon: <TrashIcon />,
         danger: true,
         onSelect: async () => {
           const ok = await confirmApp({

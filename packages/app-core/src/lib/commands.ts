@@ -25,7 +25,8 @@ import { captureNavigationContext } from './navigation-context'
 import { buildMoveNotePrompt, moveNoteVocabulary, parseMoveNoteTarget } from './move-note'
 import { focusPaneInDirection } from './pane-nav'
 import { focusSidebarPanel, revealSystemFolderInSidebar } from './sidebar-focus'
-import { runSidebarNotePlan, sidebarCommandPlan } from './sidebar-note-actions'
+import { runSidebarNotePlan, sidebarCommandFolder, sidebarCommandPlan } from './sidebar-note-actions'
+import { canMoveFolders, runFolderMove } from './folder-move'
 import { openContextGallery } from './folder-gallery-open'
 import { newContextKanban } from './kanban-create'
 import { findLeaf } from './pane-layout'
@@ -652,6 +653,21 @@ export function buildCommands(options?: { includeUnavailable?: boolean }): Comma
           return
         }
         await getState().archiveActive()
+      }
+    },
+    {
+      id: 'folder.archive',
+      unavailableReason: () =>
+        canMoveFolders(getState())
+          ? `Move Folder to ${labels().archive} needs the sidebar's cursor on a folder in ${labels().inbox}`
+          : 'This server is too old to archive a folder. Update it first',
+      title: `Move Folder to ${labels().archive}`,
+      category: 'Note',
+      keywords: 'archive directory whole',
+      when: () => canMoveFolders(getState()) && sidebarCommandFolder() !== null,
+      run: async () => {
+        const target = sidebarCommandFolder()
+        if (target) await runFolderMove(getState().moveFolderToArea, [target], 'archive')
       }
     },
     {

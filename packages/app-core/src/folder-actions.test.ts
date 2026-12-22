@@ -765,3 +765,61 @@ describe('folder mutation state', () => {
     expect(flushed).toBe(true)
   })
 })
+
+describe('moveFolderToArea (#1188)', () => {
+  async function movable() {
+    const s = await setup()
+    const moveFolder = vi.fn(async (folder: string, subpath: string, target: string) => {
+      const from = `${folder === 'inbox' ? 'My Notes' : 'archive'}/${subpath}`
+      const to = `${target === 'inbox' ? 'My Notes' : 'archive'}/${subpath}`
+      for (const [path, body] of [...s.files])
+        if (path.startsWith(`${from}/`)) {
+          s.files.delete(path)
+          s.files.set(to + path.slice(from.length), body)
+        }
+      return [{ from, to, directory: true }]
+    })
+    Object.assign(s.bridge, { moveFolder, getCapabilities: () => ({ supportsFolderMove: true }) })
+    return { ...s, moveFolder }
+  }
+
+  it('saves what is open, closes its tabs, and keeps favorites and icons with it', async () => {
+    const s = await movable()
+    s.useStore.setState((state) => ({
+      vaultSettings: {
+        ...state.vaultSettings,
+        folderIcons: { 'inbox:Work': 'star' } as never,
+        favorites: ['inbox:Work', s.path]
+      }
+    }))
+    expect(await s.useStore.getState().moveFolderToArea('inbox', 'Work', 'archive')).toBe(true)
+    expect(s.files.get('archive/Work/Note.md')).toBe('Unsaved edit.\n')
+    expect(s.tabs()).toEqual(['My Notes/Other/Keep.md'])
+    const { vaultSettings, noteContents, databases } = s.useStore.getState()
+    expect(vaultSettings.favorites).toEqual(['archive:Work', 'archive/Work/Note.md'])
+    expect(vaultSettings.folderIcons).toEqual({ 'archive:Work': 'star' })
+    expect(Object.keys(noteContents)).toEqual(['My Notes/Other/Keep.md'])
+    expect(databases).toEqual({})
+  })
+
+  it('keeps an open archived note open when its folder comes back', async () => {
+    const s = await movable()
+    await s.useStore.getState().renameFolder('inbox', 'Work', 'Work')
+    s.files.set('archive/Old/A.md', 'a')
+    const leaf = makeLeaf(['archive/Old/A.md'], 'archive/Old/A.md')
+    s.useStore.setState({ paneLayout: leaf, activePaneId: leaf.id, noteDirty: {} })
+    await s.useStore.getState().moveFolderToArea('archive', 'Old', 'inbox')
+    expect(s.tabs()).toEqual(['My Notes/Old/A.md'])
+  })
+
+  it('changes nothing when the host refuses, or cannot', async () => {
+    const s = await movable()
+    const before = s.tabs()
+    s.moveFolder.mockRejectedValueOnce(new Error('no'))
+    await expect(s.useStore.getState().moveFolderToArea('inbox', 'Work', 'archive')).rejects.toThrow('no')
+    expect(s.tabs()).toEqual(before)
+    Object.assign(s.bridge, { getCapabilities: () => ({}) })
+    await expect(s.useStore.getState().moveFolderToArea('inbox', 'Work', 'archive')).rejects.toThrow('too old')
+    expect(s.moveFolder).toHaveBeenCalledTimes(1)
+  })
+})

@@ -88,6 +88,7 @@ export const IPC = {
   VAULT_CREATE_FOLDER: 'vault:create-folder',
   VAULT_RENAME_FOLDER: 'vault:rename-folder',
   VAULT_DELETE_FOLDER: 'vault:delete-folder',
+  VAULT_MOVE_FOLDER: 'vault:move-folder',
   VAULT_DUPLICATE_FOLDER: 'vault:duplicate-folder',
   VAULT_REVEAL_FOLDER: 'vault:reveal-folder',
   VAULT_REVEAL_FILE_PATH: 'vault:reveal-file-path',
@@ -1130,6 +1131,10 @@ export interface ServerCapabilities {
    *  and follows a folder rename. Absent on a server that would drop it, where
    *  the journal keeps its first name. */
   supportsOneLineFolder?: boolean
+  /** `POST /api/folders/move` moves a whole folder between the notes area and
+   *  the Archive (#1188). Absent on a server without it, where the clients
+   *  leave Move to Archive out of a folder's menu. */
+  supportsFolderMove?: boolean
   /** Note reads and writes return `sha256`, and a write that sends it back
    *  as `baseSha256` is refused with 409 when the note changed in between
    *  (#1108). Absent before the server release that added it, which ignores
@@ -1209,6 +1214,15 @@ export interface DirectoryBrowseResult {
   parentPath: string | null
   entries: DirectoryBrowseEntry[]
   shortcuts: DirectoryBrowseShortcut[]
+}
+
+/** One file or folder that moved whole when a folder changed area (#1188).
+ *  Paths are vault-relative. Usually the folder itself; more when it was merged
+ *  into one already there. */
+export interface FolderMoveStep {
+  from: string
+  to: string
+  directory: boolean
 }
 
 export interface FolderEntry {

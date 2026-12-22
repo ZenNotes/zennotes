@@ -49,6 +49,7 @@ import type {
   ExternalFileContent,
   ExternalFileLink,
   FolderEntry,
+  FolderMoveStep,
   ImportedAsset,
   LinkMetadata,
   LocalVaultEntry,
@@ -112,6 +113,7 @@ const WEB_CAPABILITIES: ZenCapabilities = {
   supportsCustomTemplates: false,
   supportsTemplateFolder: false,
   supportsOneLineFolder: false,
+  supportsFolderMove: false,
   supportsCustomCodeLanguages: false,
   supportsWorkflows: false
 }
@@ -721,6 +723,17 @@ function renameFolder(
     method: 'POST',
     body: { folder, oldSubpath, newSubpath }
   }).then(r => r.subpath)
+}
+
+function moveFolder(
+  folder: NoteFolder,
+  subpath: string,
+  target: NoteFolder
+): Promise<FolderMoveStep[]> {
+  return jsonRequest<{ steps: FolderMoveStep[] }>('/folders/move', {
+    method: 'POST',
+    body: { folder, subpath, targetFolder: target }
+  }).then(r => r.steps)
 }
 
 function deleteFolder(folder: NoteFolder, subpath: string): Promise<void> {
@@ -1562,7 +1575,8 @@ export const httpBridge: ZenBridge = {
     // The server keeps vault.json's template folder from 2.80 (#1024); an
     // older one drops it on every settings save, so Settings hides the row.
     supportsTemplateFolder: lastServerCapabilities?.supportsTemplateFolder === true,
-    supportsOneLineFolder: lastServerCapabilities?.supportsOneLineFolder === true
+    supportsOneLineFolder: lastServerCapabilities?.supportsOneLineFolder === true,
+    supportsFolderMove: lastServerCapabilities?.supportsFolderMove === true
   }),
   getAppInfo: (): ZenAppInfo => WEB_APP_INFO,
   platform,
@@ -1707,6 +1721,7 @@ export const httpBridge: ZenBridge = {
   emptyDeletedAssets,
   createFolder,
   renameFolder,
+  moveFolder,
   deleteFolder,
   duplicateFolder,
   revealFolder,

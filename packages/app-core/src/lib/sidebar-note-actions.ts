@@ -242,6 +242,20 @@ export function sidebarCommandPlan(action: SidebarNoteAction): SidebarNotePlan |
   })
 }
 
+/**
+ * The folder Move Folder to Archive acts on (#1188): the one under the
+ * sidebar's cursor while the sidebar holds the keyboard. Never a guess from
+ * the open note, whose folder may hold far more than the note in view.
+ */
+export function sidebarCommandFolder(): { folder: 'inbox'; subpath: string } | null {
+  if (typeof document === 'undefined') return null
+  const state = useStore.getState()
+  if (!sidebarHoldsFocus(state)) return null
+  const row = sidebarCursorRow(state.sidebarCursorIndex)
+  if (row?.type !== 'folder' || row.folder !== 'inbox' || !row.subpath) return null
+  return { folder: 'inbox', subpath: row.subpath }
+}
+
 /** Carry out a plan: the confirm, the move, a cleared selection after a
  *  batch, or the note that says why nothing happened. */
 export async function runSidebarNotePlan(plan: SidebarNotePlan): Promise<boolean> {
