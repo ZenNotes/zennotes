@@ -296,6 +296,12 @@ describe('TOML serialization', () => {
     expect(deserializeConfig(serializeConfig({})).portable.hiddenNoteToolbarButtons).toEqual([])
   })
 
+  it('round-trips the wikilink alias order under [editor]', () => {
+    const text = serializeConfig({ wikilinkOrder: 'alias-target' })
+    expect(text).toMatch(/\[editor\][\s\S]*wikilink_order = "alias-target"/)
+    expect(deserializeConfig(text).portable.wikilinkOrder).toBe('alias-target')
+  })
+
   it('carries both keep-across-notes preferences', () => {
     const text = serializeConfig({ keepPanelsAcrossNotes: false, keepViewModeAcrossNotes: true })
     expect(text).toContain('keep_panels_across_notes = false')

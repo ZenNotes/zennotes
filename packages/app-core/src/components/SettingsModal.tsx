@@ -909,6 +909,8 @@ export function SettingsModal(): JSX.Element {
   const setListIndentGuides = useStore((s) => s.setListIndentGuides);
   const linkPopoverOnHover = useStore((s) => s.linkPopoverOnHover);
   const setLinkPopoverOnHover = useStore((s) => s.setLinkPopoverOnHover);
+  const wikilinkOrder = useStore((s) => s.wikilinkOrder);
+  const setWikilinkOrder = useStore((s) => s.setWikilinkOrder);
   const textReplacementsEnabled = useStore((s) => s.textReplacementsEnabled);
   const setTextReplacementsEnabled = useStore(
     (s) => s.setTextReplacementsEnabled,
@@ -2678,6 +2680,12 @@ export function SettingsModal(): JSX.Element {
           keywords: ["link", "popover", "hover", "preview", "wikilink", "peek", "floating", "create"],
         },
         {
+          id: "wikilink-order",
+          title: "Wikilink alias order",
+          description: "Read [[note|label]] (Obsidian) or [[label|note]] (GitLab and Gollum wikis).",
+          keywords: ["wikilink", "alias", "label", "order", "pipe", "gitlab", "gollum", "obsidian", "wiki"],
+        },
+        {
           id: "text-replacements-enabled",
           title: "Text replacements",
           description: "Replace typed snippets such as -> with →.",
@@ -3071,6 +3079,7 @@ export function SettingsModal(): JSX.Element {
             "Links between notes, and to other apps.",
           searchIds: [
             "link-popover-on-hover",
+            "wikilink-order",
             ...(appInfo.runtime === "desktop" ? ["external-application-links"] : []),
           ],
           content: (
@@ -3082,6 +3091,17 @@ export function SettingsModal(): JSX.Element {
                   value={linkPopoverOnHover}
                   settingId="link-popover-on-hover"
                   onChange={setLinkPopoverOnHover}
+                />
+                <SegmentedRow
+                  label="Wikilink alias order"
+                  description="Which side of an aliased [[a|b]] link names the note. Obsidian writes [[note|label]]; GitLab and Gollum wikis write [[label|note]], so pick that one for a vault that is also published as one of those wikis. Embeds keep the file first either way. Applies to drawing and following links; backlinks and the Unresolved Links view still read the Obsidian order."
+                  value={wikilinkOrder}
+                  settingId="wikilink-order"
+                  options={[
+                    { value: "target-alias", label: "[[note|label]]" },
+                    { value: "alias-target", label: "[[label|note]]" },
+                  ]}
+                  onChange={(next) => setWikilinkOrder(next)}
                 />
               </Section>
               {appInfo.runtime === "desktop" && (

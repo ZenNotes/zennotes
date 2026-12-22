@@ -33,6 +33,7 @@ export const PORTABLE_PREF_KEYS = [
   'headingStyles',
   'listIndentGuides',
   'linkPopoverOnHover',
+  'wikilinkOrder',
   'renderTablesInLivePreview',
   'detectCodeLanguages',
   'completedTaskStyle',

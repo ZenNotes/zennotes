@@ -60,7 +60,8 @@ import { installMarkdownFileDropHandler } from './lib/markdown-file-drop'
 import {
   setMarkdownDetectCodeLanguages,
   setMarkdownLooseMathDelimiters,
-  setMarkdownMathRenderer
+  setMarkdownMathRenderer,
+  setMarkdownWikilinkOrder
 } from './lib/markdown-settings'
 import {
   appUpdateNoticeLabel,
@@ -405,6 +406,7 @@ function App(): JSX.Element {
   const mathRenderer = useStore((s) => s.mathRenderer)
   const looseMathDelimiters = useStore((s) => s.looseMathDelimiters)
   const detectCodeLanguages = useStore((s) => s.detectCodeLanguages)
+  const wikilinkOrder = useStore((s) => s.wikilinkOrder)
   const lineNumberPosition = useStore((s) => s.lineNumberPosition)
   const interfaceFont = useStore((s) => s.interfaceFont)
   const textFont = useStore((s) => s.textFont)
@@ -797,6 +799,11 @@ function App(): JSX.Element {
   useEffect(() => {
     setMarkdownDetectCodeLanguages(detectCodeLanguages)
   }, [detectCodeLanguages])
+
+  // A config.toml edit reaches the store without the setter, so follow it here.
+  useEffect(() => {
+    setMarkdownWikilinkOrder(wikilinkOrder)
+  }, [wikilinkOrder])
 
   // The app now always runs fully opaque.
   useEffect(() => {

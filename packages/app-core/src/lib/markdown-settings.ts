@@ -2,7 +2,7 @@
  * The render settings the preview pipeline reads, kept in their own module
  * so setting them does not drag the renderer in.
  *
- * `App.tsx` pushes the `mathRenderer`, `looseMathDelimiters` and
+ * `App.tsx` pushes the `mathRenderer`, `looseMathDelimiters`, `wikilinkOrder` and
  * `detectCodeLanguages` prefs down on every change. When those setters lived in `lib/markdown`, that one import made
  * the whole remark/rehype/highlight stack a static dependency of the app entry
  * chunk, so every launch fetched and evaluated `vendor-markdown` before the user
@@ -15,10 +15,12 @@
  * registry uses).
  */
 export type MarkdownMathRenderer = 'katex' | 'typst'
+export type MarkdownWikilinkOrder = 'target-alias' | 'alias-target'
 
 let mathRenderer: MarkdownMathRenderer = 'katex'
 let looseMathDelimiters = false
 let detectCodeLanguages = true
+let wikilinkOrder: MarkdownWikilinkOrder = 'target-alias'
 let revision = 0
 
 /** Point the preview pipeline at KaTeX or Typst. Default KaTeX keeps existing
@@ -44,6 +46,16 @@ export function setMarkdownDetectCodeLanguages(next: boolean): void {
   revision += 1
 }
 
+/** Which side of an aliased `[[a|b]]` names the note: Obsidian's
+ *  `[[target|label]]` (default) or the GitLab wiki's `[[label|target]]`. The
+ *  editor's link decorations and link following read it too, so one setting
+ *  moves every surface that draws or follows a wikilink. */
+export function setMarkdownWikilinkOrder(next: MarkdownWikilinkOrder): void {
+  if (next === wikilinkOrder) return
+  wikilinkOrder = next
+  revision += 1
+}
+
 export function markdownMathRenderer(): MarkdownMathRenderer {
   return mathRenderer
 }
@@ -54,6 +66,10 @@ export function markdownLooseMathDelimiters(): boolean {
 
 export function markdownDetectCodeLanguages(): boolean {
   return detectCodeLanguages
+}
+
+export function markdownWikilinkOrder(): MarkdownWikilinkOrder {
+  return wikilinkOrder
 }
 
 /** Increments whenever a setting effectively changes. Part of the

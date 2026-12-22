@@ -18,6 +18,9 @@
  * so links render as styled text instead of nested anchors (invalid HTML).
  */
 import { useMemo } from 'react'
+import { useStore } from '../store'
+import { markdownWikilinkOrder } from './markdown-settings'
+import { orderWikilinkParts } from './wikilink-order'
 import type { ReactNode } from 'react'
 
 export type InlineToken =
@@ -59,10 +62,9 @@ const MATCHERS: Matcher[] = [
     re: /\[\[([^[\]]+?)\]\]/g,
     build: (m) => {
       // A table writes the separator as `\|`; the backslash is not the target's.
-      const [rawTarget, rawLabel] = m[1].split(/\\?\|/, 2)
-      const target = (rawTarget ?? '').trim()
-      const label = (rawLabel ?? rawTarget ?? '').trim()
-      return { type: 'wikilink', target, label }
+      const [rawFirst, rawSecond] = m[1].split(/\\?\|/, 2)
+      const parts = orderWikilinkParts(rawFirst ?? '', rawSecond, markdownWikilinkOrder())
+      return { type: 'wikilink', target: parts.target.trim(), label: parts.label.trim() }
     }
   },
   {
@@ -248,7 +250,9 @@ export function InlineMarkdown({
   interactiveLinks = true,
   className
 }: InlineMarkdownProps): JSX.Element {
-  const tokens = useMemo(() => parseInlineTokens(text), [text])
+  // Re-parse when the wikilink order changes: it decides which side is shown.
+  const wikilinkOrder = useStore((s) => s.wikilinkOrder)
+  const tokens = useMemo(() => parseInlineTokens(text), [text, wikilinkOrder])
   const content = renderTokens(tokens, interactiveLinks)
   if (className) return <span className={className}>{content}</span>
   return <>{content}</>
