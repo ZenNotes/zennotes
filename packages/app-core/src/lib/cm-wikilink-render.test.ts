@@ -70,10 +70,11 @@ describe('wikilinkRenderExtension', () => {
   })
 
   describe('in the GitLab wiki order ([[label|note]])', () => {
-    afterEach(() => useStore.setState({ wikilinkOrder: 'target-alias' }))
+    const vaultSettings = useStore.getState().vaultSettings
+    afterEach(() => useStore.setState({ vaultSettings }))
 
     it('shows the first part and links to the second', () => {
-      useStore.setState({ wikilinkOrder: 'alias-target' })
+      useStore.setState({ vaultSettings: { ...vaultSettings, links: { wikilinkOrder: 'alias-target' } } })
       const doc = 'see [[Foo]] and [[baz|Bar]] end'
       const view = mount(doc, doc.length)
       const links = Array.from(view.dom.querySelectorAll<HTMLElement>('.cm-wikilink'))
@@ -84,7 +85,7 @@ describe('wikilinkRenderExtension', () => {
     })
 
     it('hides the escaped separator and target of a table link', () => {
-      useStore.setState({ wikilinkOrder: 'alias-target' })
+      useStore.setState({ vaultSettings: { ...vaultSettings, links: { wikilinkOrder: 'alias-target' } } })
       const doc = '| [[see\\|Note]] | x |'
       const view = mount(doc, doc.length)
       const links = Array.from(view.dom.querySelectorAll<HTMLElement>('.cm-wikilink'))
@@ -97,7 +98,7 @@ describe('wikilinkRenderExtension', () => {
       const doc = 'see [[baz|Bar]] end'
       const view = mount(doc, doc.length)
       expect(view.dom.querySelector<HTMLElement>('.cm-wikilink')?.dataset.target).toBe('baz')
-      useStore.setState({ wikilinkOrder: 'alias-target' })
+      useStore.setState({ vaultSettings: { ...vaultSettings, links: { wikilinkOrder: 'alias-target' } } })
       expect(view.dom.querySelector<HTMLElement>('.cm-wikilink')?.dataset.target).toBe('Bar')
       view.destroy()
     })

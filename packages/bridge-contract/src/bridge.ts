@@ -176,6 +176,9 @@ export interface ZenCapabilities {
   /** The host keeps vault.json's `oneLine.folder` through a settings save, so
    *  the journal can be renamed. Only an explicit false hides that. */
   supportsOneLineFolder?: boolean
+  /** The host keeps vault.json's `links.wikilinkOrder` (#1189) through a
+   *  settings save. Only an explicit false hides the setting. */
+  supportsWikilinkOrder?: boolean
   /** The host can move a whole folder between the notes area and the Archive
    *  (`moveFolder`, #1188). The web client says what its server says. */
   supportsFolderMove?: boolean

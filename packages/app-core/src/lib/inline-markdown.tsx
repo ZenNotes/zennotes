@@ -20,7 +20,7 @@
 import { useMemo } from 'react'
 import { useStore } from '../store'
 import { markdownWikilinkOrder } from './markdown-settings'
-import { orderWikilinkParts } from './wikilink-order'
+import { orderWikilinkParts, wikilinkOrderOf } from './wikilink-order'
 import type { ReactNode } from 'react'
 
 export type InlineToken =
@@ -251,7 +251,7 @@ export function InlineMarkdown({
   className
 }: InlineMarkdownProps): JSX.Element {
   // Re-parse when the wikilink order changes: it decides which side is shown.
-  const wikilinkOrder = useStore((s) => s.wikilinkOrder)
+  const wikilinkOrder = useStore(wikilinkOrderOf)
   const tokens = useMemo(() => parseInlineTokens(text), [text, wikilinkOrder])
   const content = renderTokens(tokens, interactiveLinks)
   if (className) return <span className={className}>{content}</span>

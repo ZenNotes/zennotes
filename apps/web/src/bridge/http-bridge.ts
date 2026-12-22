@@ -113,6 +113,7 @@ const WEB_CAPABILITIES: ZenCapabilities = {
   supportsCustomTemplates: false,
   supportsTemplateFolder: false,
   supportsOneLineFolder: false,
+  supportsWikilinkOrder: false,
   supportsFolderMove: false,
   supportsCustomCodeLanguages: false,
   supportsWorkflows: false
@@ -1576,6 +1577,7 @@ export const httpBridge: ZenBridge = {
     // older one drops it on every settings save, so Settings hides the row.
     supportsTemplateFolder: lastServerCapabilities?.supportsTemplateFolder === true,
     supportsOneLineFolder: lastServerCapabilities?.supportsOneLineFolder === true,
+    supportsWikilinkOrder: lastServerCapabilities?.supportsWikilinkOrder === true,
     supportsFolderMove: lastServerCapabilities?.supportsFolderMove === true
   }),
   getAppInfo: (): ZenAppInfo => WEB_APP_INFO,

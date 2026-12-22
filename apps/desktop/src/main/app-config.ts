@@ -196,11 +196,6 @@ const SCALAR_FIELDS: Partial<Record<PortablePrefKey, ScalarFieldMap>> = {
     tomlKey: 'link_popover_on_hover',
     comment: 'resting the pointer on a [[wikilink]] opens the link popover'
   },
-  wikilinkOrder: {
-    section: 'editor',
-    tomlKey: 'wikilink_order',
-    comment: 'target-alias | alias-target: which side of [[a|b]] names the note (Obsidian | GitLab wiki)'
-  },
   editorScrollOff: {
     section: 'editor',
     tomlKey: 'scroll_off',

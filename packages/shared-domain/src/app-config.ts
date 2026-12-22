@@ -27,20 +27,6 @@ export type CompletedTaskStyle = 'none' | 'strikethrough' | 'gray' | 'gray-strik
  */
 export type MathRenderer = 'katex' | 'typst'
 
-/**
- * Which side of an aliased `[[a|b]]` wikilink names the note. `target-alias`
- * (default) is Obsidian's `[[target|label]]`; `alias-target` is the
- * `[[label|target]]` order GitLab and Gollum wikis use, so a vault that is also
- * published as one of those wikis follows its links in both. Embeds
- * (`![[file|300]]`) keep the file first either way: what follows their pipe is
- * a size hint or caption, never the file.
- */
-export type WikilinkOrder = 'target-alias' | 'alias-target'
-
-export function normalizeWikilinkOrder(value: unknown): WikilinkOrder {
-  return value === 'alias-target' ? 'alias-target' : 'target-alias'
-}
-
 /** How Vim's unprefixed line-boundary motions treat soft-wrapped lines. */
 export type VimWrappedLineMotionMode = 'display' | 'logical'
 
@@ -143,7 +129,6 @@ export const PORTABLE_DEFAULTS: Record<PortablePrefKey, unknown> = {
   headingStyles: {},
   listIndentGuides: true,
   linkPopoverOnHover: true,
-  wikilinkOrder: 'target-alias',
   renderTablesInLivePreview: true,
   detectCodeLanguages: true,
   completedTaskStyle: 'none',

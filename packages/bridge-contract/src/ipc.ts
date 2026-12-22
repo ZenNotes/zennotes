@@ -722,6 +722,15 @@ export interface VaultSettings {
    */
   oneLine?: { folder?: string }
   /**
+   * Link settings that belong to the vault (#1189). `wikilinkOrder` says which
+   * side of an aliased `[[a|b]]` names the note: absent is Obsidian's
+   * `[[note|label]]`, `alias-target` the GitLab and Gollum wiki
+   * `[[label|note]]`. Stored only when it is not the default. Normalized by
+   * `normalizeLinkSettings` in shared-domain; a self-hosted server that does
+   * not say `supportsWikilinkOrder` drops it, so the row stays hidden there.
+   */
+  links?: { wikilinkOrder?: 'target-alias' | 'alias-target' }
+  /**
    * Harper grammar checker data that belongs to the vault: the words added to
    * its dictionary and the context hashes of ignored suggestions (digit
    * strings; see shared-domain harper-settings). Absent means nothing yet.
@@ -1131,6 +1140,10 @@ export interface ServerCapabilities {
    *  and follows a folder rename. Absent on a server that would drop it, where
    *  the journal keeps its first name. */
   supportsOneLineFolder?: boolean
+  /** vault.json's `links.wikilinkOrder` (#1189) survives the server's
+   *  settings round trip. Absent on a server that would drop it, where the
+   *  vault keeps the default `[[note|label]]` order. */
+  supportsWikilinkOrder?: boolean
   /** `POST /api/folders/move` moves a whole folder between the notes area and
    *  the Archive (#1188). Absent on a server without it, where the clients
    *  leave Move to Archive out of a folder's menu. */

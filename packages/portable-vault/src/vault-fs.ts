@@ -62,6 +62,7 @@ import {
   resolveTemplateFolder,
   rewriteTemplateFolderForRename
 } from '@zennotes/shared-domain/template-folder'
+import { normalizeLinkSettings } from '@zennotes/shared-domain/wikilink-order'
 import { pastedImageFilename } from '@zennotes/shared-domain/pasted-image'
 import { randomUUID } from './uuid'
 import { bytesToBase64 } from './base64'
@@ -489,6 +490,11 @@ export class PortableVault<F extends PortableVaultFiles = PortableVaultFiles> {
     const oneLine = normalizeOneLineSettings(obj.oneLine)
     if (oneLine) out.oneLine = oneLine
     else delete out.oneLine
+    // The vault's wikilink order (#1189) rides through too, kept only when it
+    // is not the default, exactly as desktop main keeps it.
+    const links = normalizeLinkSettings(obj.links)
+    if (links) out.links = links
+    else delete out.links
     return out
   }
 

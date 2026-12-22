@@ -1,19 +1,25 @@
-import type { WikilinkOrder } from '@shared/app-config'
+import {
+  resolveWikilinkOrder,
+  type WikilinkOrder
+} from '@shared/wikilink-order'
+import { getZenBridge } from '@zennotes/bridge-contract/bridge'
+import type { ServerCapabilities, VaultSettings, WorkspaceMode } from '@shared/ipc'
 
-/**
- * The note and the shown text of a `[[first|second]]` wikilink, given the
- * parts on either side of its pipe (`second` undefined when there is none).
- * `alias-target` reads `[[label|target]]`, the GitLab wiki order. An embed
- * keeps its file first in either order: what follows its pipe is a size hint
- * or caption. Neither part is trimmed, so callers keep their own offsets.
- */
-export function orderWikilinkParts(
-  first: string,
-  second: string | undefined,
-  order: WikilinkOrder,
-  embed = false
-): { target: string; label: string } {
-  if (second == null) return { target: first, label: first }
-  if (order === 'alias-target' && !embed) return { target: second, label: first }
-  return { target: first, label: second }
+export { orderWikilinkParts } from '@shared/wikilink-order'
+export type { WikilinkOrder } from '@shared/wikilink-order'
+
+/** The open vault's wikilink order (#1189), read off its vault.json. */
+export function wikilinkOrderOf(state: { vaultSettings: VaultSettings }): WikilinkOrder {
+  return resolveWikilinkOrder(state.vaultSettings)
+}
+
+/** Whether whoever keeps this vault's settings keeps the wikilink order. A
+ *  self-hosted server that would drop it on a save leaves the row hidden. */
+export function canSetWikilinkOrder(state: {
+  workspaceMode: WorkspaceMode
+  remoteWorkspaceInfo: { capabilities?: ServerCapabilities | null } | null
+}): boolean {
+  return state.workspaceMode === 'remote'
+    ? state.remoteWorkspaceInfo?.capabilities?.supportsWikilinkOrder === true
+    : getZenBridge().getCapabilities().supportsWikilinkOrder !== false
 }

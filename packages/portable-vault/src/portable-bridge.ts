@@ -158,6 +158,7 @@ const PORTABLE_CAPABILITIES: ZenCapabilities = {
   // yes. A self-hosted vault answers with its server's own flag instead.
   supportsTemplateFolder: true,
   supportsOneLineFolder: true,
+  supportsWikilinkOrder: true,
   supportsFolderMove: true,
   // TextMate grammar import is a desktop feature for now: grammars are
   // per-app (not per-vault), so nothing desyncs by gating this off. The

@@ -498,6 +498,29 @@ describe('template folder (#1024)', () => {
   })
 })
 
+// #1189: the wikilink order is a vault setting, kept only when it is not the
+// default so an untouched vault.json never grows the key.
+describe('wikilink order (#1189)', () => {
+  it('keeps the GitLab wiki order through set/get and leaves the default out', async () => {
+    const root = await makeTempDir('zennotes-wikilink-order-')
+    await ensureVaultLayout(root)
+    const base = await getVaultSettings(root)
+    expect(base.links).toBeUndefined()
+
+    const returned = await setVaultSettings(root, { ...base, links: { wikilinkOrder: 'alias-target' } })
+    expect(returned.links).toEqual({ wikilinkOrder: 'alias-target' })
+    invalidateVaultSettingsCache(root)
+    expect((await getVaultSettings(root)).links).toEqual({ wikilinkOrder: 'alias-target' })
+    const vaultJson = path.join(root, '.zennotes', 'vault.json')
+    expect(JSON.parse(await readFile(vaultJson, 'utf8')).links).toEqual({ wikilinkOrder: 'alias-target' })
+
+    await setVaultSettings(root, { ...base, links: { wikilinkOrder: 'target-alias' } })
+    invalidateVaultSettingsCache(root)
+    expect((await getVaultSettings(root)).links).toBeUndefined()
+    expect(JSON.parse(await readFile(vaultJson, 'utf8'))).not.toHaveProperty('links')
+  })
+})
+
 describe('remapped system folders (#398)', () => {
   it('creates the REMAPPED inbox on save, not a literal inbox/', async () => {
     const root = await makeTempDir('zennotes-vault-remap-mkdir-')

@@ -124,6 +124,7 @@ import {
   resolveTemplateFolder,
   rewriteTemplateFolderForRename
 } from '@shared/template-folder'
+import { normalizeLinkSettings } from '@shared/wikilink-order'
 import { normalizeHarperVaultState } from '@shared/harper-settings'
 import { normalizeOneLineSettings, rewriteOneLineForRename } from '@shared/one-line'
 
@@ -880,6 +881,7 @@ function cloneVaultSettings(settings: VaultSettings): VaultSettings {
     ...(settings.typstPreambles ? { typstPreambles: { ...settings.typstPreambles } } : {}),
     ...(settings.templates ? { templates: { ...settings.templates } } : {}),
     ...(settings.oneLine ? { oneLine: { ...settings.oneLine } } : {}),
+    ...(settings.links ? { links: { ...settings.links } } : {}),
     ...(settings.harper
       ? {
           harper: {
@@ -1135,6 +1137,7 @@ function normalizeVaultSettings(
     typstPreambles?: unknown
     templates?: unknown
     oneLine?: unknown
+    links?: unknown
     harper?: unknown
   }
   const folderIcons: Record<string, FolderIconId> = {}
@@ -1201,6 +1204,8 @@ function normalizeVaultSettings(
     // JSON.stringify leaves the key out of an untouched vault.json.
     templates: normalizeTemplateFolderSettings(candidate.templates),
     oneLine: normalizeOneLineSettings(candidate.oneLine),
+    // The wikilink order (#1189): undefined at the default, so it stays out.
+    links: normalizeLinkSettings(candidate.links),
     harper: normalizeHarperVaultState(candidate.harper)
   }
 }

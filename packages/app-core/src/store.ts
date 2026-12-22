@@ -203,12 +203,10 @@ import {
   type AppConfigPortable,
   type CompletedTaskStyle,
   type MathRenderer,
-  normalizeWikilinkOrder,
-  type WikilinkOrder,
   type TimeFormat,
   type VimWrappedLineMotionMode
 } from '@shared/app-config'
-import { setMarkdownWikilinkOrder } from './lib/markdown-settings'
+import { resolveWikilinkOrder, type WikilinkOrder } from '@shared/wikilink-order'
 import {
   type LabelKey,
   type SystemFolderLabels,
@@ -724,9 +722,6 @@ interface Prefs {
   /** Resting the pointer on a `[[wikilink]]` in the editor opens the link
    *  popover. Off leaves the popover to its keys (`K`, the editor shortcut). */
   linkPopoverOnHover: boolean
-  /** Which side of an aliased `[[a|b]]` names the note: Obsidian's
-   *  `[[target|label]]` (default) or the GitLab wiki's `[[label|target]]`. */
-  wikilinkOrder: WikilinkOrder
   /** Render Markdown tables as interactive WYSIWYG widgets in live preview.
    *  Off keeps tables as plain editable markdown — full keyboard/Vim editing. */
   renderTablesInLivePreview: boolean
@@ -1434,7 +1429,6 @@ export const DEFAULT_PREFS: Prefs = {
   headingStyles: {},
   listIndentGuides: true,
   linkPopoverOnHover: true,
-  wikilinkOrder: 'target-alias',
   renderTablesInLivePreview: true,
   detectCodeLanguages: true,
   completedTaskStyle: 'none',
@@ -1644,7 +1638,6 @@ function normalizePrefs(p: Partial<Prefs>): Prefs {
       typeof p.linkPopoverOnHover === 'boolean'
         ? p.linkPopoverOnHover
         : DEFAULT_PREFS.linkPopoverOnHover,
-    wikilinkOrder: normalizeWikilinkOrder(p.wikilinkOrder),
     renderTablesInLivePreview:
       typeof p.renderTablesInLivePreview === 'boolean'
         ? p.renderTablesInLivePreview
@@ -2981,7 +2974,6 @@ function collectPrefs(s: {
   headingStyles: Record<string, string>
   listIndentGuides: boolean
   linkPopoverOnHover: boolean
-  wikilinkOrder: WikilinkOrder
   renderTablesInLivePreview: boolean
   detectCodeLanguages: boolean
   completedTaskStyle: CompletedTaskStyle
@@ -3120,7 +3112,6 @@ function collectPrefs(s: {
     headingStyles: s.headingStyles,
     listIndentGuides: s.listIndentGuides,
     linkPopoverOnHover: s.linkPopoverOnHover,
-    wikilinkOrder: s.wikilinkOrder,
     renderTablesInLivePreview: s.renderTablesInLivePreview,
     detectCodeLanguages: s.detectCodeLanguages,
     completedTaskStyle: s.completedTaskStyle,
@@ -3759,7 +3750,6 @@ interface Store {
   headingStyles: Record<string, string>
   listIndentGuides: boolean
   linkPopoverOnHover: boolean
-  wikilinkOrder: WikilinkOrder
   renderTablesInLivePreview: boolean
   detectCodeLanguages: boolean
   completedTaskStyle: CompletedTaskStyle
@@ -4519,7 +4509,8 @@ interface Store {
   resetHeadingStyles: () => void
   setListIndentGuides: (on: boolean) => void
   setLinkPopoverOnHover: (on: boolean) => void
-  setWikilinkOrder: (order: WikilinkOrder) => void
+  /** Save the vault's wikilink order to vault.json (#1189). */
+  setWikilinkOrder: (order: WikilinkOrder) => Promise<void>
   setRenderTablesInLivePreview: (on: boolean) => void
   setDetectCodeLanguages: (on: boolean) => void
   setCompletedTaskStyle: (style: CompletedTaskStyle) => void
@@ -7035,7 +7026,6 @@ export const useStore = create<Store>((set, get) => {
   headingStyles: loadPrefs().headingStyles,
   listIndentGuides: loadPrefs().listIndentGuides,
   linkPopoverOnHover: loadPrefs().linkPopoverOnHover,
-  wikilinkOrder: loadPrefs().wikilinkOrder,
   renderTablesInLivePreview: loadPrefs().renderTablesInLivePreview,
   detectCodeLanguages: loadPrefs().detectCodeLanguages,
   completedTaskStyle: loadPrefs().completedTaskStyle,
@@ -10973,12 +10963,15 @@ export const useStore = create<Store>((set, get) => {
     set({ linkPopoverOnHover: on })
     savePrefs(collectPrefs(get()))
   },
-  setWikilinkOrder: (order) => {
-    // Point the renderer at the new order before anything subscribed to the
-    // store redraws, so no surface draws one link with the old order.
-    setMarkdownWikilinkOrder(order)
-    set({ wikilinkOrder: order })
-    savePrefs(collectPrefs(get()))
+  setWikilinkOrder: async (order) => {
+    const settings = get().vaultSettings
+    if (order === resolveWikilinkOrder(settings)) return
+    const { links: _previous, ...rest } = settings
+    void _previous
+    // The default is stored as no key at all, so vault.json stays untouched.
+    await get().setVaultSettings(
+      order === 'alias-target' ? { ...rest, links: { wikilinkOrder: order } } : rest
+    )
   },
   setRenderTablesInLivePreview: (on) => {
     set({ renderTablesInLivePreview: on })

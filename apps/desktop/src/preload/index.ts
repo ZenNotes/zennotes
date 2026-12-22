@@ -167,6 +167,7 @@ const DESKTOP_CAPABILITIES: ZenCapabilities = {
   supportsCustomTemplates: true,
   supportsTemplateFolder: true,
   supportsOneLineFolder: true,
+  supportsWikilinkOrder: true,
   supportsFolderMove: true,
   supportsCustomCodeLanguages: true,
   supportsWorkflows: true,

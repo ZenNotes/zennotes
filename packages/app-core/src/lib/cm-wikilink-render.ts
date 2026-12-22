@@ -23,7 +23,7 @@ import {
 import { revealedSelectionRanges, sourceRevealChanged } from './cm-source-reveal'
 import { useStore } from '../store'
 import { isSameFileBlockLink, isSameFileHeadingLink, resolveWikilinkTarget } from './wikilinks'
-import { orderWikilinkParts } from './wikilink-order'
+import { orderWikilinkParts, wikilinkOrderOf } from './wikilink-order'
 import { openDatabaseFromWikilink, openWikilinkTarget } from './wikilink-navigation'
 import { createNoteFromLinkNow, offerCreateNoteFromLink } from './create-note-from-link'
 import { openWikilinkAttachment } from './open-wikilink-attachment'
@@ -149,7 +149,7 @@ function selectionTouches(
 function buildDecorations(view: EditorView): DecorationSet {
   const { state } = view
   const pending: Array<{ from: number; to: number; deco: Decoration }> = []
-  const order = useStore.getState().wikilinkOrder
+  const order = wikilinkOrderOf(useStore.getState())
 
   for (const { from, to } of view.visibleRanges) {
     const firstLine = state.doc.lineAt(from).number
@@ -223,8 +223,7 @@ const wikilinkRenderPlugin = ViewPlugin.fromClass(
           state.assetFiles !== prev.assetFiles ||
           state.folders !== prev.folders ||
           state.vaultSettings !== prev.vaultSettings ||
-          state.selectedPath !== prev.selectedPath ||
-          state.wikilinkOrder !== prev.wikilinkOrder
+          state.selectedPath !== prev.selectedPath
         ) {
           view.dispatch({ effects: refreshWikilinksEffect.of(null) })
         }

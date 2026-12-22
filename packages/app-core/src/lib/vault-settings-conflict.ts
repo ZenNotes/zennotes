@@ -34,6 +34,7 @@ export const VAULT_SETTINGS_SECTION_LABELS: Record<VaultSettingsSection, string>
   typstPreambles: "Typst preambles",
   templates: "Template folder",
   oneLine: "One line a day name",
+  links: "Wikilink alias order",
   harper: "Harper dictionary",
 };
 
