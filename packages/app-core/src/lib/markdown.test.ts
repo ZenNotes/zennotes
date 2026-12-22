@@ -143,8 +143,10 @@ describe('renderMarkdown', () => {
   it('turns a d2 fence into a placeholder that keeps its source for the renderer', () => {
     const html = renderMarkdown('```d2\nserver -> db: query\n```')
 
-    expect(html).toContain('class="zen-d2"')
-    expect(html).toContain('data-d2-source="server -> db: query"')
+    // Read the way the renderer reads it: whether `>` is written as `&gt;` in
+    // the attribute is the serializer's choice, and it changed in parse5 8.1.
+    const block = new DOMParser().parseFromString(html, 'text/html').querySelector('.zen-d2')
+    expect(block?.getAttribute('data-d2-source')).toBe('server -> db: query')
     expect(html).not.toContain('<pre')
   })
 
