@@ -19,7 +19,7 @@ import {
   type WebContents,
 } from "electron";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { openAsBlob, promises as fsp, watch as watchPath } from "node:fs";
 import { homedir, hostname } from "node:os";
@@ -403,9 +403,52 @@ import {
 } from "./file-open";
 import { isStandaloneLink, resolveStandaloneLink } from "./standalone-links";
 import { trustSystemCertificates } from "./system-trust";
+import { findMcpEntryLaunch } from "./mcp-launch-guard";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const nodeRequire = createRequire(import.meta.url);
+
+// An MCP client started `ZenNotes <...>/out/main/mcp.js` but lost
+// ELECTRON_RUN_AS_NODE on the way (Codex's exec-server does), so Electron
+// booted the app instead of the script. Run the MCP entry as plain Node in a
+// child that shares our stdio, never open a window or take the
+// single-instance lock, and exit with the child. Rationale in
+// mcp-launch-guard.ts.
+const mcpEntryLaunch = findMcpEntryLaunch({
+  argv: process.argv,
+  env: process.env,
+  mainDir: __dirname,
+  defaultApp:
+    (process as NodeJS.Process & { defaultApp?: boolean }).defaultApp === true,
+  platform: process.platform,
+});
+if (mcpEntryLaunch) {
+  // stdout belongs to the MCP protocol now: anything this process still logs
+  // while the rest of the module loads goes to stderr instead.
+  process.stdout.write = process.stderr.write.bind(process.stderr);
+  app.dock?.hide();
+  const mcpChild = spawn(
+    process.execPath,
+    [mcpEntryLaunch.entry, ...mcpEntryLaunch.args],
+    {
+      stdio: "inherit",
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+      windowsHide: true,
+    },
+  );
+  // Electron quits on SIGTERM/SIGINT before a JS handler sees them, so stop
+  // the child whenever this process goes, however it goes.
+  process.on("exit", () => {
+    if (mcpChild.exitCode === null && mcpChild.signalCode === null) {
+      mcpChild.kill();
+    }
+  });
+  mcpChild.on("error", (err) => {
+    console.error("[zennotes-mcp] could not start the MCP server", err);
+    app.exit(1);
+  });
+  mcpChild.on("exit", (code, signal) => app.exit(code ?? (signal ? 1 : 0)));
+}
 
 // First point our code runs: everything before this is Electron/Node binary
 // startup (and, on Linux AppImages, the runtime's FUSE mount).
@@ -575,7 +618,8 @@ const externalFileWindows = new Map<number, string>();
 const readyWindowIds = new Set<number>();
 const pendingWindowNoteOpens = new Map<number, string[]>();
 let appStartupComplete = false;
-const gotSingleInstanceLock = app.requestSingleInstanceLock();
+const gotSingleInstanceLock =
+  !mcpEntryLaunch && app.requestSingleInstanceLock();
 // A denied lock means ZenNotes is already running and our argv has already
 // been handed to it: requestSingleInstanceLock delivers the notification
 // synchronously before returning false. Exit right here rather than waiting
@@ -585,7 +629,7 @@ const gotSingleInstanceLock = app.requestSingleInstanceLock();
 // and a burst of opens looked like ZenNotes multiplying (#511). app.exit
 // skips before-quit/will-quit, which is correct: this process created
 // nothing to clean up.
-if (!gotSingleInstanceLock) {
+if (!gotSingleInstanceLock && !mcpEntryLaunch) {
   app.exit(0);
 }
 
@@ -7289,6 +7333,8 @@ if (process.platform === "linux") {
 }
 
 app.whenReady().then(async () => {
+  // Only relaying stdio to the MCP child started at module scope.
+  if (mcpEntryLaunch) return;
   // The gap from `main.boot.module-loaded` to here is Chromium/GTK
   // initialization — on Linux this is where fontconfig cache rebuilds and
   // desktop-portal waits land, none of it our code.
