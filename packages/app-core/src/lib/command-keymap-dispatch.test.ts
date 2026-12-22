@@ -129,6 +129,9 @@ describe('a bound chord', () => {
 
   it('is heard before a listener registered later on window, as VimNav and the editor are', async () => {
     const { installCommandKeymapDispatcher, useStore } = await load()
+    // The key loads the command list on demand. Cold, that takes longer than
+    // waitFor allows on a slow runner, so have it loaded before the key.
+    await import('./commands')
     useStore.setState({ commandKeymaps: { 'note.trash': 'Mod+Backspace' } })
     const runSpy = vi.fn()
     useStore.setState({ trashActive: runSpy, activeNote: note('inbox', 'inbox/A.md') } as never)
