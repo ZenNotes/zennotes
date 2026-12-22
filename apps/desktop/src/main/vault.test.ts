@@ -1168,6 +1168,15 @@ describe('searchVaultText', () => {
     await listNotes(root)
     const listing = await fsPromises.readdir(dir, { withFileTypes: true })
     const spy = vi.spyOn(fsPromises, 'readdir')
+    // A read joins by finding the listing in flight. Nothing outside vault.ts
+    // shows that, and on a busy machine the second read gets there last.
+    const mapGet = Map.prototype.get
+    let joined = 0
+    Map.prototype.get = function (key: unknown) {
+      const value: unknown = mapGet.call(this, key)
+      if (key === dir && value instanceof Promise) joined++
+      return value
+    }
     try {
       let release!: () => void
       const gate = new Promise<void>((resolve) => { release = resolve })
@@ -1179,6 +1188,7 @@ describe('searchVaultText', () => {
       await vi.waitFor(() => expect(spy).toHaveBeenCalledOnce())
       const second = readNote(root, 'inbox/b.md')
       const other = await readNote(root, 'archive/c.md')
+      await vi.waitFor(() => expect(joined).toBe(1))
       release()
       const pair = await Promise.all([first, second])
       expect(other.siblingOrder).toBe(0)
@@ -1191,6 +1201,7 @@ describe('searchVaultText', () => {
       const fresh = await fsPromises.readdir(dir)
       expect((await readNote(root, 'inbox/z.md')).siblingOrder).toBe(fresh.indexOf('z.md'))
     } finally {
+      Map.prototype.get = mapGet
       spy.mockRestore()
     }
   })
