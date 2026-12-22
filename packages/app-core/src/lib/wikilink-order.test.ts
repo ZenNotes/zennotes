@@ -4,7 +4,10 @@ import { orderWikilinkParts } from './wikilink-order'
 import { renderMarkdown } from './markdown'
 import { setMarkdownWikilinkOrder } from './markdown-settings'
 import { linkRangeAtCursor } from './internal-links'
-import { parseInlineTokens } from './inline-markdown'
+import { InlineMarkdown, parseInlineTokens } from './inline-markdown'
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { useStore } from '../store'
 
 describe('orderWikilinkParts', () => {
   it('reads the note first by default (Obsidian)', () => {
@@ -67,9 +70,37 @@ describe('wikilink order across surfaces', () => {
   })
 
   it('shows the label side in inline markdown', () => {
-    setMarkdownWikilinkOrder('alias-target')
-    expect(parseInlineTokens('[[Magnesium|zk/zk-magnesium]]')).toEqual([
+    expect(parseInlineTokens('[[Magnesium|zk/zk-magnesium]]', 'alias-target')).toEqual([
       { type: 'wikilink', target: 'zk/zk-magnesium', label: 'Magnesium' }
     ])
+  })
+})
+
+describe('task rows and other inline markdown', () => {
+  const defaults = useStore.getState().vaultSettings
+  afterEach(() => useStore.setState({ vaultSettings: defaults }))
+
+  it('parses with the order it is given, whatever markdown-settings holds', () => {
+    setMarkdownWikilinkOrder('target-alias')
+    expect(parseInlineTokens('[[Plan|notes/plan]]', 'alias-target')).toEqual([
+      { type: 'wikilink', target: 'notes/plan', label: 'Plan' }
+    ])
+    setMarkdownWikilinkOrder('alias-target')
+    expect(parseInlineTokens('[[notes/plan|Plan]]')).toEqual([
+      { type: 'wikilink', target: 'notes/plan', label: 'Plan' }
+    ])
+  })
+
+  it('redraws a row on screen when the vault changes its order', () => {
+    ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+    const host = document.createElement('div')
+    const root = createRoot(host)
+    act(() => root.render(createElement(InlineMarkdown, { text: 'Call [[Plan|notes/plan]]' })))
+    expect(host.textContent).toBe('Call notes/plan')
+    act(() =>
+      useStore.setState({ vaultSettings: { ...defaults, links: { wikilinkOrder: 'alias-target' } } })
+    )
+    expect(host.textContent).toBe('Call Plan')
+    act(() => root.unmount())
   })
 })
