@@ -570,8 +570,12 @@ function scheduleSeededInboxSettle(root: string): void {
 
 const DEFAULT_WINDOW_WIDTH = 1280;
 const DEFAULT_WINDOW_HEIGHT = 820;
-const MIN_WINDOW_WIDTH = 900;
-const MIN_WINDOW_HEIGHT = 600;
+// A tiling window manager can give a window less than its minimum. The page is
+// then still laid out at the minimum, and whatever is past the tile is cut off
+// (#1164). On Linux, where such window managers live, the minimum is therefore
+// far below a useful tile. Elsewhere it is the smallest size Settings fits in.
+const MIN_WINDOW_WIDTH = process.platform === "linux" ? 360 : 640;
+const MIN_WINDOW_HEIGHT = process.platform === "linux" ? 300 : 400;
 const WINDOW_STATE_PERSIST_DELAY_MS = 150;
 const DEFAULT_ZOOM_FACTOR = 1;
 const MIN_ZOOM_FACTOR = 0.5;

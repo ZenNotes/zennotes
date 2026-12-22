@@ -1388,6 +1388,21 @@ body {
   border-bottom: 1px solid var(--glass-stroke);
 }
 
+/* The note's header: one row, and a second for the buttons in a narrow pane
+   (#1164). Phones hide the buttons and set the row's height themselves, and
+   their stylesheet reads `flex-wrap` and `min-h-12` on a header as the
+   Gallery's, so neither class goes on the element. */
+.note-pane-header {
+  flex-wrap: wrap;
+  min-height: 3rem;
+  padding-block: 0.375rem;
+}
+.zn-mobile.zn-phone .note-pane-header {
+  flex-wrap: nowrap;
+  min-height: 0;
+  padding-block: 0;
+}
+
 .glass-header {
   background: rgb(var(--z-bg) / var(--z-glass-a1));
   -webkit-backdrop-filter: saturate(var(--z-glass-sat))

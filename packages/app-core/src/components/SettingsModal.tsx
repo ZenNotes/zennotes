@@ -1522,10 +1522,10 @@ export function SettingsModal(): JSX.Element {
       return (
         <div
           key={t.slug}
-          className="flex items-center gap-3 text-xs text-ink-700"
+          className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-700"
         >
           <span className="w-32 shrink-0 truncate">{t.label}</span>
-          <div className="inline-flex rounded-xl border border-paper-300/70 bg-paper-100/75 p-1">
+          <div className="inline-flex max-w-full flex-wrap rounded-xl border border-paper-300/70 bg-paper-100/75 p-1">
             {(t.options ?? []).map((opt) => (
               <button
                 key={opt.value}

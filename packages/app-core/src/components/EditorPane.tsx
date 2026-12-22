@@ -4446,7 +4446,7 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
       <>
         <div
           data-note-toolbar
-          className="no-drag flex h-7 min-w-7 shrink-0 items-center gap-1 text-ink-500"
+          className="no-drag flex min-h-7 min-w-7 max-w-full shrink-0 flex-wrap items-center gap-1 text-ink-500"
         >
           {modes.length > 0 && <ToggleGroup options={modes} mode={mode} onChange={applyPaneMode} />}
           {visible.map((action, index) => (
@@ -4982,11 +4982,13 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
               button: target.closest<HTMLElement>('[data-toolbar-button]')?.dataset.toolbarButton
             })
           }}
-          className={`glass-header flex h-12 shrink-0 items-center justify-between gap-3 px-4${
+          className={`glass-header note-pane-header flex shrink-0 items-center justify-between gap-x-3 gap-y-1 px-4${
             dragsWindow && !hasTabs ? ' drag-region' : ''
           }`}
         >
-          <div className="flex min-w-0 flex-1 items-center gap-1">
+          {/* The buttons used to run off the edge of a narrow pane (#1164). They
+              take a row of their own once the title would have less than this. */}
+          <div className="flex min-w-20 flex-1 items-center gap-1">
             {sidebarSlot === 'note-header' && (
               <div data-sidebar-restore className="-ml-2 mr-1 shrink-0">
                 <IconBtn
