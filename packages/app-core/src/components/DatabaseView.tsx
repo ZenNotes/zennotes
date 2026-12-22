@@ -267,7 +267,11 @@ export function DatabaseView({
               <button
                 key={v.id}
                 type="button"
-                onClick={() => updateDatabaseSchema(csvPath, setActiveView(doc, v.id))}
+                onClick={() => {
+                  // From Raw CSV, a view is also the way back to the table.
+                  setRawMode(false)
+                  if (!active) updateDatabaseSchema(csvPath, setActiveView(doc, v.id))
+                }}
                 onDoubleClick={() => setRenamingView(v.id)}
                 onContextMenu={(e) => {
                   e.preventDefault()

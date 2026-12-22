@@ -138,3 +138,16 @@ describe('totals', () => {
     expect(setViewTotal(on, 'v', ['c'], null)).toEqual(doc())
   })
 })
+
+describe('parseTypedNumber refuses what only looks like digits', () => {
+  it.each(['2026-12-04', '10-20', '555-1234', '5-3', '1+1', '1 2', "5'10", '5%3', '--5', '(-5)', '5%%', '$5€', '1,2,3', '-', '%'])(
+    '%s', (text) => expect(parseTypedNumber(text, 'en-US')).toBeNull()
+  )
+  it.each([
+    ['-$5', 'en-US', '-5'], ['$-5', 'en-US', '-5'], ['($1,234.50)', 'en-US', '-1234.5'], ['5 %', 'en-US', '0.05'],
+    ['1 234 567', 'en-US', '1234567'], ["1'234.5", 'de-CH', '1234.5'], ['12,34,567', 'en-IN', '1234567'],
+    ['1.234,5 €', 'de-DE', '1234.5'], ['1 234,5', 'fr-FR', '1234.5'], ['−7', 'en-US', '-7'],
+    // What a percent cell opens with is written with a point in every locale.
+    ['12.5%', 'de-DE', '0.125'], ['0.375%', 'de-DE', '0.00375'], ['12.5%', 'fr-FR', '0.125'], ['12,5%', 'de-DE', '0.125']
+  ])('%s in %s is %s', (text, locale, stored) => expect(parseTypedNumber(text, locale)).toBe(stored))
+})

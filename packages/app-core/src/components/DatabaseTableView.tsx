@@ -358,6 +358,8 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
     const entry = readCellEntry(doc, field, rowId, typed)
     if (entry.kind === 'refused') {
       useToastStore.getState().addToast(entry.reason, 'info')
+    } else if (entry.kind === 'none') {
+      return
     } else if (entry.kind === 'value') {
       commitCell(rowId, field, entry.value)
     } else {
@@ -515,11 +517,12 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
   const clearBlock = async (): Promise<void> => {
     if (!rect) return
     const rowIds = rows.slice(rect.top, rect.bottom + 1).map((row) => row.id)
-    const fieldIds = columns.slice(rect.left, rect.right + 1).map((field) => field.id)
+    const fields = columns.slice(rect.left, rect.right + 1)
+    const fieldIds = fields.map((field) => field.id)
     const wanted = new Set(rowIds)
     const filled = doc.rows
       .filter((row) => wanted.has(row.id))
-      .reduce((n, row) => n + fieldIds.filter((id) => (row.cells[id] ?? '') !== '').length, 0)
+      .reduce((n, row) => n + fields.filter((f) => (row.cells[f.id] ?? '') !== '' || cellFormula(f, row.id) !== null).length, 0)
     if (filled === 0) return
     const ok = await confirmApp({
       title: `Clear ${filled} ${filled === 1 ? 'cell' : 'cells'}?`,
@@ -1016,6 +1019,7 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
     if (!barField) return
     if (barRow) return enterText(barRow.id, barField, typed)
     const formula = typed.trim()
+    if (formula === '=') return
     if (formula === '') void fillColumn(barField, null)
     else if (formula.startsWith('=')) void fillColumn(barField, storeFormula(formula, doc.fields))
     else useToastStore.getState().addToast('A column takes a formula here. Start it with =.', 'info')
@@ -1692,11 +1696,14 @@ function Cell(props: TypedCellProps): JSX.Element {
   )
 
   if (editing) {
-    // The date picker and a phone's number pad cannot show a formula.
+    // The date picker and a phone's number pad cannot show a formula, and the
+    // pad has no % either: 150% would open as 1.5 and be stored as 1.5%.
     const native =
       props.formula !== null
         ? null
-        : field.type === 'date' ? 'date' : field.type === 'number' && isTouchPrimaryDevice() ? 'number' : null
+        : field.type === 'date'
+          ? 'date'
+          : field.type === 'number' && format.number !== 'percent' && isTouchPrimaryDevice() ? 'number' : null
     const editorClass = `${CELL_EDITOR_CLASS} ${alignClass(format)}`
     // The editor lies over the cell, whose text stays to hold the column's
     // width and the row's height: an input has a width of its own, and the

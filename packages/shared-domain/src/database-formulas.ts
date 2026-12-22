@@ -481,20 +481,40 @@ function toBoolean(value: Scalar): boolean | Failure {
 /** Order two values as a spreadsheet does: numbers before text before
  *  TRUE/FALSE, text without case, a blank equal to 0, "" and FALSE. */
 function compare(a: Scalar, b: Scalar): number {
+  if (typeof a === 'number' && typeof b === 'number') return compareNumbers(a, b)
   const blankAs = (other: Scalar): Scalar => (typeof other === 'string' ? '' : typeof other === 'boolean' ? false : 0)
   const x = a === null ? blankAs(b) : a
   const y = b === null ? blankAs(a) : b
-  // A date typed as text in a formula ("2026-12-04") still meets a date.
-  const day = (v: Scalar, other: Scalar): Scalar =>
-    typeof v === 'string' && isDay(other) ? (dayFromIso(v.trim()) ?? v) : v
-  const [l, r] = [day(x, y), day(y, x)]
+  const [l, r] = [dayBeside(x, y), dayBeside(y, x)]
   const rank = (v: Scalar): number => (typeof v === 'boolean' ? 2 : typeof v === 'string' ? 1 : 0)
   if (rank(l) !== rank(r)) return rank(l) - rank(r)
   if (typeof l === 'string' && typeof r === 'string') {
     const [p, q] = [l.toLowerCase(), r.toLowerCase()]
     return p === q ? 0 : p < q ? -1 : 1
   }
-  return (toNumber(l) as number) - (toNumber(r) as number)
+  return compareNumbers(toNumber(l) as number, toNumber(r) as number)
+}
+
+/** A date typed as text in a formula ("2026-12-04") still meets a date. */
+function dayBeside(v: Scalar, other: Scalar): Scalar {
+  return typeof v === 'string' && other !== null && isDay(other) ? (dayFromIso(v.trim()) ?? v) : v
+}
+
+/** The 15 digits a cell keeps of a number, and all a spreadsheet compares. */
+const fifteenDigits = (n: number): number => Number(n.toPrecision(15))
+
+/** Two numbers whose cells would read the same are equal: 0.1 + 0.2 is 0.3. */
+function compareNumbers(x: number, y: number): number {
+  const apart = x - y
+  // Further apart than one step of the 15th digit, they need no rounding.
+  if (apart === 0 || !(Math.abs(apart) <= 1e-14 * Math.max(Math.abs(x), Math.abs(y)))) return apart
+  return fifteenDigits(x) - fifteenDigits(y)
+}
+
+/** x + y, and 0 where only the tail binary fractions leave is left of it. */
+function addNumbers(x: number, y: number): number {
+  const n = x + y
+  return Math.abs(n) < 1e-15 * Math.max(Math.abs(x), Math.abs(y)) ? 0 : n
 }
 
 function binary(op: Op, a: Scalar, b: Scalar): Scalar {
@@ -506,16 +526,19 @@ function binary(op: Op, a: Scalar, b: Scalar): Scalar {
     return op === '=' ? order === 0 : op === '<>' ? order !== 0 : op === '<' ? order < 0
       : op === '>' ? order > 0 : op === '<=' ? order <= 0 : order >= 0
   }
-  const x = toNumber(a)
-  const y = toNumber(b)
+  const moves = op === '+' || op === '-'
+  const left = moves ? dayBeside(a, b) : a
+  const right = moves ? dayBeside(b, a) : b
+  const x = toNumber(left)
+  const y = toNumber(right)
   if (typeof x !== 'number') return x
   if (typeof y !== 'number') return y
   switch (op) {
     case '+':
     case '-': {
-      const n = op === '+' ? x + y : x - y
+      const n = addNumbers(x, op === '+' ? y : -y)
       // A date moved by days is a date; two dates apart are a number of days.
-      return isDay(a) !== isDay(b) && !(op === '-' && isDay(b)) ? { day: n } : finite(n)
+      return isDay(left) !== isDay(right) && !(op === '-' && isDay(right)) ? { day: n } : finite(n)
     }
     case '*':
       return finite(x * y)
@@ -558,11 +581,12 @@ function wildcardMatch(pattern: string, text: string): boolean {
 }
 
 /** A criterion of SUMIF and its kin: a value to equal, or text such as
- *  `">100"`, `"<>Done"` or `"Rent*"`. */
-function criterion(raw: Scalar): (value: Scalar) => boolean {
-  if (isFailure(raw)) return () => false
+ *  `">100"`, `"<>Done"` or `"Rent*"`. One without a `test` compares its `want`:
+ *  equal to a value of any kind, or against a number. */
+function criterion(raw: Scalar): { op: Op; want: Scalar; test?: (value: Scalar) => boolean } {
   let op: Op = '='
-  let want: Scalar = raw
+  let want: Scalar = raw === null ? 0 : raw
+  if (raw !== null && isFailure(raw)) return { op, want, test: () => false }
   if (typeof raw === 'string') {
     const match = /^(<>|<=|>=|=|<|>)?([\s\S]*)$/.exec(raw)!
     op = (match[1] as Op | undefined) ?? '='
@@ -571,17 +595,18 @@ function criterion(raw: Scalar): (value: Scalar) => boolean {
     if (typeof want === 'string' && /^(true|false)$/i.test(want)) want = want.toLowerCase() === 'true'
     if (want === '') {
       // `"="` finds blanks and `"<>"` everything else.
-      return (v) => (toText(v) === '') === (op === '=')
+      return { op, want, test: (v) => (toText(v) === '') === (op === '=') }
     }
   }
   if (typeof want === 'string' && (op === '=' || op === '<>')) {
+    if (op === '=' && !/[*?~]/.test(want)) return { op, want }
     const pattern = want.toLowerCase()
-    return (v) => (typeof v === 'string' && wildcardMatch(pattern, v.toLowerCase())) === (op === '=')
+    return { op, want, test: (v) => (typeof v === 'string' && wildcardMatch(pattern, v.toLowerCase())) === (op === '=') }
   }
-  const sameKind = (v: Scalar): boolean =>
-    v !== null && !isFailure(v) &&
-    (typeof want === 'string' || typeof want === 'boolean' ? typeof v === typeof want : typeof v === 'number' || isDay(v))
-  return (v) => (sameKind(v) ? binary(op, v, want) === true : op === '<>')
+  if (typeof want === 'string' || (typeof want === 'boolean' && op !== '=')) {
+    return { op, want, test: (v) => (typeof v === typeof want ? binary(op, v, want) === true : op === '<>') }
+  }
+  return { op, want }
 }
 
 // ---------------------------------------------------------------------------
@@ -596,7 +621,7 @@ interface FunctionSpec {
   max: number
   /** Which arguments take a whole column (`true` = all). A column anywhere
    *  else means this row's cell, as Excel reads one where one value goes. */
-  lists?: true | number[]
+  lists?: true | number[] | ((index: number) => boolean)
   /** Errors in the arguments reach the function instead of being its answer. */
   seesErrors?: boolean
   run: (args: Value[], context: RunContext) => Scalar
@@ -604,6 +629,8 @@ interface FunctionSpec {
 interface RunContext {
   today: number
 }
+/** Functions that go through whole columns for each row that asks. */
+const BY_CRITERIA = new Set(['SUMIF', 'AVERAGEIF', 'COUNTIF', 'SUMIFS', 'COUNTIFS'])
 
 const list = (v: Value): Scalar[] => (Array.isArray(v) ? v : [v])
 const one = (v: Value | undefined): Scalar => (Array.isArray(v) ? (v[0] ?? null) : (v ?? null))
@@ -668,14 +695,74 @@ function roundTo(n: number, digits: number, how: (x: number) => number): Scalar 
   return finite(places >= 0 ? rounded / factor : rounded * factor)
 }
 
+/** A column as criteria read it: its rows by value, and its numbers in a row.
+ *  Kept with the column, so 5,000 rows that each look themselves up walk it
+ *  once and not 5,000 times. */
+interface ColumnIndex {
+  byValue?: Map<string, number[]>
+  numbers?: Float64Array
+}
+const columnIndexes = new WeakMap<Scalar[], ColumnIndex>()
+function columnIndex(values: Scalar[]): ColumnIndex {
+  let index = columnIndexes.get(values)
+  if (!index) columnIndexes.set(values, (index = {}))
+  return index
+}
+
+/** What two values share when a criterion finds them equal. */
+function valueKey(v: Scalar): string | null {
+  if (v === null || isFailure(v)) return null
+  if (typeof v === 'string') return `s${v.toLowerCase()}`
+  if (typeof v === 'boolean') return `b${v}`
+  return `n${fifteenDigits(isDay(v) ? v.day : v)}`
+}
+function rowsByValue(values: Scalar[]): Map<string, number[]> {
+  const index = columnIndex(values)
+  if (!index.byValue) {
+    index.byValue = new Map()
+    values.forEach((v, row) => {
+      const key = valueKey(v)
+      if (key === null) return
+      const rows = index.byValue!.get(key)
+      if (rows) rows.push(row)
+      else index.byValue!.set(key, [row])
+    })
+  }
+  return index.byValue
+}
+/** The numbers of a column, and NaN where there is none, which is never
+ *  greater or less than anything. */
+function numbersByRow(values: Scalar[]): Float64Array {
+  const index = columnIndex(values)
+  index.numbers ??= Float64Array.from(values, (v) =>
+    typeof v === 'number' ? fifteenDigits(v) : v !== null && typeof v === 'object' && isDay(v) ? v.day : NaN
+  )
+  return index.numbers
+}
+
+function rowsThatMatch(values: Scalar[], raw: Scalar): number[] {
+  const { op, want, test } = criterion(raw)
+  if (test) return values.flatMap((v, row) => (test(v) ? [row] : []))
+  if (op === '=') return rowsByValue(values).get(valueKey(want) ?? '') ?? []
+  const out: number[] = []
+  const numbers = numbersByRow(values)
+  const n = fifteenDigits(toNumber(want) as number)
+  for (let row = 0; row < numbers.length; row++) {
+    const v = numbers[row]
+    if (op === '<' ? v < n : op === '>' ? v > n : op === '<=' ? v <= n : op === '>=' ? v >= n : v !== n) out.push(row)
+  }
+  return out
+}
+
 /** The rows every (column, criterion) pair of a *IFS function lets through. */
 function matchingRows(pairs: Value[]): number[] {
-  const tests: Array<[Scalar[], (v: Scalar) => boolean]> = []
-  for (let i = 0; i + 1 < pairs.length; i += 2) tests.push([list(pairs[i]), criterion(one(pairs[i + 1]))])
-  const length = tests.length ? tests[0][0].length : 0
-  const out: number[] = []
-  for (let i = 0; i < length; i++) if (tests.every(([values, test]) => test(values[i] ?? null))) out.push(i)
-  return out
+  let out: number[] | null = null
+  for (let i = 0; i + 1 < pairs.length; i += 2) {
+    const rows = rowsThatMatch(list(pairs[i]), one(pairs[i + 1]))
+    const also: Set<number> = new Set(rows)
+    out = out ? out.filter((row) => also.has(row)) : rows
+  }
+  return out ?? []
 }
 const pick = (values: Value, rows: number[]): Scalar[] => rows.map((i) => list(values)[i] ?? null)
 const average = overNumbers((n) => (n.length ? sum(n) / n.length : fail('#DIV/0!')), true)
@@ -723,9 +810,9 @@ const FUNCTIONS: Record<string, FunctionSpec> = {
   COUNTIF: { args: '[Column], criteria', hint: 'How many rows match', min: 2, max: 2, lists: [0], seesErrors: true,
     run: (args) => matchingRows(args).length },
   SUMIFS: { args: '[Sum column], [Column], criteria, …', hint: 'Adds the rows that match every one', min: 3, max: MANY,
-    lists: [0, 1, 3, 5, 7, 9, 11, 13], run: ([values, ...pairs]) => total([pick(values, matchingRows(pairs))]) },
+    lists: (i) => i === 0 || i % 2 === 1, run: ([values, ...pairs]) => total([pick(values, matchingRows(pairs))]) },
   COUNTIFS: { args: '[Column], criteria, …', hint: 'How many rows match every one', min: 2, max: MANY,
-    lists: [0, 2, 4, 6, 8, 10, 12], seesErrors: true, run: (args) => matchingRows(args).length },
+    lists: (i) => i % 2 === 0, seesErrors: true, run: (args) => matchingRows(args).length },
   XLOOKUP: { args: 'value, [Look in], [Return], if missing', hint: 'Finds a row and reads a column', min: 3, max: 4, lists: [1, 2],
     run: ([want, where, values, missing]) => {
       const key = one(want)
@@ -752,10 +839,14 @@ const FUNCTIONS: Record<string, FunctionSpec> = {
       return typeof truth === 'boolean' ? !truth : truth
     } },
   ISBLANK: { args: 'value', hint: 'The cell is empty', min: 1, max: 1, seesErrors: true, run: ([v]) => one(v) === null },
-  ISNUMBER: { args: 'value', hint: 'The cell holds a number', min: 1, max: 1, seesErrors: true, run: ([v]) => typeof one(v) === 'number' },
+  ISNUMBER: { args: 'value', hint: 'The cell holds a number', min: 1, max: 1, seesErrors: true, 
+    run: ([v]) => {
+      const value = one(v)
+      return typeof value === 'number' || (value !== null && isDay(value))
+    } },
   CONCAT: { args: 'text, …', hint: 'Joins text', min: 1, max: MANY, lists: true, run: (args) => args.flatMap(list).map(toText).join('') },
   TEXTJOIN: { args: 'separator, skip empty, [Column]', hint: 'Joins text with a separator', min: 3, max: MANY,
-    lists: [2, 3, 4, 5, 6, 7, 8, 9],
+    lists: (i) => i >= 2,
     run: ([separator, skip, ...rest]) => {
       const texts = rest.flatMap(list).map(toText)
       return (toBoolean(one(skip)) === false ? texts : texts.filter((t) => t !== '')).join(toText(one(separator)))
@@ -780,7 +871,9 @@ const FUNCTIONS: Record<string, FunctionSpec> = {
     } },
   TODAY: { args: '', hint: "Today's date", min: 0, max: 0, run: (_args, { today }) => ({ day: today }) },
   DATE: { args: 'year, month, day', hint: 'A date', min: 3, max: 3,
-    run: numeric((y, m, d) => dayFromParts(Math.trunc(y), Math.trunc(m), Math.trunc(d))) },
+    // As in a spreadsheet, DATE(26, …) is 1926: no cell holds the year 26.
+    run: numeric((y, m, d) =>
+      dayFromParts(Math.trunc(y) + (y >= 0 && y < 1900 ? 1900 : 0), Math.trunc(m), Math.trunc(d))) },
   YEAR: { args: 'date', hint: 'The year of a date', min: 1, max: 1, run: dayPart((d) => d.getUTCFullYear()) },
   MONTH: { args: 'date', hint: 'The month, 1 to 12', min: 1, max: 1, run: dayPart((d) => d.getUTCMonth() + 1) },
   DAY: { args: 'date', hint: 'The day of the month', min: 1, max: 1, run: dayPart((d) => d.getUTCDate()) },
@@ -824,7 +917,7 @@ export function formulaListArgument(name: string, index: number): boolean {
 }
 
 const takesList = (fn: FunctionSpec, index: number): boolean =>
-  fn.lists === true || (fn.lists ? fn.lists.includes(index) : false)
+  typeof fn.lists === 'function' ? fn.lists(index) : fn.lists === true || (fn.lists?.includes(index) ?? false)
 
 // ---------------------------------------------------------------------------
 // Working a database out
@@ -840,6 +933,9 @@ class Calculation {
   private readonly parsed = new Map<string, Node | null>()
   private readonly constants = new Map<Node, Value>()
   private readonly fixed = new Map<Node, boolean>()
+  private readonly answers = new Map<string, Scalar>()
+  private readonly columnIds = new WeakMap<Scalar[], number>()
+  private nextColumnId = 0
 
   constructor(private readonly doc: DatabaseDoc, private readonly context: RunContext) {
     for (const field of doc.fields) this.fields.set(field.id, field)
@@ -943,9 +1039,13 @@ class Calculation {
       const right = this.evaluate(node.right, row, asList)
       if (!Array.isArray(left) && !Array.isArray(right)) return binary(node.op, left, right)
       const length = Math.max(Array.isArray(left) ? left.length : 0, Array.isArray(right) ? right.length : 0)
-      return Array.from({ length }, (_, i) =>
-        binary(node.op, Array.isArray(left) ? left[i] : left, Array.isArray(right) ? right[i] : right)
-      )
+      const out = new Array<Scalar>(length)
+      for (let i = 0; i < length; i++) {
+        const l = Array.isArray(left) ? left[i] : left
+        const r = Array.isArray(right) ? right[i] : right
+        out[i] = node.op === '*' && typeof l === 'number' && typeof r === 'number' ? finite(l * r) : binary(node.op, l, r)
+      }
+      return out
     }
     return this.call(node.name, node.args, row)
   }
@@ -978,7 +1078,19 @@ class Calculation {
     if (this.circular && values.some((v) => list(v).some((x) => isFailure(x) && x.error === '#CIRC!'))) {
       return fail('#CIRC!')
     }
-    return fn.run(values, this.context)
+    if (!BY_CRITERIA.has(name)) return fn.run(values, this.context)
+    // Rows of one category ask the same thing: the answer is worked out once.
+    const key = `${name}|${values.map((v) => this.answerKey(v)).join('|')}`
+    let answer = this.answers.get(key)
+    if (answer === undefined) this.answers.set(key, (answer = fn.run(values, this.context)))
+    return answer
+  }
+
+  private answerKey(v: Value): string {
+    if (!Array.isArray(v)) return JSON.stringify(v)
+    let id = this.columnIds.get(v)
+    if (id === undefined) this.columnIds.set(v, (id = this.nextColumnId++))
+    return `#${id}`
   }
 }
 
@@ -1014,6 +1126,25 @@ export function recalcDatabase(doc: DatabaseDoc, now: Date = new Date()): Databa
     return { ...row, cells }
   })
   return changed ? { ...doc, rows } : doc
+}
+
+/** Whether a change leaves every formula with the answer it already had: the
+ *  same rows, and columns that differ in looks at most. Bold must not make a
+ *  long table work itself out again. */
+export function sameFormulaInputs(before: DatabaseDoc | undefined, after: DatabaseDoc): boolean {
+  if (!before || before.rows !== after.rows || before.idFieldId !== after.idFieldId) return false
+  if (before.fields === after.fields) return true
+  return (
+    before.fields.length === after.fields.length &&
+    before.fields.every((field, i) => {
+      const next = after.fields[i]
+      return (
+        field === next ||
+        (field.id === next.id && field.name === next.name && field.type === next.type &&
+          field.formula === next.formula && field.cellFormulas === next.cellFormulas)
+      )
+    })
+  )
 }
 
 /** Rows with their formulas worked out against a schema, for the writers. */

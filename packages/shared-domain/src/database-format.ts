@@ -246,33 +246,47 @@ export function shownDecimals(format: DbCellFormat, sample = ''): number {
 /**
  * The number a person typed, as a cell stores it: `$1,234.50`, `40%` and a
  * comma decimal in a locale that writes one are all numbers to whoever types
- * them. A plain number keeps its own spelling. Null when it is no number.
+ * them. A plain number keeps its own spelling. Null when it is no number: a
+ * date or a phone number typed here must be refused, never read as its digits.
  */
 export function parseTypedNumber(text: string, locale?: string): string | null {
   const raw = text.trim()
   if (raw === '') return ''
   if (cellNumber(raw) !== null) return raw
+  const bracketed = /^\((.*)\)$/.exec(raw)
+  let body = (bracketed ? bracketed[1] : raw).trim()
+  // One sign, one currency sign and one percent sign, around the number only.
+  const taken = { sign: '', currency: '', percent: '' }
+  for (;;) {
+    const mark = /^[-+−]/.exec(body) ?? /^[\p{Sc}%]/u.exec(body) ?? /[\p{Sc}%]$/u.exec(body)
+    if (!mark) break
+    const kind = mark[0] === '%' ? 'percent' : /[-+−]/.test(mark[0]) ? 'sign' : 'currency'
+    if (taken[kind]) return null
+    taken[kind] = mark[0]
+    body = (mark.index === 0 ? body.slice(mark[0].length) : body.slice(0, mark.index)).trim()
+  }
+  if (bracketed && taken.sign) return null
+  const n = plainOrLocalNumber(body, locale)
+  if (n === null) return null
+  const negative = !!bracketed || taken.sign === '-' || taken.sign === '−'
+  return numberCell((negative ? -n : n) / (taken.percent ? 100 : 1))
+}
+
+/** Digits as cells store them, or else as the locale groups and points them. */
+function plainOrLocalNumber(body: string, locale: string | undefined): number | null {
+  if (!/^[\d.,]/.test(body)) return null
+  const plain = cellNumber(body)
+  if (plain !== null) return plain
   const parts = formatter(locale, { useGrouping: true }).formatToParts(12345.6)
   const decimal = parts.find((part) => part.type === 'decimal')?.value ?? '.'
   const group = parts.find((part) => part.type === 'group')?.value ?? ','
-  let body = raw.replace(/[\s\u00a0\u202f'’]/g, '')
-  const negative = /^\(.*\)$/.test(body) || /^[^\d]*[-−]/.test(body)
-  const percent = /%$/.test(body)
-  body = body.replace(/^\(|\)$/g, '').replace(/[-+−%]/g, '').replace(/^\p{Sc}|\p{Sc}$/gu, '')
-  if (group.trim()) {
-    const [whole, ...rest] = body.split(decimal)
-    if (whole.includes(group)) {
-      if (!new RegExp(`^\\d{1,3}(\\${group}\\d{2,3})*\\${group}\\d{3}$`).test(whole)) return null
-      body = [whole.split(group).join(''), ...rest].join(decimal)
-    }
-  }
-  if (decimal !== '.') {
-    if (body.includes('.')) return null
-    body = body.replace(decimal, '.')
-  }
-  const n = cellNumber(body)
-  if (n === null) return null
-  return numberCell((negative ? -n : n) / (percent ? 100 : 1))
+  const [whole, ...rest] = body.split(decimal)
+  if (rest.length > 1) return null
+  // Spaces and apostrophes group digits in any locale, by thousands only.
+  const mark = group.trim() && whole.includes(group) ? `\\${group}` : "[\\s'’]"
+  if (!/^\d*$/.test(whole) && !new RegExp(`^\\d{1,3}(${mark}\\d{2,3})*${mark}\\d{3}$`).test(whole)) return null
+  if (rest.length > 0 && !/^\d*$/.test(rest[0])) return null
+  return cellNumber([whole.replace(/\D/g, ''), ...rest].join('.'))
 }
 
 // ---------------------------------------------------------------------------

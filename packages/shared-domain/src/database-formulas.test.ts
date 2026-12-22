@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { DatabaseDoc, DbField, FieldType } from './databases'
 import { deleteRow, formulaReplaced, setCell } from './database-records'
 import {
-  cellFormula, enterFormula, fieldReference, FORMULA_FUNCTIONS, formulaProblem, recalcDatabase,
+  cellFormula, enterFormula, fieldReference, FORMULA_FUNCTIONS, formulaProblem, recalcDatabase, sameFormulaInputs,
   setCellFormula, setColumnFormula, showFormula, storeFormula
 } from './database-formulas'
 
@@ -243,4 +243,51 @@ describe('databases without formulas', () => {
 it('describes every function for the list that opens while typing', () => {
   expect(FORMULA_FUNCTIONS.length).toBeGreaterThan(40)
   for (const { name, hint } of FORMULA_FUNCTIONS) expect(`${name} ${hint}`).toMatch(/^[A-Z]+ \S/)
+})
+
+describe('what a spreadsheet would answer', () => {
+  it.each([
+    ['=0.3-0.1-0.2', '0'], ['=IF(0.1+0.2=0.3,1,0)', '1'], ['=IF(1.1-1=0.1,1,0)', '1'], ['=IF(1.00000000000001=1,1,0)', '0'],
+    ['=COUNTIF([Budget],0.1+0.2)', '0'], ['=IF(ISNUMBER([@Paid on]),1,0)', '1'], ['=YEAR(DATE(26,1,1))', '1926'],
+    ['=YEAR(DATE(2026,1,1))', '2026'], ['=[@Paid on]-"2026-12-01"', '19'], ['="2026-12-22"-[@Paid on]', '2']
+  ])('%s is %s', (formula, result) => expect(calc(formula)).toBe(result))
+
+  it('reads every criteria range as a column, however many there are', () => {
+    const pair = '[Budget],">0"'
+    expect(calc(`=COUNTIFS(${Array(10).fill(pair).join(',')})`)).toBe('4')
+    expect(calc(`=SUMIFS([Budget],${Array(10).fill(pair).join(',')})`)).toBe('3600')
+  })
+
+  it('matches criteria on numbers, days, text and truth values alike', () => {
+    expect(calc('=COUNTIF([Paid on],"2026-12-01")')).toBe('1')
+    expect(calc('=COUNTIF([Paid on],"<2026-12-20")')).toBe('2')
+    expect(calc('=COUNTIF([Actual],"<>2400")')).toBe('3')
+    expect(calc('=COUNTIF([Fixed],"<>TRUE")')).toBe('2')
+    expect(calc('=COUNTIF([Category],"D?ning*")')).toBe('1')
+    expect(calc('=COUNTIFS([Budget],"<>300",[Actual],"<3000")')).toBe('2')
+  })
+
+  it('answers criteria for thousands of rows without going through them for each', () => {
+    const doc = budget()
+    const rows = Array.from({ length: 5000 }, (_, i) => ({
+      id: `r${i}`, cells: { id: `r${i}`, name: `Kind ${i % 7}`, b: String(i), a: '1', d: '', c: '', out: '', txt: '' }
+    }))
+    const big = setColumnFormula({ ...doc, rows }, 'out', storeFormula('=SUMIF([Category],[@Category],[Actual])+COUNTIF([Budget],">"&[@Budget])', doc.fields))
+    const start = performance.now()
+    const out = recalcDatabase(big, NOW).rows
+    // It took 2,000 ms walking the column for every row.
+    expect(performance.now() - start).toBeLessThan(700)
+    expect([out[0].cells.out, out[4999].cells.out]).toEqual(['5714', '715'])
+  })
+
+  it('knows a change of looks from a change of answers', () => {
+    const doc = recalcDatabase(setColumnFormula(budget(), 'out', storeFormula('=[@Budget]*2', budget().fields)), NOW)
+    const change = (extra: Partial<DbField>): DatabaseDoc => ({ ...doc, fields: doc.fields.map((f) => (f.id === 'b' ? { ...f, ...extra } : f)) })
+    expect(sameFormulaInputs(doc, change({ format: { bold: true } }))).toBe(true)
+    expect(sameFormulaInputs(doc, { ...doc, views: [] })).toBe(true)
+    expect(sameFormulaInputs(doc, change({ type: 'text' }))).toBe(false)
+    expect(sameFormulaInputs(doc, change({ formula: '=1' }))).toBe(false)
+    expect(sameFormulaInputs(doc, { ...doc, rows: [...doc.rows] })).toBe(false)
+    expect(sameFormulaInputs(undefined, doc)).toBe(false)
+  })
 })

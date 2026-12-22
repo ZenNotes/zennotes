@@ -115,9 +115,11 @@ export const DatabaseCellInput = forwardRef<DatabaseCellInputHandle, Props>(func
       const next = seed ?? el.value
       setText(next)
       setCaret(next.length)
-      pendingCaret.current = next.length
       el.focus()
+      // Only changed text renders again. A caret left pending for text that did
+      // not would land after the next key, in the wrong place.
       if (next === el.value) el.setSelectionRange(next.length, next.length)
+      else pendingCaret.current = next.length
     }
   }))
 

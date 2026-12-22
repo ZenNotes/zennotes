@@ -5,7 +5,7 @@
  */
 import type { DatabaseDoc, DbField } from '@shared/databases'
 import { cellFormat, cellNumber, numberCell, parseTypedNumber } from '@shared/database-format'
-import { cellFormula, enterFormula, showFormula, takesFormulas } from '@shared/database-formulas'
+import { cellFormula, enterFormula, formulaProblem, showFormula, storeFormula, takesFormulas } from '@shared/database-formulas'
 
 /** `=` with something after it. `'=` is a text that starts with one. */
 function isTypedFormula(text: string): boolean {
@@ -27,13 +27,23 @@ export function cellEditText(doc: DatabaseDoc, field: DbField, rowId: string, va
 export type CellEntry =
   | { kind: 'formula'; doc: DatabaseDoc }
   | { kind: 'value'; value: string }
+  /** An `=` with nothing after it: a formula begun and left. The cell stays. */
+  | { kind: 'none' }
   /** Nothing was stored: the text is no value of this column's type. */
   | { kind: 'refused'; reason: string }
 
 const quote = (text: string): string => `“${text.trim().slice(0, 40)}”`
 
 export function readCellEntry(doc: DatabaseDoc, field: DbField, rowId: string, typed: string): CellEntry {
+  if (typed.trim() === '=' && takesFormulas(doc, field)) return { kind: 'none' }
   if (isTypedFormula(typed) && takesFormulas(doc, field)) {
+    // Leaving the cell enters what is there, and a database has no undo: half a
+    // formula must not cost the value it was typed over.
+    const held = doc.rows.find((row) => row.id === rowId)?.cells[field.id] ?? ''
+    if (held.trim() !== '' && cellFormula(field, rowId) === null) {
+      const problem = formulaProblem(storeFormula(typed, doc.fields), doc.fields)
+      if (problem) return { kind: 'refused', reason: `The cell keeps its value. ${problem}` }
+    }
     return { kind: 'formula', doc: enterFormula(doc, rowId, field.id, typed.trim()) }
   }
   const text = typed.trim()

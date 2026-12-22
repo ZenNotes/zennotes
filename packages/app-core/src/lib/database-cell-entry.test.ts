@@ -40,10 +40,19 @@ describe('readCellEntry', () => {
     expect(entry.doc.fields.find((f) => f.id === 'n')?.cellFormulas).toEqual({ r1: '={@pct}+1' })
     expect(stored('sel', '=[@n]')).toBe('=[@n]')
   })
-  it("keeps text that starts with = when a ' says so, and a lone =", () => {
+  it("keeps text that starts with = when a ' says so", () => {
     expect(stored('note', "'=not a formula")).toBe('=not a formula')
-    expect(stored('note', '=')).toBe('=')
+    expect(stored('note', "'=")).toBe('=')
     expect(cellEditText(doc, byId('note'), 'r1', '=not a formula')).toBe("'=not a formula")
+  })
+  it('leaves the cell alone when a formula is begun and not finished', () => {
+    expect(stored('note', '=')).toBe('none')
+    expect(stored('n', ' = ')).toBe('none')
+    expect(stored('n', '=SUM(')).toBe('refused')
+    expect(stored('n', '=[@nowhere]')).toBe('refused')
+    // Nothing typed is lost in an empty cell, or in one with a formula already.
+    expect(stored('pct', '=[@nowhere]')).toBe('formula')
+    expect(stored('calc', '=[@nowhere]')).toBe('formula')
   })
   it('reads numbers as people write them and refuses what is none', () => {
     expect(stored('n', '$1,234.50')).toBe('1234.5')

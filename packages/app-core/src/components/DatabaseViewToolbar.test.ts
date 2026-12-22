@@ -69,3 +69,12 @@ it('keeps every button in place over the raw CSV', async () => {
   await click('Raw CSV')
   expect(host.querySelector('[data-zen-db-grid]')).toBeTruthy()
 })
+
+it('leads back from Raw CSV by the button or by a view', async () => {
+  for (const back of ['Raw CSV', 'Table']) {
+    await click('Raw CSV')
+    expect(host.querySelector('tbody')).toBeNull()
+    await act(async () => [...host.querySelectorAll('header button')].find((b) => b.textContent!.trim() === back)!.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    expect(host.querySelector('tbody'), back).not.toBeNull()
+  }
+})

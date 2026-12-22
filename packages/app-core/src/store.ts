@@ -89,7 +89,7 @@ import {
   updateFrontmatterFields
 } from '@shared/frontmatter'
 import type { DatabaseDoc, DatabaseSeed, DatabaseSidecar } from '@shared/databases'
-import { recalcDatabase } from '@shared/database-formulas'
+import { recalcDatabase, sameFormulaInputs } from '@shared/database-formulas'
 import { formulaReplaced } from '@shared/database-records'
 import {
   databaseTabPath,
@@ -8134,7 +8134,8 @@ export const useStore = create<Store>((set, get) => {
   },
   updateDatabaseSchema: (csvPath, next) => {
     if (databaseRowActions.has(csvPath) || isNoteEditingLocked(get().vault, csvPath)) return
-    set((s) => ({ databases: { ...s.databases, [csvPath]: recalcDatabase(next) } }))
+    const same = sameFormulaInputs(get().databases[csvPath], next)
+    set((s) => ({ databases: { ...s.databases, [csvPath]: same ? next : recalcDatabase(next) } }))
     scheduleDatabaseWrite(csvPath, 'schema', () => get().databases[csvPath])
     remirrorOpenRecordPages(csvPath, get)
   },
