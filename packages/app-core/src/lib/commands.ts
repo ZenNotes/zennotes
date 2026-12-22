@@ -6,6 +6,7 @@
  * reflect the store state at that moment (toggle labels flip, context-
  * sensitive commands like "Unarchive" only show up when applicable).
  */
+import { toggleSidePanelFromKeyboard } from './side-panel-keys'
 import { requestAgentEditReview } from './agent-review-runtime'
 import {
   isTagsViewActive,
@@ -1124,6 +1125,40 @@ export function buildCommands(options?: { includeUnavailable?: boolean }): Comma
       }
     },
     {
+      id: 'view.side-panel',
+      title: 'Toggle Side Panel',
+      unavailableReason: () =>
+        getState().interfaceStyle === 'minimal'
+          ? 'Open a note first'
+          : 'The side panel is part of the minimal interface',
+      category: 'View',
+      shortcut: getState().vimMode ? leaderShortcut('vim.leaderSidePanel') : undefined,
+      keywords: 'side panel right sidebar tabs connections comments outline calendar timeline minimal',
+      when: () => getState().interfaceStyle === 'minimal' && hasNote(),
+      run: () => {
+        toggleSidePanelFromKeyboard()
+      }
+    },
+    {
+      id: 'view.pin-side-panel',
+      title: 'Pin or Unpin Side Panel',
+      unavailableReason: () =>
+        getState().interfaceStyle === 'minimal'
+          ? 'Open the side panel first'
+          : 'The side panel is part of the minimal interface',
+      category: 'View',
+      shortcut: vimOnly(':pinpanel'),
+      keywords: 'pin keep open side panel beside tabs connections comments outline calendar timeline minimal',
+      when: () =>
+        getState().interfaceStyle === 'minimal' &&
+        hasNote() &&
+        typeof document !== 'undefined' &&
+        document.querySelector('[data-side-panel]') !== null,
+      run: () => {
+        window.dispatchEvent(new Event('zen:pin-side-panel'))
+      }
+    },
+    {
       id: 'view.close-right-panel',
       title: 'Close Right Panel',
       category: 'View',
@@ -1922,6 +1957,14 @@ export function buildCommands(options?: { includeUnavailable?: boolean }): Comma
       run: () => getState().openTagView()
     },
     {
+      id: 'view.tags-panel',
+      title: 'Find a Tag…',
+      category: 'View',
+      shortcut: leaderShortcut('vim.leaderTagsPanel'),
+      keywords: 'tags panel list pick select filter browse hashtag',
+      run: () => getState().openTagsPanel()
+    },
+    {
       id: 'view.toggle.sidebar',
       title: 'Toggle Sidebar',
       category: 'View',
@@ -2057,6 +2100,33 @@ export function buildCommands(options?: { includeUnavailable?: boolean }): Comma
       }
     },
     {
+      // Settings, Appearance, Interface (lib/interface-style.ts).
+      id: 'view.interface',
+      bindTitle: 'Toggle Minimal Interface',
+      title: `Interface: ${getState().interfaceStyle === 'minimal' ? 'Default' : 'Minimal'}`,
+      category: 'View',
+      keywords: 'interface layout minimal default quiet clean chrome bars space distraction',
+      run: () =>
+        getState().setInterfaceStyle(
+          getState().interfaceStyle === 'minimal' ? 'default' : 'minimal'
+        )
+    },
+    {
+      id: 'view.note-tools',
+      bindTitle: 'Toggle Note Tools',
+      title: getState().noteToolsPinned ? 'Hide Note Tools' : 'Show Note Tools',
+      unavailableReason: () =>
+        getState().interfaceStyle === 'minimal'
+          ? 'Open a note first'
+          : 'Note tools always show in the default interface',
+      category: 'View',
+      keywords: 'toolbar edit split preview mode word count minimal hide show buttons',
+      shortcut: vimOnly(':notetools'),
+      when: () =>
+        getState().interfaceStyle === 'minimal' && !!getState().activeNote && !getState().zenMode,
+      run: () => getState().setNoteToolsPinned(!getState().noteToolsPinned)
+    },
+    {
       id: 'view.dark-sidebar',
       bindTitle: 'Toggle Dark Sidebar',
       title: getState().darkSidebar ? 'Light Sidebar' : 'Dark Sidebar',
@@ -2083,6 +2153,8 @@ export function buildCommands(options?: { includeUnavailable?: boolean }): Comma
       // Settings, Appearance, Chrome, Status bar. Hidden, the bar still shows
       // while Cloud needs the user (lib/status-bar-visibility.ts).
       id: 'view.status-bar',
+      unavailableReason: () => 'The minimal interface has no status bar',
+      when: () => getState().interfaceStyle !== 'minimal',
       title: 'Toggle Status Bar',
       category: 'View',
       keywords: 'status bar footer bottom bar hide show cloud sync word count backlinks chrome',

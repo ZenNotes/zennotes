@@ -15,9 +15,16 @@
 
 export type UsageCountEvent = 'install' | 'update'
 
+export interface WhatsNewHighlight {
+  title: string
+  body: string
+  /** A button under the text that tries the thing out on the spot. */
+  action?: 'minimal-interface'
+}
+
 export interface WhatsNewEntry {
   version: string
-  highlights: ReadonlyArray<{ title: string; body: string }>
+  highlights: readonly WhatsNewHighlight[]
 }
 
 /** What the window shows. */
@@ -39,6 +46,16 @@ export const CLOUD_ANNOUNCEMENT = {
 } as const
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
+  {
+    version: '2.102.0',
+    highlights: [
+      {
+        title: 'A minimal interface',
+        body: 'Fewer bars and more room for your notes: one line for your tabs and tools, and everything else tucked away until you need it. It keeps your theme, and you can change it back here or in Settings → Appearance.',
+        action: 'minimal-interface'
+      }
+    ]
+  },
   {
     version: '2.101.0',
     highlights: [

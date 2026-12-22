@@ -13,6 +13,7 @@ import { rankItems } from './fuzzy-score'
 
 export type ThemeFamily =
   | 'apple'
+  | 'sage'
   | 'gruvbox'
   | 'catppuccin'
   | 'github'
@@ -44,6 +45,10 @@ export const THEMES: ThemeOption[] = [
   // --- Apple (macOS system palette — the default) ----------------------
   { id: 'apple-light', label: 'Light', family: 'apple', mode: 'light' },
   { id: 'apple-dark', label: 'Dark', family: 'apple', mode: 'dark' },
+
+  // --- Sage (ours: quiet greys, one green) ------------------------------
+  { id: 'sage-light', label: 'Light', family: 'sage', mode: 'light' },
+  { id: 'sage-dark', label: 'Dark', family: 'sage', mode: 'dark' },
 
   // --- Gruvbox Material -------------------------------------------------
   { id: 'light-hard', label: 'Gruvbox · Hard', family: 'gruvbox', mode: 'light', variant: 'hard' },
@@ -160,6 +165,9 @@ export function resolveAuto(
 
   if (family === 'apple') {
     return targetMode === 'dark' ? 'apple-dark' : 'apple-light'
+  }
+  if (family === 'sage') {
+    return targetMode === 'dark' ? 'sage-dark' : 'sage-light'
   }
   if (family === 'gruvbox') {
     return targetMode === 'dark' ? 'dark-medium' : 'light-medium'

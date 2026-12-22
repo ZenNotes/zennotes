@@ -24,7 +24,8 @@ import {
 } from '../lib/vault-layout'
 import { assetTabPath } from '../lib/asset-tabs'
 import { getScrollTopForVirtualIndex, getVirtualRange } from '../lib/virtual-list'
-import { chromeCarriesWindowDrag } from '../lib/window-chrome'
+import { MAC_WINDOW_BUTTONS_WIDTH } from '../lib/interface-style'
+import { useChromeCarriesWindowDrag, useWindowButtonsOverPage } from '../lib/use-interface-style'
 import { excerptBesideTitle } from '../lib/note-excerpt'
 
 function formatDate(ms: number): string {
@@ -93,9 +94,9 @@ export function NoteList(): JSX.Element {
   const prefetchNotes = useStore((s) => s.prefetchNotes)
   const focusedPanel = useStore((s) => s.focusedPanel)
   const vimMode = useStore((s) => s.vimMode)
-  const dragsWindow = useStore((s) =>
-    chromeCarriesWindowDrag(s.showWindowTitleBar, window.zen.getAppInfo().runtime)
-  )
+  const dragsWindow = useChromeCarriesWindowDrag()
+  const sidebarOpen = useStore((s) => s.sidebarOpen)
+  const underWindowButtons = useWindowButtonsOverPage() === 'left' && !sidebarOpen
   const noteListCursorIndex = useStore((s) => s.noteListCursorIndex)
   const setFocusedPanel = useStore((s) => s.setFocusedPanel)
   const systemFolderLabels = useStore((s) => s.systemFolderLabels)
@@ -709,6 +710,7 @@ export function NoteList(): JSX.Element {
         className={`glass-header flex h-12 shrink-0 items-center justify-between px-4${
           dragsWindow ? ' drag-region' : ''
         }`}
+        style={underWindowButtons ? { paddingLeft: MAC_WINDOW_BUTTONS_WIDTH } : undefined}
       >
         <div className="flex items-baseline gap-2">
           <h2 className="text-sm font-semibold text-ink-900">{heading}</h2>

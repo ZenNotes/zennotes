@@ -136,6 +136,21 @@ export const ArchiveIcon = (p: IconProps): JSX.Element => (
   </I>
 )
 
+/** A plain hash: every tag, on the minimal sidebar's icon line. */
+export const HashIcon = (p: IconProps): JSX.Element => (
+  <I {...p}>
+    <path d="M4.5 9h16M3.5 15h16M10 3.5 7.5 20.5M16.5 3.5 14 20.5" />
+  </I>
+)
+
+export const HelpIcon = (p: IconProps): JSX.Element => (
+  <I {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M9.3 9.2a2.8 2.8 0 0 1 5.4.9c0 1.9-2.7 2.4-2.7 4" />
+    <path d="M12 17.2v.1" />
+  </I>
+)
+
 export const TagIcon = (p: IconProps): JSX.Element => (
   <I {...p}>
     <path d="M20.6 12.6 12.7 20.5a1.8 1.8 0 0 1-2.5 0L3 13.4V4h9.4l8.2 8.2a1.8 1.8 0 0 1 0 2.4Z" />

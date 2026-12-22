@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useStore } from "../store";
-import type { NoteContent, NoteMeta } from "@shared/ipc";
-import { backlinksForNote } from "../lib/wikilinks";
-import { countWords } from "../lib/word-count";
-import { setHoveredLink, useHoveredLinkStore } from "../lib/hovered-link";
+import type { NoteContent } from "@shared/ipc";
+import { backlinkCountLabel, useNoteStats, wordCountLabel } from "../lib/note-stats";
+import { useClearHoveredLink, useHoveredLinkStore } from "../lib/hovered-link";
 import {
   cloudSyncAttentionLabel,
   cloudSyncAttentionIsSettingsOnly,
+  cloudSyncNeedsUser,
   cloudSyncShownPhase,
   cloudVaultRemovalLabel,
   cloudVaultRemovalMessage,
@@ -39,40 +39,14 @@ import { cloudSyncRefusedPathsLabel } from "@zennotes/shared-domain/cloud-error-
  * at render time.
  */
 export function StatusBar({ note }: { note: NoteContent | null }): JSX.Element {
-  const notes = useStore((s) => s.notes);
   const cursorPosition = useStore((s) => s.editorCursorPosition);
   const syncSource = useCloudSyncStatusStore((state) => state.source);
-
-  const { words, characters, minutes } = useMemo(() => {
-    const body = note?.body ?? "";
-    const w = countWords(body);
-    const c = body.length;
-    const m = Math.max(1, Math.round(w / 200));
-    return { words: w, characters: c, minutes: m };
-  }, [note?.body]);
-
-  // Backlinks depend only on the active note's *path* and the vault's
-  // wikilink metadata, never on the note body. backlinksForNote resolves the
-  // vault's links once per notes array, so a note switch is a map lookup
-  // (#880). Keying the memo on `note.path` (instead of the whole `note`
-  // object, which changes on every keystroke) keeps even that lookup off the
-  // typing hot path while producing an identical count.
-  const backlinks = useMemo(() => {
-    if (!note) return 0;
-    return backlinksForNote(notes as NoteMeta[], note).length;
-  }, [note?.path, notes]);
+  const { words, characters, minutes, backlinks } = useNoteStats(note);
 
   // The target of the link the mouse is over (browser-style), shown on the left.
   const hoveredLink = useHoveredLinkStore((s) => s.href);
 
-  // A target belongs to the note it was hovered in. The preview root stays
-  // mounted across a note switch, so nothing else clears it when the note
-  // changes under a resting pointer, or after a tap on a touch screen, which
-  // synthesizes mousemove but never mouseleave. Keyed on the path, not the
-  // note object: typing must not blank a hover. (#820)
-  useEffect(() => {
-    setHoveredLink(null);
-  }, [note?.path]);
+  useClearHoveredLink(note?.path);
 
   return (
     <div
@@ -95,10 +69,10 @@ export function StatusBar({ note }: { note: NoteContent | null }): JSX.Element {
         {note && (
           <>
             <Stat className="hidden lg:inline">
-              {backlinks} {backlinks === 1 ? "backlink" : "backlinks"}
+              {backlinkCountLabel(backlinks)}
             </Stat>
             <Stat className="hidden lg:inline">
-              {words.toLocaleString()} {words === 1 ? "word" : "words"}
+              {wordCountLabel(words)}
             </Stat>
             <Stat className="hidden lg:inline">
               {characters.toLocaleString()} characters
@@ -121,11 +95,32 @@ export function StatusBar({ note }: { note: NoteContent | null }): JSX.Element {
 }
 
 /**
+ * Sync at a glance in the minimal interface: beside the vault name, and on the
+ * line of the top right pane while the sidebar is hidden. Cloud is on screen
+ * in one of the two in every state, signed out included.
+ */
+export function CompactSyncStatus(): JSX.Element | null {
+  const source = useCloudSyncStatusStore((state) => state.source);
+  return source === "remote" ? (
+    <RemoteMirrorSyncStatus separated={false} compact />
+  ) : (
+    <CloudSyncStatus separated={false} compact />
+  );
+}
+
+/**
  * A window on an offline copy of a server vault (#1108). Offline is a calm
  * state here, not an error: every save is on this computer, and the row
  * counts what waits for the server.
  */
-function RemoteMirrorSyncStatus({ separated }: { separated: boolean }): JSX.Element | null {
+export function RemoteMirrorSyncStatus({
+  separated,
+  compact = false,
+}: {
+  separated: boolean;
+  /** Only the icon, beside the vault name in the minimal interface. */
+  compact?: boolean;
+}): JSX.Element | null {
   const phase = useCloudSyncStatusStore((state) => state.phase);
   const error = useCloudSyncStatusStore((state) => state.error);
   const mirror = useCloudSyncStatusStore((state) => state.mirror);
@@ -169,6 +164,23 @@ function RemoteMirrorSyncStatus({ separated }: { separated: boolean }): JSX.Elem
     else if (mirror.paused) void setRemoteMirrorPaused(false).catch(() => undefined);
     else syncRemoteMirrorNow();
   };
+  if (compact) {
+    return (
+      <button
+        type="button"
+        data-remote-mirror-compact
+        title={`${label}. ${actionLabel}`}
+        aria-label={`${label}. ${actionLabel}`}
+        disabled={!showAction}
+        onClick={runAction}
+        className={`no-drag flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors enabled:hover:bg-current/10 ${
+          iconPhase === "ready" ? "text-ink-500" : tone
+        }`}
+      >
+        <CloudStatusIcon phase={iconPhase} />
+      </button>
+    );
+  }
   return (
     <div
       className={[
@@ -210,10 +222,17 @@ function RemoteMirrorSyncStatus({ separated }: { separated: boolean }): JSX.Elem
   );
 }
 
-function CloudSyncStatus({
+export function CloudSyncStatus({
   separated,
+  compact = false,
 }: {
   separated: boolean;
+  /** The icon, for the minimal interface: its words move to the tooltip, and a
+   *  click still does what the bar's button does. Where Cloud is not set up
+   *  yet the word for that stays, since an icon alone would not say it is on
+   *  offer. It stands aside while Cloud needs the person, because the status
+   *  bar comes back to say so in full. */
+  compact?: boolean;
 }): JSX.Element | null {
   const phase = useCloudSyncStatusStore((state) => state.phase);
   const vaultName = useCloudSyncStatusStore((state) => state.vaultName);
@@ -226,6 +245,7 @@ function CloudSyncStatus({
     (state) => state.settingsConflict !== null,
   );
   const removedVault = useCloudSyncStatusStore((state) => state.removedVault);
+  const needsUser = useCloudSyncStatusStore(cloudSyncNeedsUser);
   const setSettingsOpen = useStore((state) => state.setSettingsOpen);
   const [now, setNow] = useState(() => Date.now());
   const resolvableConflictCount = resolvableCloudConflictCount(lastSummary);
@@ -372,6 +392,28 @@ function CloudSyncStatus({
     void syncCloudVaultWithStatus().catch(() => undefined);
   };
 
+  if (compact) {
+    if (needsUser) return null;
+    const word = shownPhase === "disconnected" || shownPhase === "unlinked" ? actionLabel : null;
+    return (
+      <button
+        type="button"
+        data-cloud-sync-compact
+        data-cloud-sync-phase={shownPhase}
+        title={`${label}. ${actionTitle}`}
+        aria-label={`${label}. ${actionTitle}`}
+        disabled={!showAction}
+        onClick={runCloudAction}
+        className={`no-drag flex h-7 shrink-0 items-center justify-center gap-1 rounded-md text-xs font-medium transition-colors enabled:hover:bg-current/10 ${
+          word ? "px-1.5" : "w-7"
+        } ${word ? "text-accent" : shownPhase === "ready" ? "text-ink-500" : statusTone}`}
+      >
+        <CloudStatusIcon phase={shownPhase} compact />
+        {word}
+      </button>
+    );
+  }
+
   return (
     <div
       className={[
@@ -424,9 +466,33 @@ function CloudSyncStatus({
 
 function CloudStatusIcon({
   phase,
+  compact = false,
 }: {
   phase: Exclude<CloudSyncPhase, "hidden">;
+  /** With no words beside it, a synced vault is a cloud with a check in it: a
+   *  check alone would not say what is done. */
+  compact?: boolean;
 }): JSX.Element {
+  if (compact && phase === "ready") {
+    return (
+      <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="h-4 w-4">
+        <path
+          d="M5.3 15.5h9.2a3 3 0 0 0 .5-5.95 4.7 4.7 0 0 0-8.9-1.3 3.6 3.6 0 0 0-.8 7.25Z"
+          stroke="currentColor"
+          strokeWidth="1.4"
+          strokeLinejoin="round"
+        />
+        <path
+          d="m7.4 11.4 1.8 1.8 3.4-3.6"
+          stroke="currentColor"
+          strokeWidth="1.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+
   if (phase === "syncing" || phase === "connecting") {
     return (
       <svg

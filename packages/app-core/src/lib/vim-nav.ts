@@ -51,6 +51,10 @@ export type Panel =
   | 'outline'
   | 'calendar'
   | 'timeline'
+  /** The header of the minimal interface's side panel (lib/side-panel-keys). */
+  | 'sidehead'
+  /** The minimal interface's note tools, after its tabs (lib/note-tools-keys). */
+  | 'notetools'
   | 'hoverpreview'
   | 'tasks'
   | 'tags'
@@ -123,7 +127,7 @@ export function getVisiblePanelsNow(state: {
 }): Panel[] {
   const onScreen = (selector: string): boolean =>
     typeof document !== 'undefined' && document.querySelector(selector) !== null
-  return getVisiblePanels({
+  const panels = getVisiblePanels({
     sidebarOpen: state.sidebarOpen,
     noteListOpen: state.noteListOpen,
     unifiedSidebar: state.unifiedSidebar,
@@ -136,6 +140,14 @@ export function getVisiblePanelsNow(state: {
     calendarOpen: onScreen(PANEL_MARKERS.calendar),
     timelineOpen: onScreen(PANEL_MARKERS.timeline)
   })
+  // The minimal interface puts the pinned panel before the tabs, whichever two
+  // panels those are, so there the order is the one on screen.
+  if (!onScreen('[data-side-panel]')) return panels
+  const entries = Object.entries(PANEL_MARKERS) as Array<[keyof typeof PANEL_MARKERS, string]>
+  const side = Array.from(document.querySelectorAll(Object.values(PANEL_MARKERS).join(','))).flatMap(
+    (el) => entries.filter(([, marker]) => el.matches(marker)).map(([id]) => id as Panel)
+  )
+  return [...panels.filter((panel) => !side.includes(panel)), ...new Set(side)]
 }
 
 /** Move left (h/k) or right (l/j) through the visible panel list. */

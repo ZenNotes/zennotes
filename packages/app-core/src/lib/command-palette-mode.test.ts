@@ -31,6 +31,7 @@ describe('shouldRefocusEditorAfterCommand', () => {
     searchOpen: false,
     vaultTextSearchOpen: false,
     savedPlacesOpen: false,
+    tagsPanelOpen: false,
     bufferPaletteOpen: false,
     outlinePaletteOpen: false,
     templatePaletteOpen: false,

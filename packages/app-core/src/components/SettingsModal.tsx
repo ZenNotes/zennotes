@@ -1142,6 +1142,9 @@ export function SettingsModal(): JSX.Element {
   const systemFolderLabels = useStore((s) => s.systemFolderLabels);
   const setSystemFolderLabel = useStore((s) => s.setSystemFolderLabel);
   const darkSidebar = useStore((s) => s.darkSidebar);
+  const interfaceStyle = useStore((s) => s.interfaceStyle);
+  const setInterfaceStyle = useStore((s) => s.setInterfaceStyle);
+  const minimalInterface = interfaceStyle === "minimal";
   const showWindowTitleBar = useStore((s) => s.showWindowTitleBar);
   const keepRunningInTray = useTrayStore((s) => s.keepRunningInTray);
   const setShowWindowTitleBar = useStore((s) => s.setShowWindowTitleBar);
@@ -1286,6 +1289,7 @@ export function SettingsModal(): JSX.Element {
   const familyOptions = useMemo<{ id: ThemeFamily; label: string }[]>(
     () => [
       { id: "apple", label: "Apple" },
+      { id: "sage", label: "Sage" },
       { id: "gruvbox", label: "Gruvbox Material" },
       { id: "catppuccin", label: "Catppuccin" },
       { id: "github", label: "GitHub" },
@@ -1355,6 +1359,7 @@ export function SettingsModal(): JSX.Element {
     // the Mode selector above already handles the toggle.
     const simpleFamilies: ThemeFamily[] = [
       "apple",
+      "sage",
       "solarized",
       "one",
       "nord",
@@ -1791,6 +1796,7 @@ export function SettingsModal(): JSX.Element {
             "theme",
             "family",
             "apple",
+            "sage",
             "gruvbox",
             "catppuccin",
             "github",
@@ -1813,6 +1819,12 @@ export function SettingsModal(): JSX.Element {
           available: visibleVariants.length > 1,
         },
         {
+          id: "interface-style",
+          title: "Interface",
+          description: "Minimal gives the title bar, status bar and sidebar footer back to your notes.",
+          keywords: ["layout", "minimal", "default", "quiet", "clean", "simple", "chrome", "bars", "space", "distraction"],
+        },
+        {
           id: "dark-sidebar",
           title: "Dark sidebar",
           description:
@@ -1820,9 +1832,12 @@ export function SettingsModal(): JSX.Element {
         },
         {
           id: "window-title-bar",
-          title: appInfo.runtime === "desktop" ? "Window title bar" : "Title bar",
+          title: appInfo.runtime !== "desktop" ? "Title bar" : minimalInterface ? "Window buttons" : "Window title bar",
+          available: appInfo.runtime === "desktop" || !minimalInterface,
           description:
-            appInfo.runtime === "desktop"
+            minimalInterface
+              ? "Show the window's close, minimize and zoom buttons."
+              : appInfo.runtime === "desktop"
               ? "Show the main window title and controls, or hide them to reclaim vertical space."
               : "Show the bar with the open note's title, or hide it to reclaim vertical space.",
           keywords: ["decorations", "frameless", "traffic lights", "tiling", "hyprland", "linux", "header"],
@@ -1830,6 +1845,7 @@ export function SettingsModal(): JSX.Element {
         {
           id: "status-bar",
           title: "Status bar",
+          available: !minimalInterface,
           description:
             "Show the bar along the bottom with Cloud sync status and the note's backlinks, words and position. Turned off, it still appears while Cloud needs you.",
           keywords: [
@@ -2280,7 +2296,30 @@ export function SettingsModal(): JSX.Element {
             title="Chrome"
             description="Small visual adjustments that change how the shell feels."
           >
-            {appInfo.runtime === "desktop" ? (
+            <SegmentedRow
+              label="Interface"
+              description="Minimal gives the title bar, status bar and sidebar footer back to your notes."
+              value={interfaceStyle}
+              options={[
+                { value: "default", label: "Default" },
+                { value: "minimal", label: "Minimal" },
+              ]}
+              settingId="interface-style"
+              onChange={setInterfaceStyle}
+            />
+            {minimalInterface ? (
+              // No bar to show there, but the same choice still says whether
+              // the window draws its buttons.
+              appInfo.runtime === "desktop" && (
+                <ToggleRow
+                  label="Window buttons"
+                  description="Show the window’s close, minimize and zoom buttons."
+                  value={showWindowTitleBar}
+                  settingId="window-title-bar"
+                  onChange={setShowWindowTitleBar}
+                />
+              )
+            ) : appInfo.runtime === "desktop" ? (
               <ToggleRow
                 label="Window title bar"
                 description="Show the main window’s title and controls. Turn off to reclaim vertical space. Drag blank space in the tab strip or the sidebar header to move the window, or use your window manager’s shortcuts."
@@ -2297,13 +2336,13 @@ export function SettingsModal(): JSX.Element {
                 onChange={setShowWindowTitleBar}
               />
             )}
-            <ToggleRow
+            {!minimalInterface && <ToggleRow
               label="Status bar"
               description="Show the bar along the bottom with Cloud sync status and the note’s backlinks, words and position. Turned off, it still appears while Cloud needs you: a sync that stopped or failed, files to review, or a sign-in to redo."
               value={showStatusBar}
               settingId="status-bar"
               onChange={setShowStatusBar}
-            />
+            />}
             <ToggleRow
               label="Dark sidebar"
               description="Tint the sidebar one step darker than the canvas so the chrome reads as a separate surface."

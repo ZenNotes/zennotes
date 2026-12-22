@@ -300,6 +300,72 @@
   --z-shadow: 0 0 0;
 }
 
+/* ===========================================================================
+ * Sage: ours. White paper and quiet greys, with one green for everything that
+ * is picked, linked or done. `--z-sidebar` and `--z-pick` are its own: a flat
+ * sidebar, and one selection color for the rows in it.
+ * =======================================================================*/
+:root[data-theme="sage-light"] {
+  color-scheme: light;
+  --z-bg: 255 255 255;
+  --z-bg-softer: 246 246 248;
+  --z-bg-1: 243 243 245;
+  --z-bg-2: 233 233 236;
+  --z-bg-3: 216 216 220;
+  --z-bg-4: 174 174 178;
+  --z-fg: 29 29 31;
+  --z-fg-1: 38 38 41;
+  --z-fg-2: 66 66 70;
+  --z-grey-2: 92 92 97;
+  --z-grey-1: 112 112 118;
+  --z-grey-0: 160 160 166;
+  --z-grey-dim: 209 209 214;
+  --z-accent: 47 125 74;
+  --z-accent-soft: 47 125 74;
+  --z-accent-muted: 92 150 110;
+  --z-red: 200 60 50;
+  --z-green: 47 125 74;
+  --z-yellow: 166 104 0;
+  --z-blue: 48 102 190;
+  --z-purple: 130 80 170;
+  --z-aqua: 30 125 140;
+  --z-shadow: 30 34 32;
+  --z-sidebar: 245 245 247;
+  --z-pick: 211 230 216;
+  --z-text-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, sans-serif;
+  --glass-stroke: rgb(0 0 0 / 0.07);
+}
+
+:root[data-theme="sage-dark"] {
+  color-scheme: dark;
+  --z-bg: 29 30 31;
+  --z-bg-softer: 36 37 38;
+  --z-bg-1: 41 42 44;
+  --z-bg-2: 52 54 56;
+  --z-bg-3: 68 70 72;
+  --z-bg-4: 100 102 105;
+  --z-fg: 240 241 240;
+  --z-fg-1: 226 228 226;
+  --z-fg-2: 196 199 197;
+  --z-grey-2: 166 169 167;
+  --z-grey-1: 142 146 143;
+  --z-grey-0: 108 111 109;
+  --z-grey-dim: 74 77 75;
+  --z-accent: 111 199 138;
+  --z-accent-soft: 111 199 138;
+  --z-accent-muted: 96 160 116;
+  --z-red: 240 120 110;
+  --z-green: 111 199 138;
+  --z-yellow: 226 184 92;
+  --z-blue: 130 172 240;
+  --z-purple: 196 156 230;
+  --z-aqua: 110 196 206;
+  --z-shadow: 0 0 0;
+  --z-sidebar: 36 37 38;
+  --z-pick: 48 74 57;
+  --z-text-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, sans-serif;
+}
+
 /* ---- Light Hard ---------------------------------------------------- */
 :root[data-theme="light-hard"] {
   color-scheme: light;
@@ -384,6 +450,7 @@
 /* Shared dark-theme glass overrides so every dark variant picks up
    darker panel backgrounds and a darker stroke. */
 :root[data-theme="apple-dark"],
+:root[data-theme="sage-dark"],
 :root[data-theme="catppuccin-frappe"],
 :root[data-theme="catppuccin-macchiato"],
 :root[data-theme="catppuccin-mocha"],
@@ -1450,6 +1517,15 @@ body {
   .glass-sidebar {
   background:
     linear-gradient(rgb(0 0 0 / 0.28), rgb(0 0 0 / 0.28)), rgb(var(--z-bg));
+}
+
+/* Sage names its own sidebar color instead of darkening the page, and picks
+   rows in its green. */
+:root[data-dark-sidebar][data-opaque][data-theme^="sage-"] .glass-sidebar {
+  background: rgb(var(--z-sidebar));
+}
+:root[data-theme^="sage-"] .glass-sidebar [data-sidebar-idx].bg-paper-300\/70 {
+  background: rgb(var(--z-pick));
 }
 
 /* --- Opaque mode override --------------------------------------------- *
@@ -6794,4 +6870,206 @@ html[data-completed-task-style="gray-strikethrough"] .prose-zen li.task-list-ite
 .cm-editor.zen-agent-review .cm-deletedChunk .zen-review-reject:hover {
   border-color: rgb(var(--z-red) / 0.55);
   background: rgb(var(--z-red) / 0.14);
+}
+
+/* ===========================================================================
+ * Minimal interface (Settings, Appearance, Interface). The components leave
+ * out the title bar, status bar and sidebar footer; this quiets what stays.
+ * It is a layout, so it names no colors of its own: every theme's tokens work.
+ * =======================================================================*/
+
+/* A view's header leaves room for Back and Forward at its start and for the
+   window buttons at its end, and moves the window where nothing else does. */
+:root[data-interface="minimal"] [data-pane-id] [data-view-header] {
+  padding-left: var(--zn-header-start, 1rem);
+  padding-right: var(--zn-header-end, 1rem);
+}
+[data-header-drags] [data-view-header] {
+  -webkit-app-region: drag;
+}
+[data-header-drags] [data-view-header] :is(h2, select, label, [contenteditable="true"], [draggable="true"]) {
+  -webkit-app-region: no-drag;
+}
+
+/* One line over the page: Back and Forward, the tabs, then the note's tools. The
+   open tab is part of the page under it: same surface, no line between. */
+:root[data-interface="minimal"] .glass-header:has(> .workspace-tab-strip) {
+  --zn-bar: color-mix(in srgb, rgb(var(--z-fg)) 3%, rgb(var(--z-bg)));
+  --zn-bar-line: rgb(var(--z-fg) / 0.13);
+  position: relative;
+  z-index: 10;
+  min-height: calc(var(--z-tab-height) + 2px);
+  border-bottom-color: var(--zn-bar-line);
+  background: var(--zn-bar);
+}
+:root[data-interface="minimal"] .workspace-tab-strip {
+  flex: 0 1 auto;
+  align-items: flex-end;
+  height: auto;
+  margin-bottom: -1px;
+  margin-left: 6px;
+  scroll-padding-inline: 48px;
+}
+:root[data-interface="minimal"] .workspace-tab-strip::-webkit-scrollbar {
+  height: 0;
+}
+/* A tab is as wide as its name. Only when the row runs out do they give way,
+   the long names first, and a row of tabs at their smallest scrolls. */
+:root[data-interface="minimal"] .workspace-tab-strip [data-tab-path] {
+  flex: 0 1 auto;
+  min-width: 96px;
+  height: calc(var(--z-tab-height) - 5px);
+}
+/* The open tab keeps its name. */
+:root[data-interface="minimal"] .workspace-tab-strip [data-tab-active] {
+  flex-shrink: 0;
+}
+/* Tabs hang from the page's edge; the buttons beside them line up with their names. */
+:root[data-interface="minimal"] .glass-header:has(> .workspace-tab-strip) > :not(.workspace-tab-strip) {
+  padding-top: 3px;
+}
+/* A pinned tab stays out of it: small, and where it was put. */
+:root[data-interface="minimal"] .workspace-tab-strip [data-tab-pinned] {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+:root[data-interface="minimal"] .workspace-tab-strip [data-tab-path] > .group {
+  border: 1px solid transparent;
+  border-radius: calc(9px * var(--z-radius-scale, 1)) calc(9px * var(--z-radius-scale, 1)) 0 0;
+  background: transparent;
+}
+:root[data-interface="minimal"] .workspace-tab-strip [data-tab-active] > .group {
+  border-color: var(--zn-bar-line);
+  border-bottom-color: rgb(var(--z-bg));
+  background: rgb(var(--z-bg));
+}
+/* Wrapped onto several lines, only the last one touches the page, so there the
+   open tab is a pill. */
+:root[data-interface="minimal"] .workspace-tab-strip.flex-wrap {
+  flex-shrink: 1;
+  align-items: center;
+  align-content: center;
+  margin-block: 3px;
+}
+:root[data-interface="minimal"] .workspace-tab-strip.flex-wrap [data-tab-path] {
+  height: 30px;
+}
+:root[data-interface="minimal"] .workspace-tab-strip.flex-wrap [data-tab-path] > .group {
+  min-height: 0;
+  border-color: transparent;
+  border-radius: calc(6px * var(--z-radius-scale, 1));
+}
+:root[data-interface="minimal"] .workspace-tab-strip.flex-wrap [data-tab-active] > .group {
+  background: rgb(var(--z-fg) / 0.07);
+}
+:root[data-interface="minimal"] .workspace-tab-strip[data-more-left] {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 40px);
+  mask-image: linear-gradient(90deg, transparent, #000 40px);
+}
+:root[data-interface="minimal"] .workspace-tab-strip[data-more-right] {
+  -webkit-mask-image: linear-gradient(270deg, transparent, #000 40px);
+  mask-image: linear-gradient(270deg, transparent, #000 40px);
+}
+:root[data-interface="minimal"] .workspace-tab-strip[data-more-left][data-more-right] {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 40px calc(100% - 40px), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 40px calc(100% - 40px), transparent);
+}
+
+/* It comes and goes with every edit, so it is a mark on the button. */
+:root[data-interface="minimal"] [data-note-end] [data-unsaved] {
+  position: absolute;
+  right: 2px;
+  top: 2px;
+  width: 6px;
+  height: 6px;
+  margin: 0;
+  pointer-events: none;
+}
+
+/* The keyboard's place among the side panel's header buttons and the note's
+   tools. */
+:root[data-interface="minimal"]
+  :is([data-line-new], [data-note-tools], [data-note-tools-row], [data-note-more])
+  button:focus-visible,
+[data-side-panel] [data-side-row] button:focus-visible {
+  outline: 2px solid rgb(var(--z-accent));
+  outline-offset: -1px;
+}
+
+/* A note's tools wait behind one button, and open over the tabs, which keep
+   their place. They leave a moment after the pointer, so crossing from the
+   button to them, or slipping off an edge, does not close them. In a narrow
+   pane they wrap down over the page. */
+:root[data-interface="minimal"] header[data-view-header]:has([data-note-end]) {
+  --zn-bar: rgb(var(--z-bg));
+  --zn-end-inset: var(--zn-header-end, 16px);
+  position: relative;
+  z-index: 10;
+}
+:root[data-interface="minimal"] [data-note-tools="hover"] {
+  position: absolute;
+  right: calc(var(--zn-end-inset, 0px) + 36px);
+  top: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 4px;
+  min-height: 100%;
+  max-width: calc(100% - var(--zn-end-inset, 0px) - 40px);
+  padding: 4px 10px 1px 32px;
+  border-bottom-left-radius: calc(9px * var(--z-radius-scale, 1));
+  background: linear-gradient(90deg, transparent, var(--zn-bar) 28px);
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 120ms ease-out 120ms,
+    visibility 0s 240ms;
+}
+:root[data-interface="minimal"] :is([data-note-tools], [data-note-tools-row]) [data-note-toolbar] {
+  flex-shrink: 1;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  height: auto;
+}
+:root[data-interface="minimal"]
+  [data-note-end]:is(:hover, :has(:focus-visible))
+  [data-note-tools="hover"] {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 120ms ease-out;
+}
+
+/* Tools that wait for the pointer or the keyboard. A touch screen has neither
+   to show them with, so there they stay. */
+@media (hover: hover) {
+  /* Search fills the row; the sidebar's tools slide over its end. */
+  :root[data-interface="minimal"] [data-sidebar-search="overlay"] {
+    position: relative;
+  }
+  :root[data-interface="minimal"] [data-sidebar-search="overlay"] > button {
+    height: 2rem;
+    flex: 1 0 100%;
+    background: rgb(var(--z-fg) / 0.055);
+  }
+  :root[data-interface="minimal"] [data-sidebar-search="overlay"] > div {
+    position: absolute;
+    right: 14px;
+    top: 2px;
+    border-radius: calc(6px * var(--z-radius-scale, 1));
+    background: rgb(var(--z-sidebar, var(--z-bg-softer)));
+    opacity: 0;
+    transition: opacity 140ms ease-out;
+  }
+  :root[data-interface="minimal"] [data-sidebar-search="overlay"]:is(:hover, :focus-within) > div {
+    opacity: 1;
+  }
+}
+/* The same page glyph on every note says nothing; an icon a person picked
+   does. The space stays, so the tree keeps its indent. */
+:root[data-interface="minimal"] .glass-sidebar [data-default-glyph] {
+  visibility: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-interface="minimal"] :is([data-note-tools], [data-sidebar-search="overlay"] > div) {
+    transition: none;
+  }
 }

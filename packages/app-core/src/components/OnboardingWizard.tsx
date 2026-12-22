@@ -1,5 +1,5 @@
 import { formatKeyToken } from '../lib/keymaps'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../store'
 import { resolveAuto, THEMES, type ThemeFamily, type ThemeMode } from '../lib/themes'
 import {
@@ -8,24 +8,43 @@ import {
   type VaultSettings,
   type WorkspaceMode
 } from '@shared/ipc'
+import { minimalInterfaceOn, type InterfaceStyle } from '../lib/interface-style'
 import { normalizeDailyNotesDirectory } from '../lib/vault-layout'
 import { OutlineGlyph, VaultGlyph, WorkspaceGlyph } from './ImportGlyphs'
 import { Button } from './ui/Button'
 import appIcon from '../assets/zennotes-app-icon.png'
 
-type StepId = 'welcome' | 'vim' | 'theme' | 'vault' | 'layout' | 'import' | 'done'
+type StepId = 'welcome' | 'vim' | 'theme' | 'interface' | 'vault' | 'layout' | 'import' | 'done'
 
-const STEP_ORDER: StepId[] = ['welcome', 'vim', 'theme', 'vault', 'layout', 'import', 'done']
+const STEP_ORDER: StepId[] = [
+  'welcome',
+  'vim',
+  'theme',
+  'interface',
+  'vault',
+  'layout',
+  'import',
+  'done'
+]
+
+/** Where the open step stands among the ones shown. */
+const StepNumber = createContext(0)
 
 /**
  * The steps this wizard shows. A vault on a ZenNotes Server was set up where
  * it lives, and its layout is the server's, shared with every other app
  * connected to it, so there is no layout to choose: the wizard goes from the
  * vault straight to the end. A folder on this machine still gets the step.
- * Importing writes to a local vault, from a host that can run one.
+ * Importing writes to a local vault, from a host that can run one. The phone
+ * apps draw their own chrome, so they have no interface to choose.
  */
-function visibleSteps(workspaceMode: WorkspaceMode, canImport: boolean): StepId[] {
+function visibleSteps(
+  workspaceMode: WorkspaceMode,
+  canImport: boolean,
+  canChooseInterface: boolean
+): StepId[] {
   return STEP_ORDER.filter((step) => {
+    if (step === 'interface') return canChooseInterface
     if (step === 'layout') return workspaceMode !== 'remote'
     if (step === 'import') return workspaceMode !== 'remote' && canImport
     return true
@@ -41,6 +60,7 @@ const STEP_LABELS: Record<StepId, string> = {
   welcome: 'Welcome',
   vim: 'Vim mode',
   theme: 'Theme',
+  interface: 'Interface',
   vault: 'Vault',
   layout: 'Layout',
   import: 'Import',
@@ -114,6 +134,12 @@ const FAMILY_DESCRIPTORS: ThemeFamilyDescriptor[] = [
     label: 'Tokyo Night',
     light: { bg: '#e1e2e7', fg: '#3760bf', accent: '#2e7de9' },
     dark: { bg: '#1a1b26', fg: '#a9b1d6', accent: '#7aa2f7' }
+  },
+  {
+    family: 'sage',
+    label: 'Sage',
+    light: { bg: '#ffffff', fg: '#1d1d1f', accent: '#2f7d4a' },
+    dark: { bg: '#1d1e1f', fg: '#f0f1f0', accent: '#6fc78a' }
   }
 ]
 
@@ -139,6 +165,8 @@ export function OnboardingWizard(): JSX.Element {
   const themeMode = useStore((s) => s.themeMode)
   const themeId = useStore((s) => s.themeId)
   const setTheme = useStore((s) => s.setTheme)
+  const interfaceStyle = useStore((s) => s.interfaceStyle)
+  const setInterfaceStyle = useStore((s) => s.setInterfaceStyle)
   const openVaultPicker = useStore((s) => s.openVaultPicker)
   const connectRemoteWorkspace = useStore((s) => s.connectRemoteWorkspace)
   const workspaceSetupError = useStore((s) => s.workspaceSetupError)
@@ -153,7 +181,11 @@ export function OnboardingWizard(): JSX.Element {
   const isServerVaultSetup =
     appInfo.runtime === 'web' && !capabilities.supportsLocalFilesystemPickers
   const canConnectRemote = appInfo.runtime === 'desktop' && capabilities.supportsRemoteWorkspace
-  const steps = visibleSteps(workspaceMode, capabilities.supportsImport === true)
+  const steps = visibleSteps(
+    workspaceMode,
+    capabilities.supportsImport === true,
+    minimalInterfaceOn('minimal', window.zen.platformSync())
+  )
 
   // Start where the user actually needs to act: past the vault step if a
   // vault is already connected (returning user who never finished onboarding).
@@ -206,7 +238,7 @@ export function OnboardingWizard(): JSX.Element {
     }
   }, [stepId, vault, workspaceMode])
 
-  // Enter to advance, Esc to skip, ←/→ to navigate.
+  // Enter to advance, Esc to skip, ←/→ to navigate, ↑/↓ to pick an interface.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       // The Import window opens over this step and has its own keys.
@@ -235,6 +267,11 @@ export function OnboardingWizard(): JSX.Element {
         goNext()
         return
       }
+      if (stepId === 'interface' && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        e.preventDefault()
+        setInterfaceStyle(e.key === 'ArrowDown' ? 'minimal' : 'default')
+        return
+      }
       if (e.key === 'ArrowRight') {
         e.preventDefault()
         if (stepId === 'vault' && !vault) return
@@ -251,8 +288,9 @@ export function OnboardingWizard(): JSX.Element {
   }, [stepId, stepIndex, vault, workspaceMode])
 
   return (
-    <div className="flex h-[calc(100vh-2.75rem)] w-full items-center justify-center overflow-y-auto px-6 py-10">
-      <div className="flex w-full max-w-2xl flex-col gap-8">
+    <div className="flex h-[calc(100vh-2.75rem)] w-full justify-center overflow-y-auto px-6 py-10">
+      {/* Centered by its margins: a step taller than the window can be scrolled to its top. */}
+      <div className="my-auto flex w-full max-w-2xl flex-col gap-8">
         <StepRail
           current={stepIndex}
           maxReached={railMaxReached}
@@ -261,57 +299,67 @@ export function OnboardingWizard(): JSX.Element {
         />
 
         <div className="rounded-3xl border border-paper-300/60 bg-paper-50/70 p-8 shadow-panel">
-          {stepId === 'welcome' && <WelcomeStep onNext={goNext} />}
-          {stepId === 'vim' && (
-            <VimStep vimMode={vimMode} setVimMode={setVimMode} onBack={goBack} onNext={goNext} />
-          )}
-          {stepId === 'theme' && (
-            <ThemeStep
-              themeFamily={themeFamily}
-              themeMode={themeMode}
-              themeId={themeId}
-              setTheme={setTheme}
-              onBack={goBack}
-              onNext={goNext}
-            />
-          )}
-          {stepId === 'vault' && (
-            <VaultStep
-              isServerVaultSetup={isServerVaultSetup}
-              canConnectRemote={canConnectRemote}
-              openVaultPicker={openVaultPicker}
-              connectRemoteWorkspace={connectRemoteWorkspace}
-              workspaceSetupError={workspaceSetupError}
-              hasVault={!!vault}
-              onBack={goBack}
-              onNext={goNext}
-            />
-          )}
-          {stepId === 'layout' && (
-            <LayoutStep
-              primaryLocation={vaultSettings.primaryNotesLocation}
-              dailyEnabled={vaultSettings.dailyNotes.enabled}
-              dailyDirectory={vaultSettings.dailyNotes.directory}
-              setVaultSettings={setVaultSettings}
-              hasVault={!!vault}
-              onBack={goBack}
-              onNext={goNext}
-            />
-          )}
-          {stepId === 'import' && <ImportStep hasVault={!!vault} onBack={goBack} onNext={goNext} />}
-          {stepId === 'done' && (
-            <DoneStep
-              hasVault={!!vault}
-              onBack={goBack}
-              onFinish={() => {
-                finish()
-              }}
-              onOpenHelp={() => {
-                finish()
-                void openHelpView()
-              }}
-            />
-          )}
+          <StepNumber.Provider value={stepIndex}>
+            {stepId === 'welcome' && <WelcomeStep onNext={goNext} />}
+            {stepId === 'vim' && (
+              <VimStep vimMode={vimMode} setVimMode={setVimMode} onBack={goBack} onNext={goNext} />
+            )}
+            {stepId === 'theme' && (
+              <ThemeStep
+                themeFamily={themeFamily}
+                themeMode={themeMode}
+                themeId={themeId}
+                setTheme={setTheme}
+                onBack={goBack}
+                onNext={goNext}
+              />
+            )}
+            {stepId === 'interface' && (
+              <InterfaceStep
+                interfaceStyle={interfaceStyle}
+                setInterfaceStyle={setInterfaceStyle}
+                onBack={goBack}
+                onNext={goNext}
+              />
+            )}
+            {stepId === 'vault' && (
+              <VaultStep
+                isServerVaultSetup={isServerVaultSetup}
+                canConnectRemote={canConnectRemote}
+                openVaultPicker={openVaultPicker}
+                connectRemoteWorkspace={connectRemoteWorkspace}
+                workspaceSetupError={workspaceSetupError}
+                hasVault={!!vault}
+                onBack={goBack}
+                onNext={goNext}
+              />
+            )}
+            {stepId === 'layout' && (
+              <LayoutStep
+                primaryLocation={vaultSettings.primaryNotesLocation}
+                dailyEnabled={vaultSettings.dailyNotes.enabled}
+                dailyDirectory={vaultSettings.dailyNotes.directory}
+                setVaultSettings={setVaultSettings}
+                hasVault={!!vault}
+                onBack={goBack}
+                onNext={goNext}
+              />
+            )}
+            {stepId === 'import' && <ImportStep hasVault={!!vault} onBack={goBack} onNext={goNext} />}
+            {stepId === 'done' && (
+              <DoneStep
+                hasVault={!!vault}
+                onBack={goBack}
+                onFinish={() => {
+                  finish()
+                }}
+                onOpenHelp={() => {
+                  finish()
+                  void openHelpView()
+                }}
+              />
+            )}
+          </StepNumber.Provider>
         </div>
 
         <div className="flex items-center justify-end text-xs text-ink-500">
@@ -405,13 +453,15 @@ function StepHeading({
   title,
   subtitle
 }: {
-  eyebrow: string
+  /** Instead of the step's number. */
+  eyebrow?: string
   title: string
   subtitle?: string
 }): JSX.Element {
+  const step = useContext(StepNumber)
   return (
     <div className="mb-6">
-      <div className="form-label">{eyebrow}</div>
+      <div className="form-label">{eyebrow ?? `Step ${step}`}</div>
       <h2 className="mt-2 font-serif text-2xl font-semibold text-ink-900">{title}</h2>
       {subtitle && <p className="mt-3 max-w-prose text-sm leading-6 text-ink-600">{subtitle}</p>}
     </div>
@@ -477,7 +527,7 @@ function WelcomeStep({ onNext }: { onNext: () => void }): JSX.Element {
       </div>
       <div className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Tile label="Vim mode" value="On / off" />
-        <Tile label="Theme" value="Light · Dark · Auto" />
+        <Tile label="Look" value="Theme and interface" />
         <Tile label="Vault" value="Local or remote" />
       </div>
       <StepFooter
@@ -513,7 +563,6 @@ function VimStep({
   return (
     <div>
       <StepHeading
-        eyebrow="Step 1"
         title="Vim mode"
         subtitle="ZenNotes is built around Vim motions: leader keys, normal/insert, gg/G, hjkl across the sidebar. You can change this any time in Settings."
       />
@@ -540,12 +589,14 @@ function ChoiceCard({
   selected,
   onClick,
   title,
-  description
+  description,
+  picture
 }: {
   selected: boolean
   onClick: () => void
   title: string
   description: string
+  picture?: JSX.Element
 }): JSX.Element {
   return (
     <button
@@ -559,9 +610,106 @@ function ChoiceCard({
       ].join(' ')}
       aria-pressed={selected}
     >
+      {picture}
       <span className="text-sm font-medium text-ink-900">{title}</span>
       <p className="text-xs leading-5 text-ink-600">{description}</p>
     </button>
+  )
+}
+
+function InterfaceStep({
+  interfaceStyle,
+  setInterfaceStyle,
+  onBack,
+  onNext
+}: {
+  interfaceStyle: InterfaceStyle
+  setInterfaceStyle: (style: InterfaceStyle) => void
+  onBack: () => void
+  onNext: () => void
+}): JSX.Element {
+  return (
+    <div>
+      <StepHeading
+        title="Choose your interface"
+        subtitle="How much of the window goes to buttons and bars. Both work with every theme, and you can change it any time in Settings."
+      />
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <ChoiceCard
+          selected={interfaceStyle === 'default'}
+          onClick={() => setInterfaceStyle('default')}
+          title="Default"
+          description="Everything in view: a title bar, a toolbar for each note and a status bar."
+          picture={<InterfacePicture minimal={false} />}
+        />
+        <ChoiceCard
+          selected={interfaceStyle === 'minimal'}
+          onClick={() => setInterfaceStyle('minimal')}
+          title="Minimal"
+          description="More room for your notes: one line at the top, and the rest shows when you need it."
+          picture={<InterfacePicture minimal />}
+        />
+      </div>
+      <StepFooter
+        primaryLabel="Continue →"
+        onPrimary={onNext}
+        onBack={onBack}
+        hint="↑ ↓ to choose"
+      />
+    </div>
+  )
+}
+
+/** The window in outline, in the colors of the theme just picked. */
+function InterfacePicture({ minimal }: { minimal: boolean }): JSX.Element {
+  const page = minimal ? 17 : 40
+  const words = [118, 96, 108, 74, 112, 88, 102]
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 240 140"
+      className="w-full rounded-lg border border-paper-300/70 bg-paper-50 text-ink-900"
+    >
+      <rect width="62" height="140" fill="currentColor" opacity="0.05" />
+      {[28, 40, 52, 64, 76].map((y, i) => (
+        <rect key={y} x="10" y={y} width={[34, 42, 28, 38, 30][i]} height="4" rx="2" fill="currentColor" opacity="0.2" />
+      ))}
+      {minimal ? (
+        <>
+          <rect x="62" width="178" height="16" fill="currentColor" opacity="0.05" />
+          <path d="M70 17V8a4 4 0 0 1 4-4h32a4 4 0 0 1 4 4v9Z" className="fill-paper-50" />
+          <rect x="76" y="8" width="26" height="4" rx="2" fill="currentColor" opacity="0.45" />
+          <rect x="118" y="8" width="24" height="4" rx="2" fill="currentColor" opacity="0.2" />
+          {[222, 227, 232].map((x) => (
+            <circle key={x} cx={x} cy="10" r="1.3" fill="currentColor" opacity="0.45" />
+          ))}
+        </>
+      ) : (
+        <>
+          <rect width="240" height="12" fill="currentColor" opacity="0.1" />
+          <rect x="104" y="4" width="32" height="4" rx="2" fill="currentColor" opacity="0.3" />
+          <rect x="62" y="12" width="178" height="13" fill="currentColor" opacity="0.05" />
+          <rect x="62" y="12" width="46" height="13" fill="currentColor" opacity="0.08" />
+          <rect x="70" y="17" width="26" height="4" rx="2" fill="currentColor" opacity="0.45" />
+          <rect x="116" y="17" width="24" height="4" rx="2" fill="currentColor" opacity="0.2" />
+          <rect x="70" y="30" width="36" height="4" rx="2" fill="currentColor" opacity="0.2" />
+          {[180, 190, 200, 210, 220].map((x) => (
+            <rect key={x} x={x} y="29" width="6" height="6" rx="1.5" fill="currentColor" opacity="0.25" />
+          ))}
+          <rect x="62" y="39" width="178" height="0.75" fill="currentColor" opacity="0.15" />
+          <rect x="62" y="129" width="178" height="11" fill="currentColor" opacity="0.08" />
+          <rect x="70" y="133" width="22" height="3" rx="1.5" fill="currentColor" opacity="0.3" />
+          <rect x="204" y="133" width="28" height="3" rx="1.5" fill="currentColor" opacity="0.3" />
+        </>
+      )}
+      <rect x="84" y={page + 12} width="58" height="7" rx="3" className="fill-accent" />
+      {words.map((width, i) => {
+        const y = page + 28 + i * 11
+        return y > (minimal ? 132 : 122) ? null : (
+          <rect key={i} x="84" y={y} width={width} height="4" rx="2" fill="currentColor" opacity="0.28" />
+        )
+      })}
+    </svg>
   )
 }
 
@@ -619,7 +767,6 @@ function ThemeStep({
   return (
     <div>
       <StepHeading
-        eyebrow="Step 2"
         title="Pick your theme"
         subtitle="Each family has light + dark variants. Auto follows your system."
       />
@@ -754,7 +901,6 @@ function VaultStep({
   return (
     <div>
       <StepHeading
-        eyebrow="Step 3"
         title="Choose a vault"
         subtitle={
           isServerVaultSetup
@@ -852,7 +998,6 @@ function LayoutStep({
     return (
       <div>
         <StepHeading
-          eyebrow="Step 4"
           title="Vault layout"
           subtitle="Pick a vault first: these settings live inside the vault."
         />
@@ -864,7 +1009,6 @@ function LayoutStep({
   return (
     <div>
       <StepHeading
-        eyebrow="Step 4"
         title="Vault layout"
         subtitle="How the vault should be organized. You can change either of these later in Settings."
       />
@@ -951,7 +1095,6 @@ function ImportStep({
     return (
       <div>
         <StepHeading
-          eyebrow="Step 5"
           title="Bring your notes"
           subtitle="Pick a vault first: imported notes go inside it."
         />
@@ -962,7 +1105,6 @@ function ImportStep({
   return (
     <div>
       <StepHeading
-        eyebrow="Step 5"
         title="Bring your notes"
         subtitle="Coming from another app? Choose what comes over. Nothing changes in the app you're leaving, and you can do this any time from the command palette."
       />

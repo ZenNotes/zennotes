@@ -358,7 +358,7 @@ export function UnresolvedLinksView(): JSX.Element {
       tabIndex={0}
       className="flex min-h-0 flex-1 flex-col bg-paper-100 text-ink-900 outline-none"
     >
-      <header className="glass-header flex h-12 shrink-0 items-center gap-2 px-4">
+      <header data-view-header className="glass-header flex h-12 shrink-0 items-center gap-2 px-4">
         <LinkIcon className="h-4 w-4 shrink-0 text-ink-500" />
         <h2 className="text-sm font-semibold text-ink-900">Unresolved Links</h2>
         <span className="shrink-0 text-xs text-ink-500" data-unresolved-count={groups.length}>

@@ -18,6 +18,7 @@
  * own onKeyDown, so it runs after VimNav's window capture handler, which
  * stands down for this panel except for Ctrl+W and the leader.
  */
+import { enterSidePanelHead } from '../lib/side-panel-keys'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useKeyboardCursor } from '../lib/keyboard-cursor'
 import type { NoteMeta } from '@shared/ipc'
@@ -113,11 +114,14 @@ function shortDate(iso: string): string {
 }
 
 export function TimelinePanel({
-  fitWidth
+  fitWidth,
+  embedded = false
 }: {
   /** Width to render at when the pane has less room than the width the user
    *  chose; see lib/side-panel-fit. (#805) */
   fitWidth?: number
+  /** In the minimal interface's side panel, which draws the frame and the name. */
+  embedded?: boolean
 }): JSX.Element {
   const notes = useStore((s) => s.notes)
   const keyCursor = useKeyboardCursor()
@@ -199,8 +203,10 @@ export function TimelinePanel({
     () => () => {
       const s = useStore.getState()
       const hadFocus = !!panelRef.current?.contains(document.activeElement)
+      // A side panel tab that takes this one's place has the keyboard already.
+      const passedOn = s.focusedPanel !== 'timeline' && s.focusedPanel !== 'editor'
       if (s.focusedPanel === 'timeline') s.setFocusedPanel('editor')
-      if (hadFocus) requestAnimationFrame(() => useStore.getState().editorViewRef?.focus())
+      if (hadFocus && !passedOn) requestAnimationFrame(() => useStore.getState().editorViewRef?.focus())
     },
     []
   )
@@ -331,6 +337,7 @@ export function TimelinePanel({
     }
     if (key === 'ArrowUp' || listViewBindingMatches(native, keymapOverrides, 'nav.moveUp', vimMode)) {
       consume()
+      if (cursorIdx === 0 && enterSidePanelHead('timeline')) return
       move(cursorIdx - 1)
       return
     }
@@ -586,7 +593,8 @@ export function TimelinePanel({
   // nothing; an unbound action drops out rather than showing an empty chip.
   const display = (id: Parameters<typeof getKeymapDisplay>[1]): string =>
     getKeymapDisplay(keymapOverrides, id)
-  const keyHints: Array<[string, string]> = vimMode
+  // In the side panel they are along the foot of the column instead.
+  const keyHints: Array<[string, string]> = vimMode && !embedded
     ? (
         [
           [[display('nav.moveDown'), display('nav.moveUp')].filter(Boolean).join('/'), 'move'],
@@ -606,17 +614,23 @@ export function TimelinePanel({
       data-timeline-panel
       aria-label="Timeline"
       tabIndex={0}
-      style={{ width: fitWidth ?? width }}
+      style={embedded ? undefined : { width: fitWidth ?? width }}
       onMouseDownCapture={claimFocus}
       onFocusCapture={claimFocus}
       onKeyDown={onKeyDown}
-      className="relative flex shrink-0 flex-col border-l border-paper-300/70 bg-paper-50/18 outline-none"
+      className={`relative flex flex-col outline-none ${
+        embedded
+          ? 'min-h-0 flex-1'
+          : 'shrink-0 border-l border-paper-300/70 bg-paper-50/18'
+      }`}
     >
-      <PanelResizeHandle onStart={startResize} />
+      {!embedded && <PanelResizeHandle onStart={startResize} />}
 
-      <div className="border-b border-paper-300/60 px-4 py-4">
+      <div className={`border-b border-paper-300/60 px-4 ${embedded ? 'py-2.5' : 'py-4'}`}>
         <div className="flex items-baseline justify-between gap-2">
-          <div className="text-xs font-medium uppercase tracking-[0.16em] text-ink-400">Timeline</div>
+          {!embedded && (
+            <div className="text-xs font-medium uppercase tracking-[0.16em] text-ink-400">Timeline</div>
+          )}
           <div data-timeline-count className="truncate text-2xs text-ink-500">
             {rail.openCount} open
             {rail.overdueCount > 0 && <span className="text-danger"> · {rail.overdueCount} overdue</span>}
@@ -624,8 +638,9 @@ export function TimelinePanel({
         </div>
         <div
           role="group"
+          data-side-row
           aria-label="How far ahead"
-          className="mt-3 flex items-center gap-0.5 rounded-md bg-paper-200/60 p-0.5"
+          className={`${embedded ? 'mt-2' : 'mt-3'} flex items-center gap-0.5 rounded-md bg-paper-200/60 p-0.5`}
         >
           {RANGE_BUTTONS.map(({ id, label }) => (
             <button

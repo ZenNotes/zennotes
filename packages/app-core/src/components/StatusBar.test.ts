@@ -10,7 +10,7 @@ import {
 import { useCloudSyncStatusStore } from "../lib/cloud-auto-sync";
 import { consumeSettingsTarget } from "../lib/settings-navigation";
 import { setHoveredLink, useHoveredLinkStore } from "../lib/hovered-link";
-import { StatusBar } from "./StatusBar";
+import { CompactSyncStatus, StatusBar } from "./StatusBar";
 import { CloudConflictReviewHost } from "./CloudConflictReviewHost";
 import { useStore } from "../store";
 import type { NoteContent } from "@shared/ipc";
@@ -79,6 +79,30 @@ describe("cloud sync status time", () => {
 
     act(() => root.unmount());
     host.remove();
+  });
+
+  it("keeps Cloud in sight in the minimal interface, whatever its state", () => {
+    const shown = (phase: string): string | null => {
+      useCloudSyncStatusStore.setState({
+        phase: phase as never,
+        vaultName: "Notes",
+        lastSyncedAt: null,
+        error: null,
+      });
+      const host = document.createElement("div");
+      const root = createRoot(host);
+      act(() => root.render(createElement(CompactSyncStatus)));
+      const text = host.querySelector("button")?.textContent ?? null;
+      act(() => root.unmount());
+      return text;
+    };
+    expect(shown("disconnected")).toBe("Connect");
+    expect(shown("unlinked")).toBe("Set up");
+    for (const phase of ["connecting", "syncing", "ready"]) expect(shown(phase)).toBe("");
+    // The status bar comes back for these, and says it in full.
+    for (const phase of ["error", "attention"]) expect(shown(phase)).toBeNull();
+    // No Cloud here at all, such as on a self-hosted server.
+    expect(shown("hidden")).toBeNull();
   });
 
   it("offers cloud connection before an account is configured", () => {

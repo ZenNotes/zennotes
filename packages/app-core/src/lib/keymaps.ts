@@ -61,6 +61,9 @@ export type KeymapId =
   | "vim.leaderRemoteSync"
   | "vim.leaderAtlas"
   | "vim.leaderOneLine"
+  | "vim.leaderTagsPanel"
+  | "vim.leaderSidePanel"
+  | "vim.leaderNoteTools"
   | "vim.leaderSearchNotes"
   | "vim.leaderSearchGroup"
   | "vim.leaderSearchVaultText"
@@ -140,6 +143,10 @@ export type KeymapId =
   | "nav.sidebarTrash"
   | "nav.toggleTask"
   | "nav.localEx"
+  | "nav.sidePanelPreviousTab"
+  | "nav.sidePanelNextTab"
+  | "nav.sidePanelPin"
+  | "nav.sidePanelClose"
   | "nav.newQuickNote"
   | "nav.unarchive"
   | "tasks.moveTaskUp"
@@ -599,6 +606,43 @@ const KEYMAP_DEFINITIONS: KeymapDefinition[] = [
     title: "Leader: open atlas",
     description: "Open the Atlas map of the vault.",
     defaultBinding: "g",
+    vimOnly: true,
+    maxTokens: 1,
+  },
+  {
+    id: "vim.leaderTagsPanel",
+    kind: "sequence",
+    scope: "leader",
+    group: "vim",
+    title: "Leader: find a tag",
+    description: "Open the tags panel to find and pick tags.",
+    defaultBinding: "#",
+    vimOnly: true,
+    maxTokens: 1,
+  },
+  {
+    id: "vim.leaderSidePanel",
+    kind: "sequence",
+    scope: "leader",
+    group: "vim",
+    title: "Leader: toggle side panel",
+    // `E` beside `e`, which is the sidebar on the other side.
+    description:
+      "Show or hide the side panel of the minimal interface: connections, comments, outline, calendar and timeline, one tab each.",
+    defaultBinding: "E",
+    vimOnly: true,
+    maxTokens: 1,
+  },
+  {
+    id: "vim.leaderNoteTools",
+    kind: "sequence",
+    scope: "leader",
+    group: "vim",
+    title: "Leader: note tools",
+    // The button that holds them is three dots.
+    description:
+      "Minimal interface: move the keyboard to the note's tools at the top right, such as Edit, Split and Preview.",
+    defaultBinding: ".",
     vimOnly: true,
     maxTokens: 1,
   },
@@ -1724,6 +1768,54 @@ const KEYMAP_DEFINITIONS: KeymapDefinition[] = [
     title: "Open local ex prompt",
     description: "Open the view-specific ex prompt in Tasks or Tags.",
     defaultBinding: ":",
+    maxTokens: 1,
+  },
+  {
+    id: "nav.sidePanelPreviousTab",
+    kind: "sequence",
+    scope: "views",
+    group: "view-actions",
+    title: "Previous side panel tab",
+    description:
+      "Minimal interface: show the previous tab of the side panel, from anywhere in it.",
+    defaultBinding: "H",
+    vimOnly: true,
+    maxTokens: 1,
+  },
+  {
+    id: "nav.sidePanelNextTab",
+    kind: "sequence",
+    scope: "views",
+    group: "view-actions",
+    title: "Next side panel tab",
+    description:
+      "Minimal interface: show the next tab of the side panel, from anywhere in it.",
+    defaultBinding: "L",
+    vimOnly: true,
+    maxTokens: 1,
+  },
+  {
+    id: "nav.sidePanelPin",
+    kind: "sequence",
+    scope: "views",
+    group: "view-actions",
+    title: "Pin side panel tab",
+    description:
+      "Minimal interface: keep the panel you are in open in a column of its own, or unpin it.",
+    defaultBinding: "P",
+    vimOnly: true,
+    maxTokens: 1,
+  },
+  {
+    id: "nav.sidePanelClose",
+    kind: "sequence",
+    scope: "views",
+    group: "view-actions",
+    title: "Close side panel",
+    description:
+      "Minimal interface: close the side panel from inside it. A pinned panel stays open until it is closed itself.",
+    defaultBinding: "q",
+    vimOnly: true,
     maxTokens: 1,
   },
   {

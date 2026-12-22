@@ -30,6 +30,7 @@ export const COMMAND_OVERLAY_FLAGS = [
   'searchOpen',
   'vaultTextSearchOpen',
   'savedPlacesOpen',
+  'tagsPanelOpen',
   'bufferPaletteOpen',
   'outlinePaletteOpen',
   'templatePaletteOpen',

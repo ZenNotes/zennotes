@@ -8,6 +8,7 @@
  * deeply nested split still look like simple neighbors.
  */
 import { isAtlasViewActive, isTagsViewActive, isTasksViewActive, useStore } from '../store'
+import { moveBetweenSidePanelAndHead, sideHeadPanel } from './side-panel-keys'
 import { getVisiblePanelsNow, resolveNextPanel, type Panel } from './vim-nav'
 import {
   ROW_PANEL_DEFS,
@@ -221,13 +222,21 @@ function focusEditorEdgePane(direction: PaneDirection): boolean {
 
 export function focusPaneOrEdgePanel(direction: PaneDirection): boolean {
   const state = useStore.getState()
-  const focused = state.focusedPanel
+  // The header of the minimal interface's side panel moves as the panel under it.
+  const focused = state.focusedPanel === 'sidehead' ? sideHeadPanel() : state.focusedPanel
   const panels = getVisiblePanelList(state)
 
   // From the tab strip, down is the note under it. `<C-w>j` already lands
   // there; the Alt binding dead-ended because no pane sits below (#679).
-  if (focused === 'tabs' && direction === 'j') {
+  if ((focused === 'tabs' || focused === 'notetools') && direction === 'j') {
     focusPanel('editor')
+    return true
+  }
+
+  if (
+    (direction === 'k' || direction === 'j') &&
+    moveBetweenSidePanelAndHead(direction === 'k' ? 'up' : 'down')
+  ) {
     return true
   }
 

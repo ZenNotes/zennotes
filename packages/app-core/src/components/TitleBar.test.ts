@@ -31,4 +31,19 @@ describe('TitleBar', () => {
     expect(host.textContent).not.toContain('my vault')
     act(() => root.unmount())
   })
+
+  it('is gone in the minimal interface, except where there is no workspace yet', () => {
+    ;(window as unknown as { zen: unknown }).zen = {
+      platformSync: () => 'darwin',
+      getAppInfo: () => ({ runtime: 'desktop' })
+    }
+    useStore.setState({ showWindowTitleBar: true, interfaceStyle: 'minimal' } as never)
+    const host = document.createElement('div')
+    const root = createRoot(host)
+    act(() => root.render(createElement(TitleBar)))
+    expect(host.childElementCount).toBe(0)
+    act(() => root.render(createElement(TitleBar, { standalone: true } as never)))
+    expect(host.childElementCount).toBe(1)
+    act(() => root.unmount())
+  })
 })

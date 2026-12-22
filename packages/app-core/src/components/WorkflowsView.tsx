@@ -5691,7 +5691,7 @@ function WorkflowsHeader({
           // Duplicate and Reveal without a mouse.
           'Arrows move · Enter opens · Shift+F10 menu'
   return (
-    <header className="glass-header flex h-12 shrink-0 items-center gap-2 px-4">
+    <header data-view-header className="glass-header flex h-12 shrink-0 items-center gap-2 px-4">
       <ZapIcon className="h-4 w-4 shrink-0 text-ink-500" />
       <h2 className="text-sm font-semibold text-ink-900">Workflows</h2>
       <span className="shrink-0 text-xs text-ink-500">{count}</span>

@@ -5,6 +5,7 @@ import type {
   VaultTextSearchMatch
 } from '@shared/ipc'
 import { useStore } from '../store'
+import { useWindowButtonsOverPage } from '../lib/use-interface-style'
 import { noteAreaLabel, resolveSystemFolderLabels } from '../lib/system-folder-labels'
 import { isPrimaryNotesAtRoot } from '../lib/vault-layout'
 import { isPathInTemplateFolder, resolveTemplateFolder } from '@shared/template-folder'
@@ -153,6 +154,10 @@ export function VaultTextSearchPalette(): JSX.Element {
   const fzfBinaryPath = useStore((s) => s.fzfBinaryPath)
   const [capabilities, setCapabilities] = useState<VaultTextSearchCapabilities | null>(null)
   const docked = useStore((s) => s.vaultTextSearchDocked)
+  const windowButtons = useWindowButtonsOverPage()
+  const underWindowButtons = useStore(
+    (s) => windowButtons === 'left' && !s.sidebarOpen && !(s.noteListOpen && !s.unifiedSidebar)
+  )
   const setDocked = useStore((s) => s.setVaultTextSearchDocked)
   const zenMode = useStore((s) => s.zenMode)
   const [query, setQuery] = useState(() => useStore.getState().vaultTextSearchSeed)
@@ -543,6 +548,7 @@ export function VaultTextSearchPalette(): JSX.Element {
   if (docked) return (
     <aside aria-label="Vault search results" className={zenMode ? 'hidden' :
       'flex w-80 max-w-[40vw] shrink-0 flex-col border-r border-paper-300/70 bg-paper-100'}>
+      {underWindowButtons && <div aria-hidden className="drag-region h-10 shrink-0" />}
       {content}
     </aside>
   )

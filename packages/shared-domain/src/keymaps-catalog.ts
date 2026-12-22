@@ -92,6 +92,9 @@ export const KEYMAP_CATALOG: KeymapCatalogEntry[] = [
   { id: "vim.leaderWorkflows", group: "vim", defaultBinding: "a", title: "Leader: open workflows" },
   { id: "vim.leaderImport", group: "vim", defaultBinding: "I", title: "Leader: import notes" },
   { id: "vim.leaderAtlas", group: "vim", defaultBinding: "g", title: "Leader: open atlas" },
+  { id: "vim.leaderTagsPanel", group: "vim", defaultBinding: "#", title: "Leader: find a tag" },
+  { id: "vim.leaderSidePanel", group: "vim", defaultBinding: "E", title: "Leader: toggle side panel" },
+  { id: "vim.leaderNoteTools", group: "vim", defaultBinding: ".", title: "Leader: note tools" },
   { id: "vim.leaderOneLine", group: "vim", defaultBinding: "j", title: "Leader: one line a day" },
   { id: "vim.leaderSearchNotes", group: "vim", defaultBinding: "f", title: "Leader: search notes" },
   { id: "vim.leaderSearchGroup", group: "vim", defaultBinding: "s", title: "Leader: search…" },
@@ -190,6 +193,10 @@ export const KEYMAP_CATALOG: KeymapCatalogEntry[] = [
   { id: "editor.reviewAcceptChange", group: "view-actions", defaultBinding: "Shift+Mod+Enter", title: "Accept change" },
   { id: "editor.reviewRejectChange", group: "view-actions", defaultBinding: "Shift+Mod+Backspace", title: "Reject change" },
   { id: "nav.localEx", group: "view-actions", defaultBinding: ":", title: "Open local ex prompt" },
+  { id: "nav.sidePanelPreviousTab", group: "view-actions", defaultBinding: "H", title: "Previous side panel tab" },
+  { id: "nav.sidePanelNextTab", group: "view-actions", defaultBinding: "L", title: "Next side panel tab" },
+  { id: "nav.sidePanelPin", group: "view-actions", defaultBinding: "P", title: "Pin side panel tab" },
+  { id: "nav.sidePanelClose", group: "view-actions", defaultBinding: "q", title: "Close side panel" },
   { id: "nav.newQuickNote", group: "view-actions", defaultBinding: "n", title: "New quick note from Quick Notes view" },
   { id: "nav.unarchive", group: "view-actions", defaultBinding: "u", title: "Unarchive selected note" }
 ]

@@ -53,12 +53,15 @@ interface MissingLinkItem {
 
 export function ConnectionsPanel({
   note,
-  fitWidth
+  fitWidth,
+  embedded = false
 }: {
   note: NoteContent
   /** Width to render at when the pane has less room than the width the user
    *  chose; see lib/side-panel-fit. (#805) */
   fitWidth?: number
+  /** In the minimal interface's side panel, which draws the frame and the name. */
+  embedded?: boolean
 }): JSX.Element {
   const notes = useStore((s) => s.notes)
   const selectNote = useStore((s) => s.selectNote)
@@ -101,7 +104,8 @@ export function ConnectionsPanel({
   const vimMode = useStore((s) => s.vimMode)
   // Every key on the strip is VimNav's, which stands down with Vim off, so
   // the strip does too rather than naming keys that do nothing.
-  const showKeyboardHints = vimMode && (isConnectionsFocused || isHoverPreviewFocused)
+  // In the side panel they are along the foot of the column instead.
+  const showKeyboardHints = !embedded && vimMode && (isConnectionsFocused || isHoverPreviewFocused)
 
   const cancelScheduledClose = (): void => {
     if (!closeTimerRef.current) return
@@ -321,15 +325,24 @@ export function ConnectionsPanel({
           cancelScheduledClose()
           setFocusedPanel('connections')
         }}
-        style={{ width: fitWidth ?? panelWidth }}
-        className="relative flex shrink-0 flex-col border-l border-paper-300/70 bg-paper-50/18"
+        style={embedded ? undefined : { width: fitWidth ?? panelWidth }}
+        className={`relative flex flex-col ${
+        embedded
+          ? 'min-h-0 flex-1'
+          : 'shrink-0 border-l border-paper-300/70 bg-paper-50/18'
+      }`}
       >
-        <PanelResizeHandle onStart={startResize} />
-        <div className="border-b border-paper-300/60 px-4 py-4">
-          <div className="text-xs font-medium uppercase tracking-[0.16em] text-ink-400">
-            Connections
-          </div>
-          <div className="mt-2 flex items-center gap-2 text-xs text-ink-500">
+        {!embedded && <PanelResizeHandle onStart={startResize} />}
+        <div className={`border-b border-paper-300/60 px-4 ${embedded ? 'py-2.5' : 'py-4'}`}>
+          {!embedded && (
+            <div className="text-xs font-medium uppercase tracking-[0.16em] text-ink-400">
+              Connections
+            </div>
+          )}
+          <div
+            data-side-row
+            className={`${embedded ? '' : 'mt-2 '}flex items-center gap-2 text-xs text-ink-500`}
+          >
             <Pill section="Links From Here">
               {outgoing.resolvedItems.length +
                 outgoing.attachmentItems.length +

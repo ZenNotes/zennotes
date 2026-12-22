@@ -98,6 +98,16 @@ function resolveShortcutKeys(
     }
     if (action === 'Toggle left sidebar') return leaderShortcut(overrides, 'vim.leaderToggleSidebar')
     if (action === 'Note outline') return leaderShortcut(overrides, 'vim.leaderNoteOutline')
+    if (action === 'Note tools') return leaderShortcut(overrides, 'vim.leaderNoteTools')
+    if (action === 'Toggle side panel') return leaderShortcut(overrides, 'vim.leaderSidePanel')
+    if (action === 'Previous / next side panel tab') {
+      return alternatives([
+        shortcut(overrides, 'nav.sidePanelPreviousTab'),
+        shortcut(overrides, 'nav.sidePanelNextTab')
+      ])
+    }
+    if (action === 'Pin side panel tab') return shortcut(overrides, 'nav.sidePanelPin')
+    if (action === 'Close side panel') return shortcut(overrides, 'nav.sidePanelClose')
     if (action === 'Toggle timeline') return leaderShortcut(overrides, 'vim.leaderTimeline')
     if (action === 'Unresolved links') return leaderShortcut(overrides, 'vim.leaderUnresolvedLinks')
     if (action === 'Folder gallery') return leaderShortcut(overrides, 'vim.leaderFolderGallery')

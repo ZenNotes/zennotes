@@ -15,7 +15,10 @@ import {
   useMemo,
   useRef,
   useState,
-  type SetStateAction
+  type MouseEvent as ReactMouseEvent,
+  type RefObject,
+  type SetStateAction,
+  type CSSProperties
 } from 'react'
 import {
   Annotation,
@@ -305,7 +308,9 @@ import {
   ListTreeIcon,
   PanelLeftIcon,
   PanelRightIcon,
+  MoreIcon,
   PinIcon,
+  PlusIcon,
   TagIcon,
   TrashIcon,
   OneLineIcon,
@@ -322,6 +327,7 @@ import {
 import {
   classifyDateNote,
   isPrimaryNotesAtRoot,
+  noteFolderLabel,
   noteFolderSubpath,
   normalizeVaultSettings
 } from '../lib/vault-layout'
@@ -390,10 +396,17 @@ import {
   MIN_SPLIT_NOTE_WIDTH,
   bumpSidePanel,
   fitSidePanels,
+  type SidePanelFit,
   syncSidePanelRecency,
   type SidePanelId
 } from '../lib/side-panel-fit'
 import { TuckedPanelsRail } from './TuckedPanelsRail'
+import { CompactSyncStatus } from './StatusBar'
+import { resumeNoteTools } from '../lib/note-tools-keys'
+import { focusPanel } from '../lib/pane-nav'
+import { IconBtn } from './IconBtn'
+import { SIDE_PANEL_META, SidePanelColumn } from './SidePanelColumn'
+import { SIDE_PANEL_IDS, panelsToClose, sideColumns, sideTabs } from '../lib/side-panel-tabs'
 import {
   CALENDAR_PANEL_CLOSED,
   calendarPanelOnNote,
@@ -421,6 +434,7 @@ import {
   getKeymapBinding,
   getKeymapDisplay,
   isMacPlatform,
+  getLeaderChordDisplay,
   labelWithShortcut,
   type KeymapId,
   type KeymapOverrides
@@ -428,7 +442,14 @@ import {
 import { isTabStripOverflowing } from '../lib/tab-strip-overflow'
 import { editorTabSize } from '../lib/editor-tab-size'
 import { cursorDrawSelection } from '../lib/cm-cursor-blink'
-import { chromeCarriesWindowDrag, isPaneOnTopEdge } from '../lib/window-chrome'
+import { isPaneOnTopEdge } from '../lib/window-chrome'
+import { isPaneInTopCorner, paneControlsSlot } from '../lib/interface-style'
+import {
+  useChromeCarriesWindowDrag,
+  useMinimalInterface,
+  usePaneWindowInsets
+} from '../lib/use-interface-style'
+import { NoteStatsLabel } from './NoteStatsLabel'
 
 const MODE_OPTIONS: Array<{
   mode: PaneMode
@@ -460,6 +481,11 @@ const markerHop = markerHopCommands({
   quotesAreMarkers: (state, pos) =>
     useStore.getState().autoPairQuotesInProse || isInMarkdownCode(state, pos)
 })
+
+/** Something in a tab with a click of its own: close, unpin, the title being edited. */
+function isTabControl(target: EventTarget): boolean {
+  return target instanceof Element && target.closest('button:not([data-tab-name]), input') !== null
+}
 
 function buildEditorKeymap(vimMode: boolean, overrides: KeymapOverrides): Extension {
   return keymap.of([
@@ -1070,11 +1096,15 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
   const sidebarOpen = useStore((s) => s.sidebarOpen)
   const zenMode = useStore((s) => s.zenMode)
   // With the title bar off, the top pane's chrome is what moves the window.
-  const runtime = window.zen.getAppInfo().runtime
-  const dragsWindow = useStore(
-    (s) =>
-      chromeCarriesWindowDrag(s.showWindowTitleBar, runtime) && isPaneOnTopEdge(s.paneLayout, paneId)
-  )
+  const chromeDrags = useChromeCarriesWindowDrag()
+  const dragsWindow = useStore((s) => chromeDrags && isPaneOnTopEdge(s.paneLayout, paneId))
+  const minimal = useMinimalInterface()
+  const windowInsets = usePaneWindowInsets(paneId)
+  // One way back to the sidebar is enough in the minimal interface, and it
+  // belongs where the sidebar will be.
+  const isTopLeftPane = useStore((s) => isPaneInTopCorner(s.paneLayout, paneId, 'left'))
+  const offersSidebar = !sidebarOpen && (!minimal || isTopLeftPane)
+  const [paneRowWidth, setPaneRowWidth] = useState(0)
   const toggleSidebar = useStore((s) => s.toggleSidebar)
   const setFocusedPanel = useStore((s) => s.setFocusedPanel)
   const focusedPanel = useStore((s) => s.focusedPanel)
@@ -1136,6 +1166,25 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
   const lineNumberMode = useStore((s) => s.lineNumberMode)
   const textFont = useStore((s) => s.textFont)
   const tabsEnabled = useStore((s) => s.tabsEnabled)
+  // Cloud sits beside the vault name, so without the sidebar it comes here:
+  // once in the window, at the end of the line or, with tabs turned off, among
+  // the controls at its start.
+  const isTopRightPane = useStore((s) => isPaneInTopCorner(s.paneLayout, paneId, 'right'))
+  const syncStatusHere =
+    minimal && !sidebarOpen && !zenMode && (tabsEnabled ? isTopRightPane : isTopLeftPane)
+  const [controlsNode, setControlsNode] = useState<HTMLDivElement | null>(null)
+  const [measuredControlsWidth, setMeasuredControlsWidth] = useState(0)
+  useLayoutEffect(() => {
+    if (!controlsNode) return
+    const observer = new ResizeObserver(() => setMeasuredControlsWidth(controlsNode.offsetWidth))
+    observer.observe(controlsNode)
+    return () => observer.disconnect()
+  }, [controlsNode])
+  // The minimal interface puts a note's tools at the end of the tab row and
+  // draws no header under it.
+  const noteHeaderShown = !minimal || !tabsEnabled
+  const noteToolsPinned = useStore((s) => s.noteToolsPinned)
+  const setNoteToolsPinned = useStore((s) => s.setNoteToolsPinned)
   const wrapTabs = useStore((s) => s.wrapTabs)
   const jumpToPreviousNote = useStore((s) => s.jumpToPreviousNote)
   const jumpToNextNote = useStore((s) => s.jumpToNextNote)
@@ -1195,9 +1244,33 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
   // tucked into a rail, see lib/side-panel-fit. (#805)
   const [sidePanelRecency, setSidePanelRecency] = useState<SidePanelId[]>([])
   const tuckedSidePanelsRef = useRef<readonly SidePanelId[]>([])
-  const revealSidePanel = useCallback((id: SidePanelId) => {
-    setSidePanelRecency((recency) => bumpSidePanel(recency, id))
-  }, [])
+  const pinnedSidePanel = useStore((s) => s.pinnedSidePanel)
+  const closeSidePanel = useCallback(
+    (id: SidePanelId) => {
+      if (id === 'connections') setConnectionsOpenRaw(false)
+      else if (id === 'outline') setOutlineOpenRaw(false)
+      else if (id === 'comments') setCommentsOpenRaw(false)
+      else if (id === 'calendar') setCalendarPanelRaw(CALENDAR_PANEL_CLOSED)
+      else setTimelineOpenRaw(false)
+    },
+    [
+      setCalendarPanelRaw,
+      setCommentsOpenRaw,
+      setConnectionsOpenRaw,
+      setOutlineOpenRaw,
+      setTimelineOpenRaw
+    ]
+  )
+  const openSidePanelsRef = useRef<readonly SidePanelId[]>([])
+  const revealSidePanel = useCallback(
+    (id: SidePanelId) => {
+      setSidePanelRecency((recency) => bumpSidePanel(recency, id))
+      // Minimal has one side panel with tabs, so a panel that comes forward
+      // takes the place of the tab that was showing.
+      if (minimal) panelsToClose(openSidePanelsRef.current, id, pinnedSidePanel).forEach(closeSidePanel)
+    },
+    [closeSidePanel, minimal, pinnedSidePanel]
+  )
   // Opening a panel that is already open has to bring it forward, or code that
   // asks for a tucked panel (jumping to a comment opens Comments) would get
   // nothing. A panel that goes from closed to open is picked up by the effect
@@ -1552,7 +1625,92 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
     rememberTabScroll(path, next)
   }, [])
 
+  // The minimal interface's side panel: its tabs, its pinned panel, and the
+  // one button that shows or hides both. What is on screen is worked out
+  // further down, next to the widths, and read here through a ref.
+  const setPinnedSidePanel = useStore((s) => s.setPinnedSidePanel)
+  const setSidePanelTab = useStore((s) => s.setSidePanelTab)
+  const sideOnScreenRef = useRef<{ pinned: SidePanelId | null; strip: SidePanelId | null }>({
+    pinned: null,
+    strip: null
+  })
+  const hideSidePanels = useCallback(
+    (ids: readonly SidePanelId[]) => {
+      ids.forEach(closeSidePanel)
+      if (ids.includes('connections')) setConnectionPreview(null)
+      const focused = useStore.getState().focusedPanel
+      const lostFocus =
+        (ids as readonly (string | null)[]).includes(focused) ||
+        focused === 'sidehead' ||
+        (focused === 'hoverpreview' && ids.includes('connections'))
+      if (!lostFocus) return
+      setFocusedPanel('editor')
+      viewRef.current?.focus()
+    },
+    [closeSidePanel, setConnectionPreview, setFocusedPanel]
+  )
+  const showSidePanel = useCallback(
+    (id: SidePanelId) => {
+      const { strip } = sideOnScreenRef.current
+      if (strip === 'connections' && id !== strip) setConnectionPreview(null)
+      if (id === 'connections') setConnectionsOpen(true)
+      else if (id === 'outline') setOutlineOpen(true)
+      else if (id === 'comments') setCommentsOpen(true)
+      else if (id === 'calendar') setCalendarPanel({ open: true, auto: false })
+      else setTimelineOpen(true)
+      // The keyboard was in the tab that is going away: it goes to the new one.
+      if (strip && useStore.getState().focusedPanel === strip) setFocusedPanel(id)
+    },
+    [
+      setCalendarPanel,
+      setCommentsOpen,
+      setConnectionPreview,
+      setConnectionsOpen,
+      setFocusedPanel,
+      setOutlineOpen,
+      setTimelineOpen
+    ]
+  )
+  /** Every open panel but the pinned one, the ones behind the tab included. */
+  const hideSideTabs = useCallback(() => {
+    hideSidePanels(openSidePanelsRef.current.filter((id) => id !== sideOnScreenRef.current.pinned))
+  }, [hideSidePanels])
+  const toggleSideTab = useCallback(
+    (id: SidePanelId) => {
+      const { pinned, strip } = sideOnScreenRef.current
+      if (id === pinned || (id === strip && id === pinnedSidePanel)) hideSidePanels([id])
+      else if (id === strip) hideSideTabs()
+      else showSidePanel(id)
+    },
+    [hideSidePanels, hideSideTabs, pinnedSidePanel, showSidePanel]
+  )
+  const toggleSidePanel = useCallback((focus = false) => {
+    if (openSidePanelsRef.current.length > 0) return hideSidePanels(openSidePanelsRef.current)
+    const last = useStore.getState().sidePanelTab
+    const tab = last && last !== pinnedSidePanel ? last : pinnedSidePanel ? null : 'connections'
+    if (pinnedSidePanel) showSidePanel(pinnedSidePanel)
+    if (tab) showSidePanel(tab)
+    const opened = tab ?? pinnedSidePanel
+    // Opened with a key, it takes the keyboard; with a click, the note keeps it.
+    if (focus && opened) {
+      setFocusedPanel(opened)
+      requestAnimationFrame(() => focusPanel(opened))
+    }
+  }, [hideSidePanels, pinnedSidePanel, setFocusedPanel, showSidePanel])
+  const toggleSidePanelPin = useCallback(
+    (id: SidePanelId) => {
+      if (pinnedSidePanel !== id) return setPinnedSidePanel(id)
+      setPinnedSidePanel(null)
+      // Unpinned beside the tabs, it is one tab among them again and they stay
+      // on what they show; unpinned on its own, it is the tab that shows.
+      if (sideOnScreenRef.current.pinned === id) hideSidePanels([id])
+      else openSidePanelsRef.current.filter((other) => other !== id).forEach(closeSidePanel)
+    },
+    [closeSidePanel, hideSidePanels, pinnedSidePanel, setPinnedSidePanel]
+  )
+
   const toggleConnectionsPanel = useCallback(() => {
+    if (minimal) return toggleSideTab('connections')
     // Open but tucked away: the key that would close it shows it instead.
     if (tuckedSidePanelsRef.current.includes('connections')) {
       revealSidePanel('connections')
@@ -1568,7 +1726,15 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
       }
       return next
     })
-  }, [focusedPanel, revealSidePanel, setConnectionPreview, setConnectionsOpen, setFocusedPanel])
+  }, [
+    focusedPanel,
+    minimal,
+    revealSidePanel,
+    setConnectionPreview,
+    setConnectionsOpen,
+    setFocusedPanel,
+    toggleSideTab
+  ])
 
   // The panel shortcuts act on the note this pane is showing. On a view tab
   // (Trash, Tasks, Help, an asset) there is no panel to see, and the toggle
@@ -1600,24 +1766,28 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
   }, [vimYankToClipboard])
 
   const toggleOutlinePanel = useCallback(() => {
+    if (minimal) return toggleSideTab('outline')
     if (tuckedSidePanelsRef.current.includes('outline')) return revealSidePanel('outline')
     setOutlineOpen((open) => !open)
-  }, [revealSidePanel, setOutlineOpen])
+  }, [minimal, revealSidePanel, setOutlineOpen, toggleSideTab])
 
   const toggleCommentsPanel = useCallback(() => {
+    if (minimal) return toggleSideTab('comments')
     if (tuckedSidePanelsRef.current.includes('comments')) return revealSidePanel('comments')
     setCommentsOpen((open) => !open)
-  }, [revealSidePanel, setCommentsOpen])
+  }, [minimal, revealSidePanel, setCommentsOpen, toggleSideTab])
 
   const toggleCalendarPanel = useCallback(() => {
+    if (minimal) return toggleSideTab('calendar')
     if (tuckedSidePanelsRef.current.includes('calendar')) return revealSidePanel('calendar')
     setCalendarPanel(calendarPanelOnToggle)
-  }, [revealSidePanel, setCalendarPanel])
+  }, [minimal, revealSidePanel, setCalendarPanel, toggleSideTab])
 
   const toggleTimelinePanel = useCallback(() => {
+    if (minimal) return toggleSideTab('timeline')
     if (tuckedSidePanelsRef.current.includes('timeline')) return revealSidePanel('timeline')
     setTimelineOpen((open) => !open)
-  }, [revealSidePanel, setTimelineOpen])
+  }, [minimal, revealSidePanel, setTimelineOpen, toggleSideTab])
 
 
   const lockOutlinePreviewSync = useCallback((durationMs = OUTLINE_JUMP_SCROLL_SYNC_LOCK_MS): void => {
@@ -1771,6 +1941,24 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
     window.addEventListener('zen:toggle-timeline', handler)
     return () => window.removeEventListener('zen:toggle-timeline', handler)
   }, [panelShortcutsApply, toggleTimelinePanel])
+
+  // `zen:toggle-side-panel` and `zen:pin-side-panel`: the minimal interface's
+  // side panel as a whole (leader E, :sidepanel, :pinpanel, the palette).
+  useEffect(() => {
+    if (!panelShortcutsApply || !minimal) return
+    const pin = (): void => {
+      const { strip } = sideOnScreenRef.current
+      if (strip) toggleSidePanelPin(strip)
+    }
+    const toggle = (event: Event): void =>
+      toggleSidePanel((event as CustomEvent<{ focus?: boolean } | null>).detail?.focus === true)
+    window.addEventListener('zen:toggle-side-panel', toggle)
+    window.addEventListener('zen:pin-side-panel', pin)
+    return () => {
+      window.removeEventListener('zen:toggle-side-panel', toggle)
+      window.removeEventListener('zen:pin-side-panel', pin)
+    }
+  }, [minimal, panelShortcutsApply, toggleSidePanel, toggleSidePanelPin])
 
   // `zen:close-right-panel` — Esc (when a right panel is focused) or the
   // "Close right panel" command dismiss whichever right-hand panel is open in
@@ -3659,12 +3847,33 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
   )
 
   /* ---------- Tab rendering ---------- */
+  // With no breadcrumb over the note, its tab is where it is named. A new note
+  // asks for that once; the path keeps the field open after that is answered.
+  const [tabNamingPath, setTabNamingPath] = useState<string | null>(null)
+  const namesInTab = minimal && tabsEnabled && !zenMode && !noteHeaderShown
+  const titleWanted =
+    isActive && content != null && pendingTitleFocusPath === content.path
+  const namingInTab =
+    namesInTab && content != null && (titleWanted || tabNamingPath === content.path)
+  useEffect(() => {
+    if (namesInTab && titleWanted && content) setTabNamingPath(content.path)
+  }, [namesInTab, titleWanted, content])
+  useEffect(() => {
+    setTabNamingPath((path) => (path && path !== activeTab ? null : path))
+  }, [activeTab])
+  const renameTitle = useCallback(
+    (next: string) => {
+      if (next && next !== content?.title) void renameActive(next)
+    },
+    [content?.title, renameActive]
+  )
   const tabItems = useMemo(
     () => {
       const pinnedSet = new Set(pinnedTabs)
       return tabs.map((path) => {
         const base = {
           path,
+          where: undefined as string | undefined,
           pinned: pinnedSet.has(path),
           preview: path === previewTab,
           isQuick: false,
@@ -3791,9 +4000,11 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
         }
         const meta = path === content?.path ? content : notes.find((n) => n.path === path)
         const title = meta?.title ?? path.split('/').pop()?.replace(/\.md$/i, '') ?? path
+        const folder = meta ? noteFolderLabel(meta, vaultSettings) : ''
         return {
           ...base,
           title,
+          where: folder ? `${folder.split('/').join(' › ')} › ${title}` : title
         }
       })
     },
@@ -3903,6 +4114,18 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
     }
 
     const items: ContextMenuItem[] = [
+      ...(namesInTab
+        ? [
+            {
+              label: 'Rename',
+              onSelect: async () => {
+                await focusTabInPane(paneId, path)
+                setTabNamingPath(path)
+              }
+            },
+            { kind: 'separator' as const }
+          ]
+        : []),
       { label: 'Close', onSelect: async () => closeTabInPane(paneId, path) },
       {
         label: 'Close Others',
@@ -3966,6 +4189,7 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
     (tab: {
       path: string
       title: string
+      where?: string
       pinned: boolean
       preview: boolean
       isQuick: boolean
@@ -3983,6 +4207,7 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
       isDiagram: boolean
     }) => {
       const active = tab.path === activeTab
+      const naming = active && namingInTab && content != null
       const isVirtual =
         tab.isQuick ||
         tab.isTasks ||
@@ -4004,10 +4229,11 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
           data-tab-pane-id={paneId}
           data-tab-path={tab.path}
           data-tab-active={active ? 'true' : undefined}
+          data-tab-pinned={tab.pinned ? '' : undefined}
           // A window-drag strip takes the mouse from everything in it that is
           // not marked no-drag, and a tab is dragged and right-clicked itself.
           className={dragsWindow ? 'relative no-drag' : 'relative'}
-          draggable={!isVirtual}
+          draggable={!isVirtual && !naming}
           onDragStart={(e) => {
             if (isVirtual) {
               e.preventDefault()
@@ -4058,6 +4284,23 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
                   : tabs.indexOf(info.targetPath)
               void openNoteInPane(paneId, info.dragPath, insertIndex)
             }
+          }}
+          // The whole tab switches to it, not only its name. The name stays a
+          // button, for the keyboard and for screen readers.
+          onClick={(e) => {
+            if (isTabControl(e.target)) return
+            // A mouse click parks DOM focus on the name, so the next
+            // keystrokes went to the tab (and drew its focus ring) instead
+            // of the note (#679). Land in the editor the way a hint or a
+            // palette pick does; a panel tab just lets go of the button.
+            const button = e.currentTarget.querySelector<HTMLElement>('[data-tab-name]')
+            void focusTabInPane(paneId, tab.path).then(() => {
+              if (isVirtual) button?.blur()
+              else focusEditorNormalMode({ attempts: 10, delayMs: 24 })
+            })
+          }}
+          onDoubleClick={(e) => {
+            if (tab.preview && !isTabControl(e.target)) promoteTabInPane(paneId, tab.path)
           }}
           onContextMenu={(e) => {
             e.preventDefault()
@@ -4127,22 +4370,19 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
                 <PinIcon width={11} height={11} />
               </button>
             )}
+            {naming ? (
+              <NoteTitleInput
+                note={content}
+                autoFocus={isActive && pendingTitleFocusPath === content.path}
+                onAutoFocusHandled={clearPendingTitleFocus}
+                onRename={renameTitle}
+                onDone={() => setTabNamingPath(null)}
+              />
+            ) : (
             <button
-              onClick={(e) => {
-                // A mouse click parks DOM focus on this button, so the next
-                // keystrokes went to the tab (and drew its focus ring) instead
-                // of the note (#679). Land in the editor the way a hint or a
-                // palette pick does; a panel tab just lets go of the button.
-                const button = e.currentTarget
-                void focusTabInPane(paneId, tab.path).then(() => {
-                  if (isVirtual) button.blur()
-                  else focusEditorNormalMode({ attempts: 10, delayMs: 24 })
-                })
-              }}
-              onDoubleClick={() => {
-                if (tab.preview) promoteTabInPane(paneId, tab.path)
-              }}
-              title={tab.preview ? `${tab.title} · preview (double-click to keep open)` : undefined}
+              type="button"
+              data-tab-name
+              title={tab.preview ? `${tab.title} · preview (double-click to keep open)` : minimal ? (tab.where ?? tab.title) : undefined}
               className="flex min-w-0 flex-1 items-center gap-1.5 truncate px-1.5 text-left"
             >
               {tab.isTasks && (
@@ -4188,6 +4428,7 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
                 {tab.title}
               </span>
             </button>
+            )}
             <button
               type="button"
               aria-label={`Close ${tab.title}`}
@@ -4214,6 +4455,12 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
       focusedPanel,
       getTabDropInfo,
       isActive,
+      minimal,
+      content,
+      namingInTab,
+      pendingTitleFocusPath,
+      clearPendingTitleFocus,
+      renameTitle,
       movePaneTab,
       openNoteInPane,
       paneId,
@@ -4233,7 +4480,6 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
 
   // The note keeps a readable width; the panels share what is left. (#805)
   const paneRowRef = useRef<HTMLDivElement | null>(null)
-  const [paneRowWidth, setPaneRowWidth] = useState(0)
   useLayoutEffect(() => {
     const row = paneRowRef.current
     if (!row) return
@@ -4245,6 +4491,7 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
     return () => observer.disconnect()
   }, [])
   const sidePanelWidths = useStore((s) => s.panelWidths)
+  const setPanelWidth = useStore((s) => s.setPanelWidth)
   const openSidePanels = useMemo(() => {
     const open: SidePanelId[] = []
     if (!content || zenMode) return open
@@ -4268,22 +4515,56 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
   useEffect(() => {
     setSidePanelRecency((recency) => syncSidePanelRecency(recency, openSidePanels))
   }, [openSidePanels])
-  const sidePanelFit = useMemo(
-    () =>
+  const sidePanelFit = useMemo((): SidePanelFit & {
+    pinned: SidePanelId | null
+    strip: SidePanelId | null
+  } => {
+    // Synced here as well as in the effect above, so the render in which
+    // a panel opens already treats it as the most recent one.
+    const open = syncSidePanelRecency(sidePanelRecency, openSidePanels)
+    const fit = (ids: readonly SidePanelId[], width: (id: SidePanelId) => number): SidePanelFit =>
       fitSidePanels(
         paneRowWidth,
         mode === 'split' ? MIN_SPLIT_NOTE_WIDTH : MIN_NOTE_WIDTH,
-        // Synced here as well as in the effect above, so the render in which
-        // a panel opens already treats it as the most recent one.
-        syncSidePanelRecency(sidePanelRecency, openSidePanels).map((id) => ({
-          id,
-          width: sidePanelWidths[id]
-        })),
+        ids.map((id) => ({ id, width: width(id) })),
         MIN_RIGHT_PANEL_WIDTH
-      ),
-    [mode, openSidePanels, paneRowWidth, sidePanelRecency, sidePanelWidths]
-  )
+      )
+    if (!minimal) {
+      return { ...fit(open, (id) => sidePanelWidths[id]), pinned: null, strip: null }
+    }
+    // At most two columns: the pinned panel and the one behind the tabs. Where
+    // both do not fit, or only one is open, there is one column and it has the
+    // tabs, the pinned panel's among them.
+    const { pinned, tab } = sideColumns(open, pinnedSidePanel)
+    if (pinned && tab) {
+      const both = fit(
+        open.filter((id) => id === pinned || id === tab),
+        (id) => (id === pinned ? sidePanelWidths.sidePinned : sidePanelWidths.side)
+      )
+      if (both.tucked.length === 0) {
+        return { ...both, tucked: open.filter((id) => id !== pinned && id !== tab), pinned, strip: tab }
+      }
+    }
+    const strip = (pinned && tab ? open.find((id) => id === pinned || id === tab) : tab ?? pinned) ?? null
+    const one = fit(strip ? [strip] : [], () => sidePanelWidths.side)
+    return { ...one, tucked: open.filter((id) => id !== strip), pinned: null, strip }
+  }, [
+    minimal,
+    mode,
+    openSidePanels,
+    paneRowWidth,
+    pinnedSidePanel,
+    sidePanelRecency,
+    sidePanelWidths
+  ])
   tuckedSidePanelsRef.current = sidePanelFit.tucked
+  openSidePanelsRef.current = openSidePanels
+  sideOnScreenRef.current = sidePanelFit
+  // What the button brings back after the side panel was put away.
+  const { strip: sideStrip } = sidePanelFit
+  useEffect(() => {
+    if (isActive && sideStrip) setSidePanelTab(sideStrip === pinnedSidePanel ? null : sideStrip)
+  }, [isActive, pinnedSidePanel, setSidePanelTab, sideStrip])
   const sidePanelShown = (id: SidePanelId): boolean =>
     openSidePanels.includes(id) && !sidePanelFit.tucked.includes(id)
   // A panel that is tucked away while it has the keyboard would leave the keys
@@ -4417,7 +4698,32 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
     )
 
     const modes = isDrawing ? [] : MODE_OPTIONS.filter(({ mode }) => !hiddenButtons.includes(mode))
-    const visible = actions.filter(({ id }) => !hiddenButtons.includes(id))
+    // Minimal has one button for the side panel, where the default interface
+    // has one for each of its panels; those are its tabs. Taking every panel
+    // off the toolbar takes the button off too.
+    const isPanel = (id: string): boolean => (SIDE_PANEL_IDS as readonly string[]).includes(id)
+    const shown = actions.filter(({ id }) => !hiddenButtons.includes(id))
+    const firstPanel = shown.find(({ id }) => isPanel(id))?.id
+    const sideOpen = sideStrip != null
+    const visible = !minimal
+      ? shown
+      : shown.flatMap((action) => {
+          if (!isPanel(action.id)) return [action]
+          if (action.id !== firstPanel) return []
+          return [
+            {
+              ...action,
+              label: 'Side panel',
+              icon: <PanelRightIcon />,
+              title: labelWithShortcut(
+                sideOpen ? 'Hide side panel' : 'Show side panel',
+                vimMode ? getLeaderChordDisplay(tabNavOverrides, 'vim.leaderSidePanel') : ''
+              ),
+              active: sideOpen,
+              onClick: () => toggleSidePanel()
+            }
+          ]
+        })
     const divider = visible.findIndex(({ id }) => id !== 'tables')
     const menuItems: ContextMenuItem[] = []
     let initialIndex = 0
@@ -4442,16 +4748,17 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
         { label: 'Restore defaults', disabled: !hiddenButtons.length, onSelect: () => setHiddenButtons([]) }
       )
     }
+    const modeSwitch = <ToggleGroup options={modes} mode={mode} onChange={applyPaneMode} />
     return (
       <>
         <div
           data-note-toolbar
           className="no-drag flex min-h-7 min-w-7 max-w-full shrink-0 flex-wrap items-center gap-1 text-ink-500"
         >
-          {modes.length > 0 && <ToggleGroup options={modes} mode={mode} onChange={applyPaneMode} />}
+          {modes.length > 0 && !minimal && modeSwitch}
           {visible.map((action, index) => (
             <Fragment key={action.id}>
-              {index === divider && (modes.length > 0 || index > 0) && (
+              {index === divider && ((modes.length > 0 && !minimal) || index > 0) && (
                 <div className="mx-2 h-4 w-px bg-paper-300" />
               )}
               <IconBtn
@@ -4467,6 +4774,8 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
             </Fragment>
           ))}
         </div>
+        {minimal && modes.length > 0 && <div className="no-drag shrink-0">{modeSwitch}</div>}
+        {minimal && !isDrawing && <NoteStatsLabel note={content} active={isActive} />}
         {toolbarMenu && (
           <ContextMenu
             multiple
@@ -4475,7 +4784,10 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
             y={toolbarMenu.y}
             initialIndex={initialIndex}
             items={menuItems}
-            onClose={() => setToolbarMenu(null)}
+            onClose={() => {
+              setToolbarMenu(null)
+              resumeNoteTools()
+            }}
           />
         )}
       </>
@@ -4483,6 +4795,8 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
   }, [
     content,
     mode,
+    minimal,
+    isActive,
     hiddenButtons,
     setHiddenButtons,
     toolbarMenu,
@@ -4506,6 +4820,8 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
     timelineOpen,
     toggleTimelinePanel,
     sidePanelFit.tucked,
+    sideStrip,
+    toggleSidePanel,
     trashActive,
     deleteActivePermanently,
     archiveActive,
@@ -4517,8 +4833,19 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
   const showEditor = !!content && mode !== 'preview'
   const showPreview = !!content && mode !== 'edit'
   const splitMode = mode === 'split'
-  const hasTabs = !zenMode && tabsEnabled && tabs.length > 0
-  const sidebarSlot = sidebarRestoreSlot({
+  // The minimal interface keeps the tab row whatever is open, so opening a
+  // second note adds a name to it and moves nothing.
+  const hasTabs = !zenMode && tabsEnabled && (minimal || tabs.length > 0)
+  const controlsSlot =
+    minimal && !zenMode
+      ? paneControlsSlot({
+          hasTabs,
+          viewHasHeader:
+            (content != null || viewDrawsHeader(activeTab)) &&
+            (paneRowWidth === 0 || paneRowWidth >= MIN_WIDTH_FOR_HEADER_CONTROLS)
+        })
+      : null
+  const sidebarSlot = minimal ? null : sidebarRestoreSlot({
     sidebarOpen,
     zenMode,
     hasTabs,
@@ -4565,6 +4892,40 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
     }
   }, [hasTabs, wrapTabs, tabStripMeasureKey])
 
+  // The minimal tab row draws no scrollbar, so a fade at an end says there are
+  // more tabs past it (`data-more-left` / `data-more-right` in index.css).
+  useEffect(() => {
+    const el = tabStripRef.current
+    if (!el || !hasTabs) return
+    const mark = (): void => {
+      const max = el.scrollWidth - el.clientWidth
+      el.toggleAttribute('data-more-left', minimal && tabStripOverflowing && el.scrollLeft > 1)
+      el.toggleAttribute(
+        'data-more-right',
+        minimal && tabStripOverflowing && el.scrollLeft < max - 1
+      )
+    }
+    mark()
+    el.addEventListener('scroll', mark, { passive: true })
+    // These tabs shrink with the row, so a narrower window can start it
+    // scrolling with the open tab past the edge: bring that tab back.
+    const observer =
+      minimal && typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            el.querySelector('[data-tab-active="true"]')?.scrollIntoView({
+              inline: 'nearest',
+              block: 'nearest'
+            })
+            mark()
+          })
+        : null
+    observer?.observe(el)
+    return () => {
+      el.removeEventListener('scroll', mark)
+      observer?.disconnect()
+    }
+  }, [minimal, hasTabs, tabStripOverflowing, tabStripMeasureKey])
+
   // Keep the active tab scrolled into view in the horizontally-scrolling strip,
   // so switching tabs (e.g. via the keyboard) never leaves it off-screen. (#185)
   useEffect(() => {
@@ -4579,6 +4940,12 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
     wrapTabs ? 'min-h-[var(--z-tab-height)]' : 'h-[var(--z-tab-height)]',
     dragsWindow ? 'drag-region' : ''
   ].join(' ')
+  const tabStripStyle = windowInsets.right
+    ? ({
+        paddingRight: windowInsets.right,
+        '--zn-end-inset': `${windowInsets.right}px`
+      } as CSSProperties)
+    : undefined
   const tabStripClass = [
     'workspace-tab-strip flex min-w-0 flex-1 items-stretch gap-0',
     wrapTabs
@@ -4847,6 +5214,192 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
     }
   }, [content?.path, pendingJumpLocation?.path])
 
+  // Beside the open note, or in the main notes when the tab has no folder.
+  const newNoteBesideActive = async (): Promise<void> => {
+    const state = useStore.getState()
+    if (content && content.folder !== 'trash') await state.createNoteInCurrentFolder()
+    else await state.createAndOpen('inbox', '', { focusTitle: true })
+  }
+  const openToolbarMenu = (e: ReactMouseEvent<HTMLElement>): void => {
+    // Phone layouts replace this toolbar with a native action sheet.
+    if (e.currentTarget.closest('.zn-mobile.zn-phone')) return
+    const target = e.target as HTMLElement
+    if (e.defaultPrevented || target.closest('input, textarea, [contenteditable="true"]')) return
+    e.preventDefault()
+    e.stopPropagation()
+    setToolbarMenu({
+      x: e.clientX,
+      y: e.currentTarget.getBoundingClientRect().bottom + 4,
+      button: target.closest<HTMLElement>('[data-toolbar-button]')?.dataset.toolbarButton
+    })
+  }
+  const publishButton = content && supportsCloudPublishing && content.folder !== 'trash' && (
+    <PublishedNoteButton key={content.path} note={content} />
+  )
+  const saveState = content && (
+    <>
+      {isDirty && saveError ? (
+        // The save failed and the buffer is the only copy (#1108): a
+        // word, not the dot every pending save shows for a moment.
+        <span
+          role="status"
+          title={`${saveError} ZenNotes keeps trying.`}
+          className="ml-2 shrink-0 rounded-full bg-danger/15 px-2 py-0.5 text-xs font-medium text-danger"
+        >
+          Not saved
+        </span>
+      ) : (
+        isDirty && (
+          <span
+            data-unsaved
+            aria-label="Unsaved changes"
+            title="Unsaved changes"
+            className="ml-2 h-2 w-2 rounded-full bg-accent/80"
+          />
+        )
+      )}
+    </>
+  )
+  // The minimal interface's one button for all of a note's tools. The pointer
+  // or the keyboard on it opens them over the tabs; pressed, they stay, in the
+  // row where there is room and else under it (styles/index.css).
+  const toolsNeedOwnLine =
+    paneRowWidth > 0 &&
+    paneRowWidth - windowInsets.left - windowInsets.right < MIN_WIDTH_FOR_OPEN_TOOLS
+  const openToolsUnder = noteToolsPinned && toolsNeedOwnLine
+  const noteTools = (
+    <>
+      {publishButton}
+      {toolbar}
+    </>
+  )
+  const noteEnd = minimal && content && (
+    <div
+      ref={noteHeaderRef as RefObject<HTMLDivElement>}
+      data-note-end
+      className="no-drag flex shrink-0 items-center gap-3"
+      onContextMenu={openToolbarMenu}
+    >
+      {!openToolsUnder && (
+        <div data-note-tools={noteToolsPinned ? 'open' : 'hover'} className="flex items-center gap-3">
+          {noteTools}
+        </div>
+      )}
+      {saveError && saveState}
+      <div
+        data-note-more
+        className="relative mr-2"
+        // The click changes what is drawn, not where the typing goes.
+        onMouseDown={(e) => e.preventDefault()}
+      >
+        <IconBtn
+          title={noteToolsPinned ? 'Hide note tools' : 'Keep note tools open'}
+          active={noteToolsPinned}
+          // There the tools wrap down to where the tooltip would be.
+          hideTooltip={toolsNeedOwnLine}
+          onClick={() => setNoteToolsPinned(!noteToolsPinned)}
+          tooltipAlign="right"
+        >
+          <MoreIcon width={16} height={16} />
+        </IconBtn>
+        {!saveError && saveState}
+      </div>
+    </div>
+  )
+  const openToolsRow = noteEnd && openToolsUnder && (
+    <div
+      data-note-tools-row
+      className="no-drag flex shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-1 border-b border-paper-300/70 px-2 py-1.5"
+      onContextMenu={openToolbarMenu}
+    >
+      {noteTools}
+    </div>
+  )
+  const sidePanel = (id: SidePanelId, embedded = false): JSX.Element | null => {
+    if (!content) return null
+    const frame = { fitWidth: sidePanelFit.widths[id], embedded }
+    if (id === 'connections') return <ConnectionsPanel note={content} {...frame} />
+    if (id === 'comments') {
+      return (
+        <CommentsPanel
+          note={content}
+          {...frame}
+          draft={commentDraft}
+          onCaptureDraft={captureCommentDraft}
+          onClearDraft={clearCommentDraft}
+          onJump={jumpToComment}
+        />
+      )
+    }
+    if (id === 'outline') {
+      return (
+        <OutlinePanel
+          note={content}
+          {...frame}
+          activeLine={activeOutlineLine}
+          onJump={jumpToOutlineLine}
+        />
+      )
+    }
+    if (id === 'calendar') return <CalendarPanel note={content} {...frame} />
+    return <TimelinePanel {...frame} />
+  }
+  const sideTabTitle = (id: SidePanelId): string => {
+    const { label } = SIDE_PANEL_META[id]
+    const count = id === 'comments' && openCommentCount > 0 ? ` (${openCommentCount})` : ''
+    const key = SIDE_PANEL_KEYS[id]
+    return labelWithShortcut(label + count, key ? getKeymapDisplay(tabNavOverrides, key) : '')
+  }
+  const paneControls = (
+    <>
+      {offersSidebar && (
+        <IconBtn
+          title={labelWithShortcut(
+            'Show sidebar',
+            getKeymapDisplay(tabNavOverrides, 'global.toggleSidebar')
+          )}
+          onClick={toggleSidebar}
+          tooltipAlign="left"
+        >
+          <PanelLeftIcon width={16} height={16} />
+        </IconBtn>
+      )}
+      <IconBtn
+        title={labelWithShortcut(
+          'Go back',
+          getKeymapDisplay(tabNavOverrides, vimMode ? 'vim.historyBack' : 'global.historyBack')
+        )}
+        onClick={() => void jumpToPreviousNote()}
+        disabled={!canGoBack}
+        tooltipAlign="left"
+      >
+        <ArrowLeftIcon width={16} height={16} />
+      </IconBtn>
+      <IconBtn
+        title={labelWithShortcut(
+          'Go forward',
+          getKeymapDisplay(tabNavOverrides, vimMode ? 'vim.historyForward' : 'global.historyForward')
+        )}
+        onClick={() => void jumpToNextNote()}
+        disabled={!canGoForward}
+        tooltipAlign="left"
+      >
+        <ArrowRightIcon width={16} height={16} />
+      </IconBtn>
+      {syncStatusHere && !hasTabs && <CompactSyncStatus />}
+    </>
+  )
+  // What the controls (and the window buttons) take from the start and end of
+  // the view's own header.
+  const controlsWidth = Math.max((offersSidebar ? 3 : 2) * 30, measuredControlsWidth)
+  const headerInsets =
+    controlsSlot === 'view-header'
+      ? ({
+          '--zn-header-start': `${(windowInsets.left || 8) + controlsWidth + 8}px`,
+          '--zn-header-end': `${windowInsets.right || 16}px`
+        } as CSSProperties)
+      : undefined
+
   const paneFrameClass = [
     'relative flex min-h-0 min-w-0 flex-1 flex-col',
     isActive ? '' : 'opacity-[0.98]'
@@ -4858,6 +5411,8 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
       data-pane-id={paneId}
       data-active-pane={isActive ? 'true' : undefined}
       className={paneFrameClass}
+      style={headerInsets}
+      data-header-drags={headerInsets && dragsWindow ? '' : undefined}
       onMouseDownCapture={() => {
         setActivePane(paneId)
         setFocusedPanel('editor')
@@ -4872,7 +5427,7 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
         if (
           e.target instanceof HTMLElement &&
           e.target.closest(
-            '[data-connections-panel],[data-comments-panel],[data-outline-panel],[data-calendar-panel],[data-timeline-panel]'
+            '[data-side-panel],[data-connections-panel],[data-comments-panel],[data-outline-panel],[data-calendar-panel],[data-timeline-panel]'
           )
         ) {
           return
@@ -4881,42 +5436,12 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
       }}
     >
       {hasTabs && (
-        <div className={tabStripHeaderClass}>
-          <div className="flex shrink-0 items-center gap-0.5 self-center">
-            {!sidebarOpen && (
-              <IconBtn
-                title={labelWithShortcut(
-                  'Show sidebar',
-                  getKeymapDisplay(tabNavOverrides, 'global.toggleSidebar')
-                )}
-                onClick={toggleSidebar}
-                tooltipAlign="left"
-              >
-                <PanelLeftIcon width={16} height={16} />
-              </IconBtn>
-            )}
-            <IconBtn
-              title={labelWithShortcut(
-                'Go back',
-                getKeymapDisplay(tabNavOverrides, vimMode ? 'vim.historyBack' : 'global.historyBack')
-              )}
-              onClick={() => void jumpToPreviousNote()}
-              disabled={!canGoBack}
-              tooltipAlign="left"
-            >
-              <ArrowLeftIcon width={16} height={16} />
-            </IconBtn>
-            <IconBtn
-              title={labelWithShortcut(
-                'Go forward',
-                getKeymapDisplay(tabNavOverrides, vimMode ? 'vim.historyForward' : 'global.historyForward')
-              )}
-              onClick={() => void jumpToNextNote()}
-              disabled={!canGoForward}
-              tooltipAlign="left"
-            >
-              <ArrowRightIcon width={16} height={16} />
-            </IconBtn>
+        <div className={tabStripHeaderClass} style={tabStripStyle}>
+          <div
+            className="flex shrink-0 items-center gap-0.5 self-center"
+            style={windowInsets.left ? { marginLeft: windowInsets.left } : undefined}
+          >
+            {paneControls}
           </div>
           <div
             ref={tabStripRef}
@@ -4944,6 +5469,42 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
             )
           })}
           </div>
+          {minimal && (
+            <>
+              <div data-line-new className="no-drag ml-1 shrink-0 self-center">
+                <IconBtn
+                  title={labelWithShortcut(
+                    'New note',
+                    getKeymapDisplay(tabNavOverrides, 'global.newNoteHere')
+                  )}
+                  onClick={() => void newNoteBesideActive()}
+                >
+                  <PlusIcon width={15} height={15} />
+                </IconBtn>
+              </div>
+              {/* The free end of the row moves the window and takes a dropped tab. */}
+              <div
+                className="min-w-0 flex-1"
+                onDragOver={handleTabStripDragOver}
+                onDrop={handleTabStripDrop}
+              />
+              {syncStatusHere && (
+                <div data-line-sync className="no-drag shrink-0 self-center">
+                  <CompactSyncStatus />
+                </div>
+              )}
+              {!noteHeaderShown && noteEnd}
+            </>
+          )}
+        </div>
+      )}
+      {controlsSlot === 'own-row' && (
+        <div
+          data-pane-controls
+          className={`flex h-10 shrink-0 items-center gap-0.5 px-2${dragsWindow ? ' drag-region' : ''}`}
+          style={windowInsets.left ? { paddingLeft: windowInsets.left } : undefined}
+        >
+          {paneControls}
         </div>
       )}
       {sidebarSlot === 'pane-strip' && (
@@ -4962,26 +5523,15 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
           </div>
         </div>
       )}
-      {dragsWindow && !hasTabs && !content && !zenMode && sidebarSlot !== 'pane-strip' && (
+      {dragsWindow && !minimal && !hasTabs && !content && !zenMode && sidebarSlot !== 'pane-strip' && (
         // No tab strip and no header: keep something to move the window by.
         <div aria-hidden className="drag-region h-8 shrink-0" />
       )}
-      {content && !zenMode && (
+      {content && !zenMode && noteHeaderShown && (
         <header
-          ref={noteHeaderRef}
-          onContextMenu={(e) => {
-            // Phone layouts replace this toolbar with a native action sheet.
-            if (e.currentTarget.closest('.zn-mobile.zn-phone')) return
-            const target = e.target as HTMLElement
-            if (e.defaultPrevented || target.closest('input, textarea, [contenteditable="true"]')) return
-            e.preventDefault()
-            e.stopPropagation()
-            setToolbarMenu({
-              x: e.clientX,
-              y: e.currentTarget.getBoundingClientRect().bottom + 4,
-              button: target.closest<HTMLElement>('[data-toolbar-button]')?.dataset.toolbarButton
-            })
-          }}
+          ref={minimal ? undefined : noteHeaderRef}
+          data-view-header
+          onContextMenu={openToolbarMenu}
           className={`glass-header note-pane-header flex shrink-0 items-center justify-between gap-x-3 gap-y-1 px-4${
             dragsWindow && !hasTabs ? ' drag-region' : ''
           }`}
@@ -5007,36 +5557,15 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
               note={content}
               autoFocus={isActive && pendingTitleFocusPath === content.path}
               onAutoFocusHandled={clearPendingTitleFocus}
-              onRename={(next) => {
-                if (next && next !== content.title) void renameActive(next)
-              }}
+              onRename={renameTitle}
             />
-            {supportsCloudPublishing && content.folder !== 'trash' && (
-              <PublishedNoteButton key={content.path} note={content} />
-            )}
-            {isDirty && saveError ? (
-              // The save failed and the buffer is the only copy (#1108): a
-              // word, not the dot every pending save shows for a moment.
-              <span
-                role="status"
-                title={`${saveError} ZenNotes keeps trying.`}
-                className="ml-2 shrink-0 rounded-full bg-danger/15 px-2 py-0.5 text-xs font-medium text-danger"
-              >
-                Not saved
-              </span>
-            ) : (
-              isDirty && (
-                <span
-                  aria-label="Unsaved changes"
-                  title="Unsaved changes"
-                  className="ml-2 h-2 w-2 rounded-full bg-accent/80"
-                />
-              )
-            )}
+            {!minimal && publishButton}
+            {!minimal && saveState}
           </div>
-          {toolbar}
+          {minimal ? noteEnd : toolbar}
         </header>
       )}
+      {!zenMode && openToolsRow}
       <div ref={paneRowRef} className="min-h-0 min-w-0 flex flex-1">
         <div
           ref={paneBodyRef}
@@ -5272,42 +5801,58 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
             />
           )}
         </div>
-        {content && sidePanelShown('connections') && (
-          <ConnectionsPanel note={content} fitWidth={sidePanelFit.widths.connections} />
-        )}
-        {content && sidePanelShown('comments') && (
-          <CommentsPanel
-            note={content}
-            fitWidth={sidePanelFit.widths.comments}
-            draft={commentDraft}
-            onCaptureDraft={captureCommentDraft}
-            onClearDraft={clearCommentDraft}
-            onJump={jumpToComment}
+        {content &&
+          !minimal &&
+          SIDE_PANEL_IDS.filter(sidePanelShown).map((id) => (
+            <Fragment key={id}>{sidePanel(id)}</Fragment>
+          ))}
+        {content &&
+          minimal &&
+          [sidePanelFit.pinned, sidePanelFit.strip].map(
+            (id) =>
+              id && (
+                // Keyed by panel, so pinning one moves it and keeps what is
+                // typed in it.
+                <SidePanelColumn
+                  key={id}
+                  id={id}
+                  width={sidePanelFit.widths[id] ?? sidePanelWidths.side}
+                  onResize={(px) =>
+                    setPanelWidth(id === sidePanelFit.pinned ? 'sidePinned' : 'side', px)
+                  }
+                  tabs={
+                    id === sidePanelFit.pinned
+                      ? []
+                      : sideTabs({
+                          available: (tab) => tab !== 'calendar' || calendarAvailable,
+                          hidden: hiddenButtons,
+                          current: id,
+                          elsewhere: sidePanelFit.pinned
+                        })
+                  }
+                  tabTitle={sideTabTitle}
+                  pinned={id === pinnedSidePanel}
+                  onSelect={showSidePanel}
+                  onTogglePin={() => toggleSidePanelPin(id)}
+                  onClose={sidePanelFit.pinned ? hideSideTabs : () => toggleSidePanel()}
+                  onContextMenu={openToolbarMenu}
+                  hideTooltips={!!toolbarMenu}
+                >
+                  {sidePanel(id, true)}
+                </SidePanelColumn>
+              )
+          )}
+        {!minimal && (
+          <TuckedPanelsRail
+            tucked={sidePanelFit.tucked}
+            onReveal={(id) => {
+              revealSidePanel(id)
+              // The button that was clicked is gone once its panel is showing,
+              // and focus must not fall to the page body with it.
+              viewRef.current?.focus()
+            }}
           />
         )}
-        {content && sidePanelShown('outline') && (
-          <OutlinePanel
-            note={content}
-            fitWidth={sidePanelFit.widths.outline}
-            activeLine={activeOutlineLine}
-            onJump={jumpToOutlineLine}
-          />
-        )}
-        {content && sidePanelShown('calendar') && (
-          <CalendarPanel note={content} fitWidth={sidePanelFit.widths.calendar} />
-        )}
-        {content && sidePanelShown('timeline') && (
-          <TimelinePanel fitWidth={sidePanelFit.widths.timeline} />
-        )}
-        <TuckedPanelsRail
-          tucked={sidePanelFit.tucked}
-          onReveal={(id) => {
-            revealSidePanel(id)
-            // The button that was clicked is gone once its panel is showing,
-            // and focus must not fall to the page body with it.
-            viewRef.current?.focus()
-          }}
-        />
       </div>
       {content &&
         showEditor &&
@@ -5333,6 +5878,19 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
             onDismiss={() => viewRef.current?.focus()}
           />
         )}
+      {controlsSlot === 'view-header' && (
+        // Over the start of the view's header, which leaves this room free
+        // (`--zn-header-start`). Last in the pane, so the header's drag region
+        // does not cover it.
+        <div
+          ref={setControlsNode}
+          data-pane-controls
+          className="absolute top-0 z-20 flex h-12 items-center gap-0.5"
+          style={{ left: windowInsets.left || 8 }}
+        >
+          {paneControls}
+        </div>
+      )}
       {tabMenu && (
         <ContextMenu
           x={tabMenu.x}
@@ -5422,6 +5980,35 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
   )
 }
 
+/** The shortcut that shows each panel; the calendar has one in Vim mode only. */
+const SIDE_PANEL_KEYS: Partial<Record<SidePanelId, KeymapId>> = {
+  connections: 'global.toggleConnections',
+  comments: 'global.toggleCommentsPanel',
+  outline: 'global.toggleOutlinePanel',
+  timeline: 'global.toggleTimelinePanel'
+}
+/** Below this, note tools that are kept open get a line of their own. */
+const MIN_WIDTH_FOR_OPEN_TOOLS = 700
+/** Below this Back and Forward leave the header to the note's own controls. */
+const MIN_WIDTH_FOR_HEADER_CONTROLS = 300
+
+/** Whether a page view starts with a header the pane's controls can sit in. */
+function viewDrawsHeader(tab: string | null): boolean {
+  if (!tab) return false
+  // A note, whose header arrives with its text.
+  if (!tab.startsWith('zen://')) return true
+  return (
+    isTasksTabPath(tab) ||
+    isTagsTabPath(tab) ||
+    isWorkflowsTabPath(tab) ||
+    isAssetsViewTabPath(tab) ||
+    isUnresolvedLinksTabPath(tab) ||
+    isGalleryTabPath(tab) ||
+    isAssetTabPath(tab) ||
+    isDatabaseTabPath(tab)
+  )
+}
+
 function AssetTabView({
   tabPath,
   vaultRoot
@@ -5492,7 +6079,10 @@ function AssetTabView({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="glass-header flex h-12 shrink-0 items-center justify-between gap-3 border-b border-paper-300/70 px-4">
+      <header
+        data-view-header
+        className="glass-header flex h-12 shrink-0 items-center justify-between gap-3 border-b border-paper-300/70 px-4"
+      >
         <div className="flex min-w-0 items-center gap-2 text-sm font-semibold text-ink-900">
           <DocumentIcon width={15} height={15} className="shrink-0 text-accent" />
           <span className="truncate">{title}</span>
@@ -5797,63 +6387,6 @@ function loadNoteUndoFile(
     .catch(() => undefined)
 }
 
-function IconBtn({
-  toolbarButton,
-  hideTooltip,
-  children,
-  onClick,
-  title,
-  active = false,
-  disabled = false,
-  tooltipAlign = 'center'
-}: {
-  toolbarButton?: NoteToolbarButton
-  hideTooltip?: boolean
-  children: JSX.Element
-  onClick: () => void
-  title: string
-  active?: boolean
-  disabled?: boolean
-  /** 'left' / 'right' anchor the tooltip to that edge of the button so it
-   *  never spills off that side of the window: the leftmost toolbar buttons
-   *  use 'left', the last one 'right' (#1020). */
-  tooltipAlign?: 'center' | 'left' | 'right'
-}): JSX.Element {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      aria-label={title}
-      aria-pressed={active}
-      data-toolbar-button={toolbarButton}
-      className={[
-        'group relative flex h-7 w-7 items-center justify-center rounded-md',
-        disabled
-          ? 'cursor-default text-ink-500/40'
-          : active
-            ? 'bg-paper-200 text-ink-900'
-            : 'text-ink-500 hover:bg-paper-200 hover:text-ink-900'
-      ].join(' ')}
-    >
-      <span className="pointer-events-none">{children}</span>
-      <span
-        className={[
-          'pointer-events-none absolute top-full z-30 mt-1.5 hidden whitespace-nowrap rounded-md border border-paper-300 bg-paper-50 px-2 py-1 text-xs font-medium text-ink-800 shadow-panel',
-          hideTooltip ? '' : 'group-hover:block group-focus-visible:block',
-          tooltipAlign === 'left'
-            ? 'left-0'
-            : tooltipAlign === 'right'
-              ? 'right-0'
-              : 'left-1/2 -translate-x-1/2'
-        ].join(' ')}
-      >
-        {title}
-      </span>
-    </button>
-  )
-}
-
 function ToggleGroup({
   options,
   mode,
@@ -5895,6 +6428,105 @@ function ToggleGroup({
 
 const INVALID_FILENAME_CHARS = /[/\\:*?"<>|#^\[\]]/
 
+/** The field a note is named in: the breadcrumb's title, or its own tab. */
+function NoteTitleInput({
+  note,
+  autoFocus,
+  onAutoFocusHandled,
+  onRename,
+  onDone
+}: {
+  note: { path: string; title: string }
+  autoFocus: boolean
+  onAutoFocusHandled: () => void
+  onRename: (next: string) => void
+  onDone: () => void
+}): JSX.Element {
+  const [value, setValue] = useState(note.title)
+  const [warning, setWarning] = useState('')
+  const inputRef = useRef<HTMLInputElement | null>(null)
+
+  useEffect(() => setValue(note.title), [note.title])
+  useEffect(() => setWarning(''), [note.path])
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      inputRef.current?.focus()
+      inputRef.current?.select()
+      // Focusing scrolls a name wider than the row to its tail. Show its start
+      // instead, still fully selected (zennotesandroid#126).
+      if (inputRef.current) inputRef.current.scrollLeft = 0
+      if (autoFocus) onAutoFocusHandled()
+    })
+    return () => cancelAnimationFrame(raf)
+  }, [autoFocus, onAutoFocusHandled, note.path])
+
+  const commitRename = (rawValue = value): boolean => {
+    setWarning('')
+    const trimmed = rawValue.trim()
+    if (!trimmed || trimmed === note.title) {
+      setValue(note.title)
+      return true
+    }
+    if (INVALID_FILENAME_CHARS.test(trimmed)) {
+      setWarning('Invalid characters: # ^ [ ] | \\ : * ? " < >')
+      requestAnimationFrame(() => {
+        inputRef.current?.focus()
+        inputRef.current?.select()
+      })
+      return false
+    }
+    onRename(trimmed)
+    return true
+  }
+
+  return (
+    <input
+      ref={inputRef}
+      data-note-title-input=""
+      spellCheck={false}
+      value={value}
+      placeholder="Untitled"
+      onFocus={() => useStore.getState().setFocusedPanel('editor')}
+      onChange={(e) => {
+        setValue(e.target.value)
+        setWarning('')
+      }}
+      onBlur={() => {
+        if (commitRename()) onDone()
+      }}
+      onKeyDown={(e) => {
+        // While an IME composition is active, Enter confirms the conversion
+        // (and Escape cancels it), so don't commit/cancel the rename. (#183)
+        if (isImeComposing(e)) return
+        if (e.key === 'Enter') {
+          e.preventDefault()
+          e.stopPropagation()
+          if (!commitRename()) return
+          onDone()
+          focusEditorNormalMode()
+        } else if (e.key === 'Escape') {
+          e.preventDefault()
+          e.stopPropagation()
+          setValue(note.title)
+          setWarning('')
+          onDone()
+          focusEditorNormalMode()
+        }
+      }}
+      title={warning || 'Rename note'}
+      aria-invalid={warning ? 'true' : 'false'}
+      // As wide as the name, up to the whole row, so the field shows the
+      // name being renamed rather than its tail. An engine without
+      // field-sizing keeps the default width, still clear of the crumbs.
+      style={{ fieldSizing: 'content' }}
+      className={[
+        'min-w-[88px] max-w-full shrink-0 rounded px-1.5 py-0.5 text-sm font-semibold text-ink-900 outline-none',
+        warning ? 'bg-red-500/12 ring-1 ring-red-500/60' : 'bg-paper-200/60'
+      ].join(' ')}
+    />
+  )
+}
+
 function Breadcrumb({
   note,
   autoFocus,
@@ -5918,13 +6550,8 @@ function Breadcrumb({
     null
   )
   const [editing, setEditing] = useState(false)
-  const [value, setValue] = useState(note.title)
-  const [warning, setWarning] = useState('')
-  const inputRef = useRef<HTMLInputElement | null>(null)
   const editingNow = editing || autoFocus
 
-  useEffect(() => setValue(note.title), [note.title])
-  useEffect(() => setWarning(''), [note.path])
   // Switching to a different note never inherits a previous note's open rename
   // field. Listed before the autoFocus latch so a freshly created note (path +
   // autoFocus change together) ends up editing.
@@ -5939,18 +6566,6 @@ function Breadcrumb({
   useEffect(() => {
     if (autoFocus) setEditing(true)
   }, [autoFocus])
-  useEffect(() => {
-    if (!editingNow) return
-    const raf = requestAnimationFrame(() => {
-      inputRef.current?.focus()
-      inputRef.current?.select()
-      // Focusing scrolls a name wider than the row to its tail. Show its start
-      // instead, still fully selected (zennotesandroid#126).
-      if (inputRef.current) inputRef.current.scrollLeft = 0
-      if (autoFocus) onAutoFocusHandled()
-    })
-    return () => cancelAnimationFrame(raf)
-  }, [autoFocus, editingNow, onAutoFocusHandled, note.path])
 
   const topFolder = note.folder
   const segments = noteFolderSubpath(note, vaultSettings)
@@ -5973,25 +6588,6 @@ function Breadcrumb({
       subpath,
       onClick: () => setView({ kind: 'folder', folder: topFolder, subpath })
     })
-  }
-
-  const commitRename = (rawValue = value): boolean => {
-    setWarning('')
-    const trimmed = rawValue.trim()
-    if (!trimmed || trimmed === note.title) {
-      setValue(note.title)
-      return true
-    }
-    if (INVALID_FILENAME_CHARS.test(trimmed)) {
-      setWarning('Invalid characters: # ^ [ ] | \\ : * ? " < >')
-      requestAnimationFrame(() => {
-        inputRef.current?.focus()
-        inputRef.current?.select()
-      })
-      return false
-    }
-    onRename(trimmed)
-    return true
   }
 
   // The note's name outranks its folders when the row runs out
@@ -6065,49 +6661,12 @@ function Breadcrumb({
         />
       )}
       {editingNow ? (
-        <input
-          ref={inputRef}
-          data-note-title-input=""
-          spellCheck={false}
-          value={value}
-          placeholder="Untitled"
-          onFocus={() => useStore.getState().setFocusedPanel('editor')}
-          onChange={(e) => {
-            setValue(e.target.value)
-            setWarning('')
-          }}
-          onBlur={() => {
-            if (commitRename()) setEditing(false)
-          }}
-          onKeyDown={(e) => {
-            // While an IME composition is active, Enter confirms the conversion
-            // (and Escape cancels it) — don't commit/cancel the rename. (#183)
-            if (isImeComposing(e)) return
-            if (e.key === 'Enter') {
-              e.preventDefault()
-              e.stopPropagation()
-              if (!commitRename()) return
-              setEditing(false)
-              focusEditorNormalMode()
-            } else if (e.key === 'Escape') {
-              e.preventDefault()
-              e.stopPropagation()
-              setValue(note.title)
-              setWarning('')
-              setEditing(false)
-              focusEditorNormalMode()
-            }
-          }}
-          title={warning || 'Rename note'}
-          aria-invalid={warning ? 'true' : 'false'}
-          // As wide as the name, up to the whole row, so the field shows the
-          // name being renamed rather than its tail. An engine without
-          // field-sizing keeps the default width, still clear of the crumbs.
-          style={{ fieldSizing: 'content' }}
-          className={[
-            'min-w-[88px] max-w-full shrink-0 rounded px-1.5 py-0.5 text-sm font-semibold text-ink-900 outline-none',
-            warning ? 'bg-red-500/12 ring-1 ring-red-500/60' : 'bg-paper-200/60'
-          ].join(' ')}
+        <NoteTitleInput
+          note={note}
+          autoFocus={autoFocus}
+          onAutoFocusHandled={onAutoFocusHandled}
+          onRename={onRename}
+          onDone={() => setEditing(false)}
         />
       ) : (
         <button

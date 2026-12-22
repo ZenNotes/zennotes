@@ -237,7 +237,7 @@ export function AssetsView(): JSX.Element {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-paper-100 text-ink-900">
-      <header className="glass-header flex h-12 shrink-0 items-center gap-2 px-4">
+      <header data-view-header className="glass-header flex h-12 shrink-0 items-center gap-2 px-4">
         <PaperclipIcon className="h-4 w-4 shrink-0 text-ink-500" />
         <h2 className="text-sm font-semibold text-ink-900">Assets</h2>
         <span className="shrink-0 text-xs text-ink-500">{assetFiles.length}</span>

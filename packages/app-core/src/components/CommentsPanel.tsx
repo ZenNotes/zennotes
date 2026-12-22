@@ -35,6 +35,8 @@ interface Props {
   /** Width to render at when the pane has less room than the width the user
    *  chose; see lib/side-panel-fit. (#805) */
   fitWidth?: number
+  /** In the minimal interface's side panel, which draws the frame and the name. */
+  embedded?: boolean
   note: NoteContent
   draft: CommentDraft | null
   onCaptureDraft: () => CommentDraft | null
@@ -68,7 +70,8 @@ export function CommentsPanel({
   onCaptureDraft,
   onClearDraft,
   onJump,
-  fitWidth
+  fitWidth,
+  embedded = false
 }: Props): JSX.Element {
   const comments = useStore((s) => s.noteComments[note.path] ?? EMPTY_COMMENTS)
   const activeCommentId = useStore((s) => s.activeCommentId)
@@ -235,20 +238,25 @@ export function CommentsPanel({
       tabIndex={-1}
       onMouseDownCapture={() => setFocusedPanel('comments')}
       onFocusCapture={() => setFocusedPanel('comments')}
-      style={{ width: fitWidth ?? panelWidth }}
+      style={embedded ? undefined : { width: fitWidth ?? panelWidth }}
       className={[
-        'relative flex shrink-0 flex-col border-l border-paper-300/70 bg-paper-50/24 shadow-[inset_1px_0_0_rgb(var(--z-bg)/0.25)] outline-none transition-shadow',
+        'relative flex flex-col outline-none transition-shadow',
+        embedded
+          ? 'min-h-0 flex-1'
+          : 'shrink-0 border-l border-paper-300/70 bg-paper-50/24 shadow-[inset_1px_0_0_rgb(var(--z-bg)/0.25)]',
         commentsFocused ? 'ring-1 ring-inset ring-accent/18' : ''
       ].join(' ')}
     >
-      <PanelResizeHandle onStart={startResize} />
-      <div className="border-b border-paper-300/60 px-5 py-4">
-        <div className="flex items-center justify-between gap-3">
+      {!embedded && <PanelResizeHandle onStart={startResize} />}
+      <div className={`border-b border-paper-300/60 ${embedded ? 'px-4 py-2' : 'px-5 py-4'}`}>
+        <div data-side-row className="flex items-center justify-between gap-3">
           <div>
-            <div className="text-xs font-semibold uppercase tracking-[0.18em] text-ink-400">
-              Comments
-            </div>
-            <div className="mt-2 flex items-center gap-2 text-xs text-ink-500">
+            {!embedded && (
+              <div className="text-xs font-semibold uppercase tracking-[0.18em] text-ink-400">
+                Comments
+              </div>
+            )}
+            <div className={`${embedded ? '' : 'mt-2 '}flex items-center gap-2 text-xs text-ink-500`}>
               <Pill>{unresolved.length} open</Pill>
               <Pill>{resolved.length} resolved</Pill>
             </div>
@@ -264,7 +272,7 @@ export function CommentsPanel({
             <PlusIcon width={15} height={15} />
           </button>
         </div>
-        {vimMode && (
+        {vimMode && !embedded && (
           <div
             aria-hidden={!commentsFocused}
             className={[

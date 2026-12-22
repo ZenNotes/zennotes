@@ -1,4 +1,6 @@
 import type { LocalVaultRelocation } from './lib/workspace-relocation'
+import type { SidePanelId } from './lib/side-panel-fit'
+import { normalizeSidePanelId } from './lib/side-panel-tabs'
 import { captureNavigationContext } from './lib/navigation-context'
 import { normalizeHeadingStyles, withHeadingStyle, type HeadingLevel, type HeadingStyleProp } from './lib/heading-styles'
 import { runWorkspaceTransition, workspaceGeneration, workspaceWritesBlocked, isWorkspaceTransitionPending } from './lib/workspace-transition'
@@ -165,6 +167,7 @@ import {
   type TaskPriority as TaskLinePriority
 } from '@shared/tasklists'
 import { DEFAULT_THEME_ID, THEMES, type ThemeFamily, type ThemeMode } from './lib/themes'
+import { normalizeInterfaceStyle, type InterfaceStyle } from './lib/interface-style'
 import { isCustomThemeId } from './lib/custom-themes'
 import { customThemeSlugFromId, type CustomTheme } from '@shared/custom-themes'
 import type { Override } from '@shared/overrides'
@@ -396,6 +399,7 @@ function requestEditorFocus(options: { read?: boolean } = {}): void {
 const WORKSPACE_FILE_DEBOUNCE_MS = 1500
 const VALID_FAMILIES: ThemeFamily[] = [
   'apple',
+  'sage',
   'gruvbox',
   'catppuccin',
   'github',
@@ -629,13 +633,24 @@ export interface PeriodicNoteOpenOptions {
 const VALID_CALENDAR_WEEK_STARTS: CalendarWeekStart[] = ['monday', 'sunday', 'locale']
 
 /** The editor-pane right-side panels whose width the user can drag-resize. */
-export type RightPanelId = 'outline' | 'connections' | 'comments' | 'calendar' | 'timeline'
+export type RightPanelId =
+  | 'outline'
+  | 'connections'
+  | 'comments'
+  | 'calendar'
+  | 'timeline'
+  /** The minimal interface's side panel: the column with the tabs, and the
+   *  column of the pinned panel. One width each, so a tab moves nothing. */
+  | 'side'
+  | 'sidePinned'
 export interface PanelWidths {
   outline: number
   connections: number
   comments: number
   calendar: number
   timeline: number
+  side: number
+  sidePinned: number
 }
 export const MIN_RIGHT_PANEL_WIDTH = 200
 export const MAX_RIGHT_PANEL_WIDTH = 640
@@ -644,7 +659,9 @@ export const DEFAULT_PANEL_WIDTHS: PanelWidths = {
   connections: 288,
   comments: 360,
   calendar: 280,
-  timeline: 290
+  timeline: 290,
+  side: 300,
+  sidePinned: 280
 }
 
 function clampPanelWidth(px: number): number {
@@ -660,7 +677,9 @@ function normalizePanelWidths(value: unknown): PanelWidths {
     connections: pick('connections'),
     comments: pick('comments'),
     calendar: pick('calendar'),
-    timeline: pick('timeline')
+    timeline: pick('timeline'),
+    side: pick('side'),
+    sidePinned: pick('sidePinned')
   }
 }
 
@@ -824,12 +843,23 @@ interface Prefs {
   /** Collapse the dedicated note list column and render notes inside
    *  the sidebar tree (Obsidian "File Explorer" layout). */
   unifiedSidebar: boolean
+  /** The whole layout, or the minimal one (lib/interface-style.ts). */
+  interfaceStyle: InterfaceStyle
   /** Tint the sidebar surface a step darker than the main canvas. */
   darkSidebar: boolean
   showWindowTitleBar: boolean
   /** Show the bar along the bottom of the workspace (Cloud sync status and the
    *  note's stats). Off, it still shows while Cloud needs the user. */
   showStatusBar: boolean
+  /** The minimal interface keeps a note's tools behind one button; this is that
+   *  button pressed. Window state like the open side panels' widths, so it is not
+   *  a portable preference. */
+  noteToolsPinned: boolean
+  /** The minimal interface's side panel (lib/side-panel-tabs): the panel its
+   *  tabs showed last, null when only the pinned one was open, and the panel
+   *  that has a column of its own. Window state too. */
+  sidePanelTab: SidePanelId | null
+  pinnedSidePanel: SidePanelId | null
   hiddenNoteToolbarButtons: NoteToolbarButton[]
   /** Show disclosure arrows for collapsible sidebar folders and sections. */
   showSidebarChevrons: boolean
@@ -1484,9 +1514,13 @@ export const DEFAULT_PREFS: Prefs = {
   groupByKind: true,
   autoReveal: false,
   unifiedSidebar: true,
+  interfaceStyle: 'default',
   darkSidebar: true,
   showWindowTitleBar: true,
   showStatusBar: true,
+  noteToolsPinned: false,
+  sidePanelTab: null,
+  pinnedSidePanel: null,
   hiddenNoteToolbarButtons: [],
   showSidebarChevrons: true,
   collapsedFolders: [],
@@ -1802,6 +1836,10 @@ function normalizePrefs(p: Partial<Prefs>): Prefs {
     hiddenNoteToolbarButtons: normalizeHiddenNoteToolbarButtons(p.hiddenNoteToolbarButtons),
     showStatusBar:
       typeof p.showStatusBar === 'boolean' ? p.showStatusBar : DEFAULT_PREFS.showStatusBar,
+    interfaceStyle: normalizeInterfaceStyle(p.interfaceStyle),
+    noteToolsPinned: p.noteToolsPinned === true,
+    sidePanelTab: normalizeSidePanelId(p.sidePanelTab),
+    pinnedSidePanel: normalizeSidePanelId(p.pinnedSidePanel),
     darkSidebar:
       typeof p.darkSidebar === 'boolean'
         ? p.darkSidebar
@@ -3024,9 +3062,13 @@ function collectPrefs(s: {
   groupByKind: boolean
   autoReveal: boolean
   unifiedSidebar: boolean
+  interfaceStyle: InterfaceStyle
   darkSidebar: boolean
   showWindowTitleBar: boolean
   showStatusBar: boolean
+  noteToolsPinned: boolean
+  sidePanelTab: SidePanelId | null
+  pinnedSidePanel: SidePanelId | null
   hiddenNoteToolbarButtons: NoteToolbarButton[]
   showSidebarChevrons: boolean
   collapsedFolders: string[]
@@ -3162,6 +3204,10 @@ function collectPrefs(s: {
     groupByKind: s.groupByKind,
     autoReveal: s.autoReveal,
     unifiedSidebar: s.unifiedSidebar,
+    interfaceStyle: s.interfaceStyle,
+    noteToolsPinned: s.noteToolsPinned,
+    sidePanelTab: s.sidePanelTab,
+    pinnedSidePanel: s.pinnedSidePanel,
     darkSidebar: s.darkSidebar,
     showWindowTitleBar: s.showWindowTitleBar,
     showStatusBar: s.showStatusBar,
@@ -3667,6 +3713,10 @@ interface Store {
   vaultTextSearchDocked: boolean
   vaultTextSearchSeed: string
   savedPlacesOpen: boolean
+  /** The floating list of every tag (components/TagsPanel.tsx). */
+  tagsPanelOpen: boolean
+  /** What it hangs from; null finds the sidebar's Tags icon. */
+  tagsPanelAnchor: { left: number; top: number; bottom: number } | null
   commandPaletteOpen: boolean
   commandPaletteInitialMode: CommandPaletteInitialMode
   bufferPaletteOpen: boolean
@@ -3830,9 +3880,13 @@ interface Store {
   groupByKind: boolean
   autoReveal: boolean
   unifiedSidebar: boolean
+  interfaceStyle: InterfaceStyle
   darkSidebar: boolean
   showWindowTitleBar: boolean
   showStatusBar: boolean
+  noteToolsPinned: boolean
+  sidePanelTab: SidePanelId | null
+  pinnedSidePanel: SidePanelId | null
   hiddenNoteToolbarButtons: NoteToolbarButton[]
   showSidebarChevrons: boolean
   /** Manual (drag-to-reorder) note order for `noteSortOrder: 'manual'`, keyed
@@ -4143,6 +4197,8 @@ interface Store {
    *  open + focused. If `tag` is omitted, just opens the tab with the
    *  current selection. First open with a tag starts a fresh selection. */
   openTagView: (tag?: string) => Promise<void>
+  openTagsPanel: (anchor?: { left: number; top: number; bottom: number }) => void
+  closeTagsPanel: () => void
   /** Open the Tags view on exactly these tags, matching all of them, with
    *  `filter` in its filter box: the rest of a Search notes result, one
    *  keystroke away. */
@@ -4599,6 +4655,10 @@ interface Store {
   setGroupByKind: (on: boolean) => void
   setAutoReveal: (on: boolean) => void
   setUnifiedSidebar: (on: boolean) => void
+  setInterfaceStyle: (style: InterfaceStyle) => void
+  setNoteToolsPinned: (open: boolean) => void
+  setSidePanelTab: (id: SidePanelId | null) => void
+  setPinnedSidePanel: (id: SidePanelId | null) => void
   setDarkSidebar: (on: boolean) => void
   setShowWindowTitleBar: (on: boolean) => void
   setShowStatusBar: (on: boolean) => void
@@ -6971,6 +7031,8 @@ export const useStore = create<Store>((set, get) => {
   vaultTextSearchDocked: false,
   vaultTextSearchSeed: '',
   savedPlacesOpen: false,
+  tagsPanelOpen: false,
+  tagsPanelAnchor: null,
   commandPaletteOpen: false,
   commandPaletteInitialMode: 'main',
   bufferPaletteOpen: false,
@@ -7077,6 +7139,10 @@ export const useStore = create<Store>((set, get) => {
   groupByKind: loadPrefs().groupByKind,
   autoReveal: loadPrefs().autoReveal,
   unifiedSidebar: loadPrefs().unifiedSidebar,
+  interfaceStyle: loadPrefs().interfaceStyle,
+  noteToolsPinned: loadPrefs().noteToolsPinned,
+  sidePanelTab: loadPrefs().sidePanelTab,
+  pinnedSidePanel: loadPrefs().pinnedSidePanel,
   darkSidebar: loadPrefs().darkSidebar,
   showWindowTitleBar: loadPrefs().showWindowTitleBar,
   showStatusBar: loadPrefs().showStatusBar,
@@ -7406,6 +7472,9 @@ export const useStore = create<Store>((set, get) => {
     ;(document.activeElement as HTMLElement | null)?.blur?.()
     set({ focusedPanel: 'tags' })
   },
+
+  openTagsPanel: (anchor) => set({ tagsPanelOpen: true, tagsPanelAnchor: anchor ?? null }),
+  closeTagsPanel: () => set({ tagsPanelOpen: false, tagsPanelAnchor: null }),
 
   closeTagView: () => {
     const state = get()
@@ -11372,6 +11441,23 @@ export const useStore = create<Store>((set, get) => {
   },
   setShowStatusBar: (on) => {
     set({ showStatusBar: on })
+    savePrefs(collectPrefs(get()))
+  },
+  setNoteToolsPinned: (open) => {
+    set({ noteToolsPinned: open })
+    savePrefs(collectPrefs(get()))
+  },
+  setSidePanelTab: (id) => {
+    if (get().sidePanelTab === id) return
+    set({ sidePanelTab: id })
+    savePrefs(collectPrefs(get()))
+  },
+  setPinnedSidePanel: (id) => {
+    set({ pinnedSidePanel: id })
+    savePrefs(collectPrefs(get()))
+  },
+  setInterfaceStyle: (style) => {
+    set({ interfaceStyle: style })
     savePrefs(collectPrefs(get()))
   },
   setDarkSidebar: (on) => {

@@ -20,7 +20,9 @@ import {
 } from './lib/custom-themes'
 import { Sidebar } from './components/Sidebar'
 import { NoteList } from './components/NoteList'
-import { TitleBar } from './components/TitleBar'
+import { TitleBar, WindowControls } from './components/TitleBar'
+import { TagsPanel } from './components/TagsPanel'
+import { useMinimalInterface, useWindowButtonsOverPage } from './lib/use-interface-style'
 import { PromptHost } from './components/PromptHost'
 import { ConfirmHost } from './components/ConfirmHost'
 import { DatePickerHost } from './components/DatePickerHost'
@@ -410,6 +412,9 @@ function App(): JSX.Element {
   const textFont = useStore((s) => s.textFont)
   const monoFont = useStore((s) => s.monoFont)
   const darkSidebar = useStore((s) => s.darkSidebar)
+  const minimalInterface = useMinimalInterface()
+  const windowButtons = useWindowButtonsOverPage()
+  const tagsPanelOpen = useStore((s) => s.tagsPanelOpen)
   const colorHeadings = useStore((s) => s.colorHeadings)
   const headingStyles = useStore((s) => s.headingStyles)
   const indentSections = useStore((s) => s.indentSections)
@@ -811,6 +816,14 @@ function App(): JSX.Element {
     if (darkSidebar) html.setAttribute('data-dark-sidebar', '')
     else html.removeAttribute('data-dark-sidebar')
   }, [darkSidebar])
+
+  // The minimal interface: the stylesheet keys its quieter tabs, header tools
+  // and search field off this attribute; the components drop the bars.
+  useEffect(() => {
+    const html = document.documentElement
+    if (minimalInterface) html.dataset.interface = 'minimal'
+    else delete html.dataset.interface
+  }, [minimalInterface])
 
   // Color headings by level: the stylesheet keys the six heading colors off
   // this attribute, so the editor, Preview and hover previews all follow it.
@@ -1425,6 +1438,11 @@ function App(): JSX.Element {
           </Suspense>
         )}
       </div>
+      {windowButtons === 'right' && (
+        // After the page in the document, so its drag regions do not cover it.
+        <WindowControls className="fixed right-2 top-1 z-30" />
+      )}
+      {tagsPanelOpen && <TagsPanel />}
       {searchOpen && (
         <Suspense fallback={null}>
           <SearchPalette />

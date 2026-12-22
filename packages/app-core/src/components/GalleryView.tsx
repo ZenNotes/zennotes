@@ -582,7 +582,7 @@ export function GalleryView({ tabPath, isActive }: { tabPath: string; isActive: 
       aria-label={`Gallery of ${place}`}
       className="flex min-h-0 flex-1 flex-col bg-paper-100 text-ink-900 outline-none"
     >
-      <header className="glass-header flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2">
+      <header data-view-header className="glass-header flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2">
         <div className="flex min-w-0 items-center gap-2">
           <GalleryIcon className="h-4 w-4 shrink-0 text-ink-500" />
           <h2 className="truncate text-sm font-semibold text-ink-900" title={place}>

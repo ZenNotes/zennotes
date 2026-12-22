@@ -71,6 +71,7 @@ function monthLabel(d: Date): string {
 export function CalendarPanel({
   note,
   fitWidth,
+  embedded = false,
   onOpen,
   initialDate,
   focusAdd
@@ -82,6 +83,8 @@ export function CalendarPanel({
   /** Width to render at when the pane has less room than the width the user
    *  chose; see lib/side-panel-fit. (#805) */
   fitWidth?: number
+  /** In the minimal interface's side panel, which draws the frame and the name. */
+  embedded?: boolean
   /** Called once the calendar has opened a day, a week or a task's line, even
    *  a note that was already open, so a host that shows it as a sheet can put
    *  it away. Beside a note it stays open, so the pane passes none. */
@@ -555,7 +558,6 @@ export function CalendarPanel({
   // Vim keyboard control — active only while focus is inside the panel, so it
   // never intercepts keys meant for the editor. Mirrors the big calendar.
   useEffect(() => {
-    if (!dailyEnabled) return
     const handler = (e: KeyboardEvent): void => {
       const panel = panelRef.current
       const active = document.activeElement as HTMLElement | null
@@ -568,7 +570,9 @@ export function CalendarPanel({
         e.preventDefault()
         e.stopImmediatePropagation()
       }
-      const tasks = selectedDayTasks
+      // Without daily notes the day's tasks are not listed, and a key must not
+      // act on one nobody can see.
+      const tasks = dailyEnabled ? selectedDayTasks : []
       const cur = tasks[Math.min(activeTaskIndex, Math.max(0, tasks.length - 1))]
 
       if (e.metaKey || e.ctrlKey || e.altKey) return
@@ -643,7 +647,36 @@ export function CalendarPanel({
         s.editorViewRef?.focus()
         return
       }
-      if (e.key === 'a') {
+      // The two notes the header's Day and Week buttons open. Enter opens the
+      // day too, but the day's task when it has one.
+      if (e.key === 'o' && dailyEnabled) {
+        consume()
+        void openOrCreateDay(selectedDate, selectedIso)
+        return
+      }
+      if (weeklyEnabled && (e.key === 'w' || (e.key === 'Enter' && !dailyEnabled))) {
+        consume()
+        void handleWeekClick(selectedDate, selectedWeekIso)
+        return
+      }
+      if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+        const at = cur
+          ? panel.querySelector(`[data-cal-task="${CSS.escape(cur.id)}"]`)
+          : panel.querySelector(`[data-cal-day="${selectedIso}"]`)
+        if (!at) return
+        consume()
+        const rect = at.getBoundingClientRect()
+        at.dispatchEvent(
+          new MouseEvent('contextmenu', {
+            bubbles: true,
+            cancelable: true,
+            clientX: rect.left + 12,
+            clientY: rect.bottom
+          })
+        )
+        return
+      }
+      if (e.key === 'a' && dailyEnabled) {
         consume()
         requestAnimationFrame(() => addInputRef.current?.focus())
         return
@@ -676,10 +709,10 @@ export function CalendarPanel({
       }
 
       if (tasks.length > 0) {
-        if (e.key === 'Tab') {
+        if (e.key === 'Tab' || e.key === 'J' || e.key === 'K') {
           consume()
           const n = tasks.length
-          const dir = e.shiftKey ? -1 : 1
+          const dir = e.key === 'K' || (e.key === 'Tab' && e.shiftKey) ? -1 : 1
           setActiveTaskIndex((i) => (((Math.min(i, n - 1) + dir) % n) + n) % n)
           return
         }
@@ -767,7 +800,7 @@ export function CalendarPanel({
         case 'Enter':
           consume()
           if (cur) void openTaskAt(cur)
-          else void openOrCreateDay(selectedDate, selectedIso)
+          else if (dailyEnabled) void openOrCreateDay(selectedDate, selectedIso)
           return
         default:
           return
@@ -777,6 +810,9 @@ export function CalendarPanel({
     return () => window.removeEventListener('keydown', handler, true)
   }, [
     dailyEnabled,
+    weeklyEnabled,
+    selectedWeekIso,
+    handleWeekClick,
     vimMode,
     selectedDayTasks,
     activeTaskIndex,
@@ -918,16 +954,22 @@ export function CalendarPanel({
       data-calendar-panel
       aria-label="Calendar"
       tabIndex={0}
-      style={{ width: fitWidth ?? width }}
-      className="relative flex shrink-0 flex-col border-l border-paper-300/70 bg-paper-50/18 outline-none"
+      style={embedded ? undefined : { width: fitWidth ?? width }}
+      className={`relative flex flex-col outline-none ${
+        embedded
+          ? 'min-h-0 flex-1'
+          : 'shrink-0 border-l border-paper-300/70 bg-paper-50/18'
+      }`}
     >
-      <PanelResizeHandle onStart={startResize} />
+      {!embedded && <PanelResizeHandle onStart={startResize} />}
 
-      <div className="border-b border-paper-300/60 px-4 py-4">
-        <div className="text-xs font-medium uppercase tracking-[0.16em] text-ink-400">
-          Calendar
-        </div>
-        <div className="mt-2 flex items-center justify-between">
+      <div className={`border-b border-paper-300/60 px-4 ${embedded ? 'py-2.5' : 'py-4'}`}>
+        {!embedded && (
+          <div className="text-xs font-medium uppercase tracking-[0.16em] text-ink-400">
+            Calendar
+          </div>
+        )}
+        <div className={`${embedded ? '' : 'mt-2 '}flex items-center justify-between`}>
           <button
             type="button"
             onClick={() => setAnchor((a) => addMonths(a, -1))}
@@ -1010,7 +1052,10 @@ export function CalendarPanel({
                   'relative flex flex-col items-center rounded py-1 text-xs leading-tight transition-colors',
                   isActiveWeek
                     ? 'bg-accent font-semibold text-white'
-                    : 'text-ink-400 hover:bg-paper-200',
+                    : !dailyEnabled && weekIso === selectedWeekIso
+                      ? // With no days to select, the week is what the keys move.
+                        'bg-paper-200 font-semibold text-ink-900 ring-1 ring-inset ring-accent/60'
+                      : 'text-ink-400 hover:bg-paper-200',
                 ].join(' ')}
               >
                 {weekTasks > 0 && (
@@ -1181,7 +1226,7 @@ export function CalendarPanel({
                 if (e.key === 'Escape') {
                   e.stopPropagation()
                   if (addValue) setAddValue('')
-                  else e.currentTarget.blur()
+                  else panelRef.current?.focus({ preventScroll: true })
                 }
               }}
               placeholder={`Add a task for ${selectedDate.toLocaleDateString(undefined, {

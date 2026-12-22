@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { create } from 'zustand'
 
 /**
@@ -23,4 +24,17 @@ export const useHoveredLinkStore = create<HoveredLinkStore>((set, get) => ({
 /** Imperative setter for non-React callers (editor / preview DOM handlers). */
 export function setHoveredLink(href: string | null): void {
   useHoveredLinkStore.getState().setHref(href)
+}
+
+/**
+ * A target belongs to the note it was hovered in. The preview root stays
+ * mounted across a note switch, so nothing else clears it when the note
+ * changes under a resting pointer, or after a tap on a touch screen, which
+ * synthesizes mousemove but never mouseleave. Keyed on the path, not the
+ * note object: typing must not blank a hover. (#820)
+ */
+export function useClearHoveredLink(notePath: string | undefined): void {
+  useEffect(() => {
+    setHoveredLink(null)
+  }, [notePath])
 }

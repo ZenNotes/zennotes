@@ -14,6 +14,9 @@ import {
 import { resolveTypstPreambleFolder } from '../lib/typst-preamble'
 import { resolveTemplateFolder } from '@shared/template-folder'
 import { TagIcon, CloseIcon, DocumentIcon } from './icons'
+import { TagChipsLine } from './TagChipsLine'
+import { useMinimalInterface } from '../lib/use-interface-style'
+import { Button } from './ui/Button'
 import { ContextMenu, type ContextMenuItem } from './ContextMenu'
 import { TaggedBlockText } from './TaggedBlockText'
 import { advanceSequence, getKeymapBinding, type KeymapId } from '../lib/keymaps'
@@ -83,6 +86,9 @@ export function TagView(): JSX.Element {
   const keymapOverrides = useStore((s) => s.keymapOverrides)
   const vimMode = useStore((s) => s.vimMode)
   const amActive = useStore(isTagsViewActive)
+  // The minimal interface keeps the vault's tags in their panel, so here one
+  // header line says what is picked and the rest of the page is results.
+  const minimal = useMinimalInterface()
 
   const [filter, setFilter] = useState('')
   // The cursor follows a row's key, not its position: block rows fill in
@@ -456,10 +462,30 @@ export function TagView(): JSX.Element {
       onMouseDownCapture={() => useStore.getState().setFocusedPanel('tags')}
       onFocusCapture={() => useStore.getState().setFocusedPanel('tags')}
     >
-      <div className="flex items-center gap-2 border-b border-paper-300/50 px-4 py-3">
-        <TagIcon width={18} height={18} />
+      <div
+        data-view-header
+        className={
+          minimal
+            ? 'glass-header flex h-12 shrink-0 items-center gap-3 border-b border-paper-300/50 px-4'
+            : 'flex items-center gap-2 border-b border-paper-300/50 px-4 py-3'
+        }
+      >
+        {!minimal && <TagIcon width={18} height={18} />}
         <h1 className="text-sm font-semibold">Tags</h1>
-        <span className="ml-2 rounded bg-current/10 px-1.5 py-0.5 text-xs text-current/60">
+        {minimal && (
+          <TagChipsLine
+            tags={selectedTags}
+            onRemove={toggleTagSelection}
+            onMenu={(tag, x, y) => setTagMenu({ x, y, tag })}
+          />
+        )}
+        <span
+          className={
+            minimal
+              ? 'shrink-0 text-xs text-ink-500'
+              : 'ml-2 rounded bg-current/10 px-1.5 py-0.5 text-xs text-current/60'
+          }
+        >
           {matching.length} {matching.length === 1 ? 'note' : 'notes'}
           {matchingBlockCount > 0 &&
             ` · ${matchingBlockCount} ${matchingBlockCount === 1 ? 'block' : 'blocks'}`}
@@ -467,10 +493,16 @@ export function TagView(): JSX.Element {
         {tagBlocks.pending > 0 && (
           <span className="text-xs text-current/40">Finding tagged blocks…</span>
         )}
-        <div className="ml-auto flex items-center gap-2">
+        <div className={`flex items-center gap-2 ${minimal ? 'shrink-0' : 'ml-auto'}`}>
           {selectedTags.length >= 2 && (
             <div className="flex items-center gap-1" title="How multiple tags combine">
-              <span className="text-2xs font-semibold uppercase tracking-wider text-current/40">
+              <span
+                className={
+                  minimal
+                    ? 'text-xs text-ink-500'
+                    : 'text-2xs font-semibold uppercase tracking-wider text-current/40'
+                }
+              >
                 Match
               </span>
               <div className="flex overflow-hidden rounded-md ring-1 ring-paper-300/60">
@@ -521,7 +553,7 @@ export function TagView(): JSX.Element {
               }
               if (e.key === 'Enter' && !isImeComposing(e)) e.currentTarget.blur()
             }}
-            className="w-56 rounded-md border border-paper-300/60 bg-paper-200/60 px-2 py-1 text-xs outline-none focus:border-paper-400/70"
+            className={`${minimal ? 'w-36' : 'w-56'} rounded-md border border-paper-300/60 bg-paper-200/60 px-2 py-1 text-xs outline-none focus:border-paper-400/70`}
           />
           <button
             type="button"
@@ -537,7 +569,7 @@ export function TagView(): JSX.Element {
       {/* Tag chip strip — the single source of truth for what's in the
           result set. Click any chip to toggle; shows un-selected tags in
           a quieter style so the user can pick more without leaving. */}
-      {allTags.length > 0 && (
+      {!minimal && allTags.length > 0 && (
         <div className="space-y-2 border-b border-paper-300/50 px-4 py-2.5">
           {selectedTags.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
@@ -673,7 +705,21 @@ export function TagView(): JSX.Element {
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
         {selectedTags.length === 0 ? (
           <div className="px-6 py-10 text-center text-sm text-current/50">
-            Pick one or more tags above to see matching notes.
+            {minimal ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                data-tags-toggle
+                onClick={(e) => {
+                  const { left, top, bottom } = e.currentTarget.getBoundingClientRect()
+                  useStore.getState().openTagsPanel({ left, top, bottom })
+                }}
+              >
+                Find a tag
+              </Button>
+            ) : (
+              'Pick one or more tags above to see matching notes.'
+            )}
           </div>
         ) : rows.length === 0 ? (
           <div className="px-6 py-10 text-center text-sm text-current/50">
@@ -793,7 +839,7 @@ export function TagView(): JSX.Element {
             autoComplete="off"
           />
         </form>
-      ) : (
+      ) : minimal ? null : (
         <div className="border-t border-paper-300/50 px-4 py-1.5 text-xs text-current/40">
           {vimMode
             ? 'j/k move · {/} prev/next note · Enter/o open note or block · click chips to toggle · c clear tags · / filter · : command · :q close'

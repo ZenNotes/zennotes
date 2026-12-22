@@ -12,6 +12,7 @@
  * highlighted and auto-scrolled into view so users can orient at a
  * glance as they scroll through long notes.
  */
+import { focusPanel } from '../lib/pane-nav'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { NoteContent } from '@shared/ipc'
 import { parseOutline } from '../lib/outline'
@@ -23,6 +24,8 @@ interface Props {
   /** Width to render at when the pane has less room than the width the user
    *  chose; see lib/side-panel-fit. (#805) */
   fitWidth?: number
+  /** In the minimal interface's side panel, which draws the frame and the name. */
+  embedded?: boolean
   note: NoteContent
   /** 1-based line of the heading the host wants visually marked. */
   activeLine?: number | null
@@ -30,7 +33,7 @@ interface Props {
   onJump: (line: number) => void
 }
 
-export function OutlinePanel({ note, activeLine, onJump, fitWidth }: Props): JSX.Element {
+export function OutlinePanel({ note, activeLine, onJump, fitWidth, embedded = false }: Props): JSX.Element {
   const items = useMemo(() => parseOutline(note.body), [note.body])
   const [query, setQuery] = useState('')
   const activeItemRef = useRef<HTMLLIElement | null>(null)
@@ -71,15 +74,21 @@ export function OutlinePanel({ note, activeLine, onJump, fitWidth }: Props): JSX
     <section
       aria-label="Outline"
       data-outline-panel
-      style={{ width: fitWidth ?? width }}
-      className="relative flex shrink-0 flex-col border-l border-paper-300/70 bg-paper-50/18"
+      style={embedded ? undefined : { width: fitWidth ?? width }}
+      className={`relative flex flex-col ${
+        embedded
+          ? 'min-h-0 flex-1'
+          : 'shrink-0 border-l border-paper-300/70 bg-paper-50/18'
+      }`}
     >
-      <PanelResizeHandle onStart={startResize} />
-      <div className="border-b border-paper-300/60 px-4 py-4">
-        <div className="text-xs font-medium uppercase tracking-[0.16em] text-ink-400">
-          Outline
-        </div>
-        <div className="mt-2 text-xs text-ink-500">
+      {!embedded && <PanelResizeHandle onStart={startResize} />}
+      <div className={`border-b border-paper-300/60 px-4 ${embedded ? 'py-2.5' : 'py-4'}`}>
+        {!embedded && (
+          <div className="text-xs font-medium uppercase tracking-[0.16em] text-ink-400">
+            Outline
+          </div>
+        )}
+        <div className={`${embedded ? '' : 'mt-2 '}text-xs text-ink-500`}>
           {items.length === 0
             ? 'No headings yet. Add `#` to build an outline.'
             : `${items.length} heading${items.length === 1 ? '' : 's'}`}
@@ -87,9 +96,23 @@ export function OutlinePanel({ note, activeLine, onJump, fitWidth }: Props): JSX
         {items.length > 0 && (
           <input
             value={query}
+            data-outline-filter
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              // Enter and Down go to the headings it left, Escape clears it
+              // first; the outline then has the keyboard again.
+              if (e.key !== 'Escape' && e.key !== 'Enter' && e.key !== 'ArrowDown') return
+              if (e.nativeEvent.isComposing) return
+              e.preventDefault()
+              e.stopPropagation()
+              if (e.key === 'Escape' && query) setQuery('')
+              else {
+                setCursorIndex(0)
+                focusPanel('outline')
+              }
+            }}
             placeholder="Filter…"
-            className="mt-3 w-full rounded-md border border-paper-300/60 bg-paper-100 px-2 py-1 text-xs text-ink-900 outline-none placeholder:text-ink-400 focus:border-accent/60"
+            className={`${embedded ? 'mt-2' : 'mt-3'} w-full rounded-md border border-paper-300/60 bg-paper-100 px-2 py-1 text-xs text-ink-900 outline-none placeholder:text-ink-400 focus:border-accent/60`}
           />
         )}
       </div>

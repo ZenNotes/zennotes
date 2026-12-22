@@ -28,6 +28,28 @@ function CloudCard({ onSetUp }: { onSetUp: () => void }): JSX.Element {
   )
 }
 
+/** The window behind this one changes at once, so the button is its own preview. */
+function MinimalSwitch(): JSX.Element {
+  const minimal = useStore((s) => s.interfaceStyle === 'minimal')
+  const vimMode = useStore((s) => s.vimMode)
+  return (
+    <Button
+      variant={minimal ? 'secondary' : 'primary'}
+      data-whats-new-minimal=""
+      className="mt-2"
+      title={vimMode ? 'Or press m' : undefined}
+      onClick={toggleMinimal}
+    >
+      {minimal ? 'Switch back to Default' : 'Switch to Minimal'}
+    </Button>
+  )
+}
+
+function toggleMinimal(): void {
+  const { interfaceStyle, setInterfaceStyle } = useStore.getState()
+  setInterfaceStyle(interfaceStyle === 'minimal' ? 'default' : 'minimal')
+}
+
 function Highlights({ entry, showVersion }: { entry: WhatsNewEntry; showVersion: boolean }): JSX.Element {
   return (
     <section data-whats-new-version={entry.version}>
@@ -39,6 +61,7 @@ function Highlights({ entry, showVersion }: { entry: WhatsNewEntry; showVersion:
           <li key={item.title}>
             <div className="text-sm font-medium text-ink-900">{item.title}</div>
             <div className="text-sm leading-6 text-ink-500">{item.body}</div>
+            {item.action === 'minimal-interface' && <MinimalSwitch />}
           </li>
         ))}
       </ul>
@@ -50,7 +73,7 @@ function Highlights({ entry, showVersion }: { entry: WhatsNewEntry; showVersion:
  * What's New: opened by the first launch after every update, and from the
  * palette and `:whatsnew` (lib/whats-new.ts holds the entries and the rules).
  * Escape, Enter on Close, or the backdrop close it. The arrows scroll it, and
- * j / k in Vim mode.
+ * j / k in Vim mode, where m also presses the Minimal button.
  */
 export default function WhatsNewModal(): JSX.Element | null {
   const view = useStore((s) => s.whatsNew)
@@ -60,6 +83,9 @@ export default function WhatsNewModal(): JSX.Element | null {
   const bodyRef = useRef<HTMLDivElement | null>(null)
   if (!view) return null
 
+  const offersMinimal = view.entries.some((entry) =>
+    entry.highlights.some((item) => item.action === 'minimal-interface')
+  )
   const setUpCloud = (): void => {
     close()
     requestSettingsTarget('cloud')
@@ -68,6 +94,11 @@ export default function WhatsNewModal(): JSX.Element | null {
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>): void => {
     if (e.metaKey || e.ctrlKey || e.altKey) return
+    if (vimMode && e.key === 'm' && !e.repeat && offersMinimal) {
+      e.preventDefault()
+      toggleMinimal()
+      return
+    }
     const down = e.key === 'ArrowDown' || (vimMode && e.key === 'j')
     const up = e.key === 'ArrowUp' || (vimMode && e.key === 'k')
     if (!down && !up) return

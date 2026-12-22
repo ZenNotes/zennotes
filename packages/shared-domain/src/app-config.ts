@@ -179,6 +179,7 @@ export const PORTABLE_DEFAULTS: Record<PortablePrefKey, unknown> = {
   themeMode: 'dark',
   enabledOverrides: {},
   themeTweaks: {},
+  interfaceStyle: 'default',
   darkSidebar: true,
   showWindowTitleBar: true,
   showStatusBar: true,

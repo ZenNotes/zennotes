@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 // Windows checks the source out with CRLF.
-const source = readFileSync(new URL('./EditorPane.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+const source = readFileSync(new URL('./IconBtn.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
 
 describe('the pane toolbar buttons', () => {
   it('drop their highlight at once when a panel closes', () => {

@@ -2075,6 +2075,34 @@ describe('window title bar preference (#754)', () => {
   })
 })
 
+describe('interface style and theme family across a restart', () => {
+  it('defaults to the full layout, keeps minimal, and refuses anything else', async () => {
+    installZen()
+    const { useStore } = await loadStore()
+    expect(useStore.getState().interfaceStyle).toBe('default')
+    useStore.getState().setInterfaceStyle('minimal')
+    vi.resetModules()
+    expect((await import('./store')).useStore.getState().interfaceStyle).toBe('minimal')
+
+    localStorage.setItem('zen:prefs:v2', JSON.stringify({ interfaceStyle: 'tiny' }))
+    vi.resetModules()
+    expect((await import('./store')).useStore.getState().interfaceStyle).toBe('default')
+  })
+
+  // The store keeps its own list of families: Sage was in the registry and in
+  // Settings but not there, so picking it lasted until the next launch.
+  it('keeps every built-in theme family', async () => {
+    installZen()
+    await loadStore()
+    const { THEMES } = await import('./lib/themes')
+    for (const family of new Set(THEMES.map((theme) => theme.family))) {
+      localStorage.setItem('zen:prefs:v2', JSON.stringify({ themeFamily: family }))
+      vi.resetModules()
+      expect((await import('./store')).useStore.getState().themeFamily).toBe(family)
+    }
+  }, 30_000)
+})
+
 describe('pdfExportUseTheme — theme in PDF export', () => {
   it('defaults off and round-trips through persistence', async () => {
     installZen()

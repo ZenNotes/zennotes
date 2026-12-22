@@ -78,6 +78,7 @@ export const PORTABLE_PREF_KEYS = [
   'themeMode',
   'enabledOverrides',
   'themeTweaks',
+  'interfaceStyle',
   'darkSidebar',
   'showWindowTitleBar',
   'showStatusBar',

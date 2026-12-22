@@ -116,6 +116,7 @@ describe('TOML serialization', () => {
       editorLineHeight: 1.6,
       themeFamily: 'nord',
       themeMode: 'dark',
+      interfaceStyle: 'minimal',
       showWindowTitleBar: false,
       showStatusBar: false,
       autoPairs: false,
@@ -162,6 +163,8 @@ describe('TOML serialization', () => {
     expect(round.themeFamily).toBe('nord')
     expect(text).toContain('show_window_title_bar = false')
     expect(round.showWindowTitleBar).toBe(false)
+    expect(text).toMatch(/\[appearance\][^[]*\ninterface = "minimal"/)
+    expect(round.interfaceStyle).toBe('minimal')
     // Piotr's status bar switch travels as [appearance].show_status_bar.
     expect(text).toMatch(/\[appearance\][^[]*show_status_bar = false/)
     expect(round.showStatusBar).toBe(false)

@@ -1451,6 +1451,7 @@ export function TasksView(): JSX.Element {
           and "scanning…" appearing pushed Refresh and Close off the edge. */}
       <div
         data-tasks-header
+        data-view-header
         className="flex flex-wrap items-center gap-2 whitespace-nowrap border-b border-paper-300/45 px-4 py-3"
       >
         <CheckSquareIcon width={18} height={18} className="shrink-0" />

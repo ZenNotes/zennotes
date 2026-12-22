@@ -7,6 +7,7 @@
  * app-level keyboard shortcuts) live here. Per-pane concerns (CM view,
  * tabs, toolbar, drag-drop zones) live in `EditorPane.tsx`.
  */
+import { toggleSidePanelFromKeyboard } from "../lib/side-panel-keys";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { EditorView } from "@codemirror/view";
 import { Vim, getCM } from "@replit/codemirror-vim";
@@ -87,6 +88,8 @@ import {
   externalFileLink,
   openExternalFileLink,
 } from "../lib/external-file-link";
+import { useMinimalInterface } from "../lib/use-interface-style";
+import { useClearHoveredLink, useHoveredLinkStore } from "../lib/hovered-link";
 import { StatusBar } from "./StatusBar";
 import { cloudSyncNeedsUser, useCloudSyncStatusStore } from "../lib/cloud-auto-sync";
 import { statusBarVisible } from "../lib/status-bar-visibility";
@@ -1345,6 +1348,19 @@ function registerVimNoteCommands(): void {
   Vim.defineEx("notetoolbar", "notetoolbar", () => {
     window.dispatchEvent(new Event("zen:customize-note-toolbar"));
   });
+  // The minimal interface's side panel: `:sidepanel` shows or hides it, and
+  // `:pinpanel` gives the panel it shows a column of its own, or takes it back.
+  Vim.defineEx("sidepanel", "sidepanel", () => {
+    toggleSidePanelFromKeyboard();
+  });
+  Vim.defineEx("pinpanel", "pinpanel", () => {
+    window.dispatchEvent(new Event("zen:pin-side-panel"));
+  });
+  // `:notetools` keeps the minimal interface's note tools open, or tucks them away.
+  Vim.defineEx("notetools", "notetools", () => {
+    const state = useStore.getState();
+    state.setNoteToolsPinned(!state.noteToolsPinned);
+  });
   Vim.defineEx("toggletables", "toggletables", () => {
     window.dispatchEvent(new Event("zen:toggle-table-rendering"));
   });
@@ -1943,7 +1959,10 @@ export function Editor(): JSX.Element {
   const cloudSyncVisible = useCloudSyncStatusStore(
     (state) => state.phase !== "hidden",
   );
-  const showStatusBar = useStore((s) => s.showStatusBar);
+  const minimal = useMinimalInterface();
+  // The minimal interface keeps the note's figures in its header and Cloud's
+  // beside the vault name, so there the bar is only for what needs an answer.
+  const showStatusBar = useStore((s) => s.showStatusBar) && !minimal;
   const cloudNeedsUser = useCloudSyncStatusStore(cloudSyncNeedsUser);
   const statusBarShown = statusBarVisible({
     zenMode,
@@ -1967,12 +1986,30 @@ export function Editor(): JSX.Element {
   }, [vimInsertEscape]);
 
   return (
-    <section className="flex min-w-0 flex-1 flex-col">
+    <section className="relative flex min-w-0 flex-1 flex-col">
       <div className="flex min-h-0 min-w-0 flex-1">
         <PaneTreeView node={paneLayout} />
       </div>
       {statusBarShown && <StatusBar note={activeNote} />}
+      {minimal && !statusBarShown && !zenMode && (
+        <HoveredLinkPill notePath={activeNote?.path} />
+      )}
     </section>
+  );
+}
+
+/** Where the link under the pointer leads, when no status bar says it. */
+function HoveredLinkPill({ notePath }: { notePath: string | undefined }): JSX.Element | null {
+  const href = useHoveredLinkStore((s) => s.href);
+  useClearHoveredLink(notePath);
+  if (!href) return null;
+  return (
+    <div
+      data-hovered-link
+      className="pointer-events-none absolute bottom-2 left-2 z-20 max-w-[60%] truncate rounded-md border border-paper-300 bg-paper-50 px-2 py-1 font-mono text-xs text-ink-600 shadow-panel"
+    >
+      {href}
+    </div>
   );
 }
 

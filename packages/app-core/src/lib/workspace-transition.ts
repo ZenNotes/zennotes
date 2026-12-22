@@ -23,6 +23,7 @@ export async function runWorkspaceTransition(work: () => Promise<void>, silentIf
   useStore.setState({
     workspaceTransitioning: true,
     savedPlacesOpen: false,
+    tagsPanelOpen: false,
     vaultTextSearchOpen: false,
     vaultTextSearchDocked: false,
     vaultTextSearchSeed: '',

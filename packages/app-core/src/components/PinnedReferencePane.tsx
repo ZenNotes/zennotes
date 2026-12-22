@@ -46,6 +46,8 @@ import { syntaxHighlighting, HighlightStyle, defaultHighlightStyle } from '@code
 import { tags as t } from '@lezer/highlight'
 import { autocompletion } from '@codemirror/autocomplete'
 import { useStore } from '../store'
+import { WINDOW_CONTROLS_WIDTH } from '../lib/interface-style'
+import { useMinimalInterface, useWindowButtonsOverPage } from '../lib/use-interface-style'
 import { revealNoteInSidebar } from '../lib/sidebar-focus'
 import type { LineNumberMode } from '../store'
 import { livePreviewPlugin } from '../lib/cm-live-preview'
@@ -157,6 +159,11 @@ export function buildReferenceKeymap(vimMode: boolean, overrides: KeymapOverride
 
 export function PinnedReferencePane(): JSX.Element | null {
   const globalRefPath = useStore((s) => s.pinnedRefPath)
+  // Only the minimal interface puts this header at the window's top edge.
+  const minimal = useMinimalInterface()
+  const windowButtons = useWindowButtonsOverPage()
+  const dragsWindow = minimal && windowButtons !== null
+  const underWindowButtons = windowButtons === 'right'
   const globalRefKind = useStore((s) => s.pinnedRefKind)
   const noteRefs = useStore((s) => s.noteRefs)
   const selectedPath = useStore((s) => s.selectedPath)
@@ -540,7 +547,12 @@ export function PinnedReferencePane(): JSX.Element | null {
             <div className="absolute -left-1 top-0 h-full w-[9px]" />
           </div>
 
-          <header className="glass-header flex h-12 shrink-0 items-center justify-between gap-2 border-b border-paper-300/70 px-3">
+          <header
+            className={`glass-header flex h-12 shrink-0 items-center justify-between gap-2 border-b border-paper-300/70 px-3${
+              dragsWindow ? ' drag-region' : ''
+            }`}
+            style={underWindowButtons ? { paddingRight: WINDOW_CONTROLS_WIDTH } : undefined}
+          >
             <button
               type="button"
               title={isAsset ? `Reveal ${title} in files` : `Reveal ${title} in the sidebar`}

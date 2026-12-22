@@ -301,13 +301,18 @@ const SCALAR_FIELDS: Partial<Record<PortablePrefKey, ScalarFieldMap>> = {
     section: 'appearance',
     tomlKey: 'theme_family',
     comment:
-      'apple | gruvbox | catppuccin | github | solarized | one | nord | tokyo-night | kanagawa | black-metal | custom'
+      'apple | sage | gruvbox | catppuccin | github | solarized | one | nord | tokyo-night | kanagawa | black-metal | custom'
   },
   themeMode: { section: 'appearance', tomlKey: 'theme_mode', comment: 'light | dark | auto' },
   themeId: {
     section: 'appearance',
     tomlKey: 'theme_id',
     comment: 'resolved theme id; normally set automatically from family + mode'
+  },
+  interfaceStyle: {
+    section: 'appearance',
+    tomlKey: 'interface',
+    comment: 'default | minimal: minimal gives the bars around the page back to the page'
   },
   darkSidebar: {
     section: 'appearance',
