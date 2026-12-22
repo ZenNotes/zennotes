@@ -52,10 +52,12 @@ export function formulaCompletionAt(text: string, caret: number, fields: DbField
   const { quoted, bracket, call, argument } = contextAt(before)
   if (quoted) return null
   const wholeColumn = call !== null && formulaListArgument(call, argument)
+  // The row id every database carries is hidden, and first in the file.
+  const ordered = [...fields.filter((f) => !f.hidden), ...fields.filter((f) => f.hidden)]
   const columns = (query: string, thisRow: boolean): FormulaSuggestion[] => {
     const q = query.trim().toLowerCase()
-    const starts = fields.filter((f) => f.name.toLowerCase().startsWith(q))
-    const holds = fields.filter((f) => !starts.includes(f) && f.name.toLowerCase().includes(q))
+    const starts = ordered.filter((f) => f.name.toLowerCase().startsWith(q))
+    const holds = ordered.filter((f) => !starts.includes(f) && f.name.toLowerCase().includes(q))
     return [...starts, ...holds].map((field) => ({
       key: `field:${field.id}`,
       label: field.name,

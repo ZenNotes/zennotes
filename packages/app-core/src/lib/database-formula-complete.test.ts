@@ -39,6 +39,10 @@ describe('formulaCompletionAt', () => {
   it('escapes a name that holds brackets', () => {
     expect(complete('=cost|')).toBe("=[@Cost '[EUR']]|")
   })
+  it('offers hidden columns, such as the row id, last', () => {
+    const id: DbField = { id: 'id', name: 'id', type: 'text', hidden: true }
+    expect(formulaCompletionAt('=[', 2, [id, ...fields])?.items.map((i) => i.label)).toEqual(['Budget', 'Actual', 'Cost [EUR]', 'id'])
+  })
   it('offers nothing in quotes, in plain text or past a finished reference', () => {
     expect(complete('="bud|')).toBeNull()
     expect(complete('bud|')).toBeNull()

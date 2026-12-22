@@ -127,6 +127,20 @@ describe('public shell navigation', () => {
     expect(useStore.getState().activeNote?.body).toBe(original.get('two.md'))
   })
 
+  it('says why a database with no data.csv cannot open, and keeps Home', async () => {
+    const { useStore, openNote, goHome } = await setup()
+    const { useToastStore } = await import('./lib/toast')
+    ;(window.zen as unknown as Record<string, unknown>).openDatabase = async () => null
+    await openNote('one.md')
+    goHome()
+    await openNote('zen://database/inbox%2FEmpty.base%2Fdata.csv')
+    expect(useToastStore.getState().toasts.map((t) => t.message)).toEqual([
+      '“Empty” can’t be opened because Empty.base has no data.csv.'
+    ])
+    const state = useStore.getState()
+    expect(findLeaf(state.paneLayout, state.activePaneId)).toMatchObject({ tabs: ['one.md'], activeTab: null })
+  })
+
   it('removes the Home guard when its shell unmounts', async () => {
     const { useStore, openNote, goHome, installHomeGuard } = await setup()
     const dispose = installHomeGuard()

@@ -556,11 +556,18 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
   }, [active])
 
   // When an inline edit ends (Esc/Enter blurs the input to <body>), return
-  // focus to the grid so motions resume. Skip if the user clicked elsewhere.
+  // focus to the grid so motions resume. Skip if the user clicked elsewhere:
+  // a press on another field ends the edit while focus is still on its way
+  // there, with <body> active, and focusing the grid then cancels the move.
+  const focusGoesTo = useRef<EventTarget | null>(null)
   useEffect(() => {
     if (prevEditing.current && !editing) {
       const a = document.activeElement
-      if (a === document.body || (gridRef.current && a && gridRef.current.contains(a))) {
+      const next = focusGoesTo.current
+      const toField = next instanceof HTMLElement && next.isConnected && !!next.closest('input, textarea')
+      if (toField) {
+        // The field it is going to keeps the keyboard.
+      } else if (a === document.body || (gridRef.current && a && gridRef.current.contains(a))) {
         gridRef.current?.focus({ preventScroll: true })
       }
     }
@@ -1144,6 +1151,9 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
         role="grid"
         data-zen-db-grid
         onKeyDown={onGridKeyDown}
+        onBlurCapture={(e) => {
+          focusGoesTo.current = e.relatedTarget
+        }}
         // The grid is this pane's content region — mark it as the focused
         // 'editor' panel so vim pane navigation (Ctrl+W k → tabs, Ctrl+W h/l →
         // adjacent pane) treats it like the editor on every other surface.

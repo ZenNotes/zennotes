@@ -1,3 +1,4 @@
+import { csvPathFromDatabaseTab } from '@shared/databases'
 import { captureNavigationContext } from './lib/navigation-context'
 import { useStore } from './store'
 import { activeTabWasPicked, findLeaf, updateLeaf } from './lib/pane-layout'
@@ -13,6 +14,10 @@ export function openNote(path: string, options?: { mode?: PaneMode }): Promise<v
       ...(state.keepViewModeAcrossNotes ? { paneStickyModes: { ...state.paneStickyModes, [state.activePaneId]: mode } } : {})
     }))
   }
+  // A phone's Browse list opens a database by its tab path, straight past the
+  // check that says why one with no data.csv has nothing to show (#1187).
+  const csvPath = csvPathFromDatabaseTab(path)
+  if (csvPath) return useStore.getState().openDatabase(csvPath)
   return useStore.getState().selectNote(path)
 }
 

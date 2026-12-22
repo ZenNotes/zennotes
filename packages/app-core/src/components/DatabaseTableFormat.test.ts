@@ -432,6 +432,26 @@ describe('editing in place', () => {
     expect(inFlow(td(0, 1))).toBe('$2,400.00')
   })
 
+  // The browser ends the edit while focus is still on its way to the pressed
+  // field; the grid taking it there left the bar without the keyboard.
+  it('leaves the keyboard to the formula bar when a press there ends the edit', async () => {
+    await show()
+    await click(td(0, 1).querySelector('button')!)
+    await type(td(0, 1).querySelector('input')!, '2500')
+    // As a browser does it on a press: nothing is focused while the edit ends,
+    // and the event names the field the focus is on its way to.
+    const input = td(0, 1).querySelector('input')!
+    const hide = (e: Event): void => e.stopImmediatePropagation()
+    window.addEventListener('focusout', hide, true)
+    input.blur()
+    window.removeEventListener('focusout', hide, true)
+    expect(document.activeElement).toBe(document.body)
+    const taken = vi.spyOn(grid(), 'focus')
+    await act(async () => void input.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: bar() })))
+    expect(td(0, 1).querySelector('input')).toBeNull()
+    expect(taken).not.toHaveBeenCalled()
+  })
+
   it('keeps the column name under its rename field', async () => {
     await show()
     await press('ArrowUp')
