@@ -3,7 +3,8 @@ import {
   normalizeLinkSettings,
   normalizeWikilinkOrder,
   orderWikilinkParts,
-  resolveWikilinkOrder
+  resolveWikilinkOrder,
+  sayLinks
 } from './wikilink-order'
 
 describe('wikilink order settings (#1189)', () => {
@@ -29,6 +30,18 @@ describe('wikilink order settings (#1189)', () => {
     expect(resolveWikilinkOrder({ links: 'alias-target' })).toBe('target-alias')
     expect(resolveWikilinkOrder({})).toBe('target-alias')
     expect(resolveWikilinkOrder(null)).toBe('target-alias')
+  })
+})
+
+describe('sayLinks', () => {
+  it('always sends links to a server, {} at the default', () => {
+    const settings: { favorites: string[]; links?: { wikilinkOrder?: 'alias-target' } } = {
+      favorites: []
+    }
+    expect(sayLinks(settings)).toEqual({ favorites: [], links: {} })
+    expect(sayLinks({ links: { wikilinkOrder: 'alias-target' as const } })).toEqual({
+      links: { wikilinkOrder: 'alias-target' }
+    })
   })
 })
 

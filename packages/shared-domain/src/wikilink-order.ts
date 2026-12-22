@@ -33,6 +33,14 @@ export function normalizeLinkSettings(
   return order === 'alias-target' ? { wikilinkOrder: order } : undefined
 }
 
+/** Settings as a server is sent them. The default order is stored as no key
+ *  at all, which a server cannot tell from an app that does not know the key;
+ *  so `links` is always sent, `{}` at the default, and a server that finds it
+ *  missing keeps the order it has (the shape of `sayOneLine`). */
+export function sayLinks<T extends { links?: { wikilinkOrder?: WikilinkOrder } }>(settings: T): T {
+  return { ...settings, links: settings.links ?? {} }
+}
+
 /** The order in effect for a vault's settings (as read off vault.json,
  *  normalized or not). */
 export function resolveWikilinkOrder(

@@ -728,6 +728,8 @@ export interface VaultSettings {
    * `[[label|note]]`. Stored only when it is not the default. Normalized by
    * `normalizeLinkSettings` in shared-domain; a self-hosted server that does
    * not say `supportsWikilinkOrder` drops it, so the row stays hidden there.
+   * The remote clients always send it to a server (`sayLinks`), `{}` at the
+   * default, since a server keeps the order it has when the key is missing.
    */
   links?: { wikilinkOrder?: 'target-alias' | 'alias-target' }
   /**
