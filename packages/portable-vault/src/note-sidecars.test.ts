@@ -192,3 +192,33 @@ test('a folder deleted on the phone does not block renaming another folder onto 
   assertCarried(s.fs, s.note, 'Notes/Gone/One.md')
   assert.equal(s.fs.files.has(created('Notes/Gone/Old.md')), false)
 })
+
+for (const rootMode of [false, true]) {
+  test(`archiving a folder carries its notes and sidecars, and brings them back (#1188, root=${rootMode})`, async () => {
+    const s = fixture(rootMode)
+    await s.vault.moveFolder('inbox', 'Work', 'archive')
+    assertCarried(s.fs, s.note, 'Old/Work/One.md')
+    assert.equal(s.fs.text(s.note) ?? null, null)
+    await s.vault.moveFolder('archive', 'Work', 'inbox')
+    assertCarried(s.fs, 'Old/Work/One.md', s.note)
+  })
+}
+
+test('a folder joins the notes already archived from it, and both of a clash stay (#1188)', async () => {
+  const s = fixture()
+  s.fs.put('Old/Work/One.md', 'older')
+  s.fs.put('Old/Work/Two.md', 'two')
+  assert.deepEqual(await s.vault.moveFolder('inbox', 'Work', 'archive'), [
+    { from: 'Notes/Work/One.md', to: 'Old/Work/One 2.md', directory: false }
+  ])
+  assertCarried(s.fs, s.note, 'Old/Work/One 2.md')
+  assert.equal(s.fs.text('Old/Work/One.md'), 'older')
+  assert.equal(await s.fs.exists('Notes/Work'), false)
+})
+
+test('a refused folder archive leaves every file where it was (#1188)', async () => {
+  const s = fixture()
+  s.fs.failMove = (from) => from.startsWith('.zennotes/note-metadata')
+  await assert.rejects(s.vault.moveFolder('inbox', 'Work', 'archive'), /Provider refused move/)
+  assert.deepEqual(snapshot(s.fs), s.original)
+})

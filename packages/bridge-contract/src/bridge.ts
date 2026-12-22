@@ -28,6 +28,7 @@ import type {
   ExternalFileContent,
   ExternalFileLink,
   FolderEntry,
+  FolderMoveStep,
   ImportedAsset,
   LinkMetadata,
   LocalVaultEntry,
@@ -175,6 +176,9 @@ export interface ZenCapabilities {
   /** The host keeps vault.json's `oneLine.folder` through a settings save, so
    *  the journal can be renamed. Only an explicit false hides that. */
   supportsOneLineFolder?: boolean
+  /** The host can move a whole folder between the notes area and the Archive
+   *  (`moveFolder`, #1188). The web client says what its server says. */
+  supportsFolderMove?: boolean
   supportsCustomCodeLanguages?: boolean
   /** Local desktop support, or a web client paired with a server that owns
    *  workflow files and journalled apply/undo. */
@@ -572,6 +576,9 @@ export interface ZenBridge {
   createFolder(folder: NoteFolder, subpath: string): Promise<void>
   renameFolder(folder: NoteFolder, oldSubpath: string, newSubpath: string): Promise<string>
   deleteFolder(folder: NoteFolder, subpath: string): Promise<void>
+  /** Move a folder to the same path in another area (notes and Archive only),
+   *  merging into a folder already there. Only with `supportsFolderMove`. */
+  moveFolder?(folder: NoteFolder, subpath: string, target: NoteFolder): Promise<FolderMoveStep[]>
   duplicateFolder(folder: NoteFolder, subpath: string): Promise<string>
   revealFolder(folder: NoteFolder, subpath: string): Promise<void>
   /** Open the original target directory of a symlinked folder in the OS file manager. */

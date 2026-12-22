@@ -463,6 +463,11 @@ export class DesktopCloudSyncRepository implements CloudSyncRepository {
     }
   }
 
+  /** `rmdir` takes only an empty directory, and never a link to one. */
+  async removeFolderIfEmpty(relPath: string): Promise<void> {
+    await fs.rmdir(this.resolve(relPath))
+  }
+
   private async walk(
     absoluteDirectory: string,
     relativeDirectory: string,

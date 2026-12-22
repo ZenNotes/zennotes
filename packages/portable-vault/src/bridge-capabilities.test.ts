@@ -19,6 +19,7 @@ describe('the portable bridge\'s capabilities', () => {
     assert.equal(capabilities.supportsRemoteWorkspace, true)
     assert.equal(capabilities.supportsLocalFilesystemPickers, true)
     assert.equal(capabilities.supportsCustomTemplates, true)
+    assert.equal(capabilities.supportsFolderMove, true)
     assert.equal(capabilities.supportsCustomCodeLanguages, false)
     assert.equal(capabilities.supportsUpdater, false)
   })

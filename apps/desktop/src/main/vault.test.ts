@@ -1,5 +1,5 @@
 import { promises as fsPromises } from 'node:fs'
-import { chmod, mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdtemp, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -35,6 +35,7 @@ import {
   rememberLocalVault,
   purgeDeletedAsset,
   renameAsset,
+  moveFolder,
   renameFolder,
   renameLocalVault,
   deleteFolder,
@@ -2415,5 +2416,71 @@ describe('a table link with an escaped pipe', () => {
     invalidateNoteMetaCache(root)
     const note = (await listNotes(root)).find((n) => n.path === rel)
     expect(note?.wikilinks).toEqual(['C'])
+  })
+})
+
+describe('moveFolder: a whole folder to the Archive and back (#1188)', () => {
+  const put = async (root: string, rel: string, body: string): Promise<void> => {
+    await mkdir(path.dirname(path.join(root, rel)), { recursive: true })
+    await writeFile(path.join(root, rel), body, 'utf8')
+  }
+  const read = (root: string, rel: string): Promise<string | null> =>
+    readFile(path.join(root, rel), 'utf8').catch(() => null)
+
+  it.each([
+    ['inbox', 'inbox/'],
+    ['root', '']
+  ] as const)('carries the files, comments and settings (%s)', async (primaryNotesLocation, prefix) => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'zennotes-move-folder-'))
+    await setVaultSettings(root, {
+      ...(await getVaultSettings(root)),
+      primaryNotesLocation,
+      systemFolderPaths: { archive: 'Old' },
+      folderIcons: { 'inbox:Work': 'star' } as never,
+      tasks: { excludedFolders: [`${prefix}Work/Sub`] } as never
+    })
+    await put(root, `${prefix}Work/Plan.md`, 'plan')
+    await put(root, `${prefix}Work/Sub/pic.png`, 'png')
+    await put(root, `.zennotes/comments/${prefix}Work/Plan.md.comments.json`, 'c')
+
+    expect(await moveFolder(root, 'inbox', 'Work', 'archive')).toEqual([
+      { from: `${prefix}Work`, to: 'Old/Work', directory: true }
+    ])
+    expect(await read(root, 'Old/Work/Plan.md')).toBe('plan')
+    expect(await read(root, 'Old/Work/Sub/pic.png')).toBe('png')
+    expect(await read(root, '.zennotes/comments/Old/Work/Plan.md.comments.json')).toBe('c')
+    expect(await read(root, `${prefix}Work/Plan.md`)).toBeNull()
+    const archived = await getVaultSettings(root)
+    expect(archived.folderIcons).toEqual({ 'archive:Work': 'star' })
+    expect(archived.tasks?.excludedFolders).toEqual(['Old/Work/Sub'])
+
+    await moveFolder(root, 'archive', 'Work', 'inbox')
+    expect(await read(root, `${prefix}Work/Plan.md`)).toBe('plan')
+    expect((await getVaultSettings(root)).folderIcons).toEqual({ 'inbox:Work': 'star' })
+  })
+
+  it('merges with notes archived earlier, replacing none', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'zennotes-move-folder-merge-'))
+    await put(root, 'inbox/Work/Plan.md', 'live')
+    await put(root, 'inbox/Work/New.md', 'new')
+    await put(root, 'archive/Work/Plan.md', 'old')
+    await moveFolder(root, 'inbox', 'Work', 'archive')
+    expect(await read(root, 'archive/Work/Plan.md')).toBe('old')
+    expect(await read(root, 'archive/Work/Plan 2.md')).toBe('live')
+    expect(await read(root, 'archive/Work/New.md')).toBe('new')
+    await expect(readdir(path.join(root, 'inbox/Work'))).rejects.toThrow()
+  })
+
+  it('refuses the top folder, other areas, an escape and a reserved name', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'zennotes-move-folder-refuse-'))
+    await setVaultSettings(root, { ...(await getVaultSettings(root)), primaryNotesLocation: 'root' })
+    await put(root, 'archive/quick/A.md', 'a')
+    await put(root, 'Work/A.md', 'a')
+    await expect(moveFolder(root, 'inbox', '', 'archive')).rejects.toThrow('top-level')
+    await expect(moveFolder(root, 'inbox', 'Work', 'trash')).rejects.toThrow('only move between')
+    await expect(moveFolder(root, 'inbox', '../out', 'archive')).rejects.toThrow()
+    await expect(moveFolder(root, 'archive', 'quick', 'inbox')).rejects.toThrow('reserved name')
+    await expect(moveFolder(root, 'inbox', 'archive/quick', 'archive')).rejects.toThrow('reserved name')
+    expect(await read(root, 'archive/quick/A.md')).toBe('a')
   })
 })

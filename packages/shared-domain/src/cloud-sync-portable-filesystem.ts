@@ -87,6 +87,8 @@ export interface PortableCloudSyncFileSystem {
   writeBase64(path: string, value: string): Promise<void>
   deleteFile(path: string): Promise<void>
   rename(from: string, to: string): Promise<void>
+  /** Must reject, and change nothing, when the folder holds anything. */
+  removeFolderIfEmpty?(path: string): Promise<void>
   /** Native hosts can fingerprint and copy large files without bridge-sized bodies. */
   readItem?(path: string): Promise<CloudSyncLocalItem>
   validateContent?(content: CloudSyncContent): Promise<void>
@@ -121,8 +123,12 @@ export class PortableCloudSyncRepository implements CloudSyncRepository {
   readonly stageCloudContent?: CloudSyncRepository['stageCloudContent']
   readonly applyStagedCloudContent?: CloudSyncRepository['applyStagedCloudContent']
   readonly resolveStagedCloudConflict?: CloudSyncRepository['resolveStagedCloudConflict']
+  readonly removeFolderIfEmpty?: CloudSyncRepository['removeFolderIfEmpty']
 
   constructor(private readonly fs: PortableCloudSyncFileSystem) {
+    if (fs.removeFolderIfEmpty) {
+      this.removeFolderIfEmpty = (path) => fs.removeFolderIfEmpty!(this.path(path))
+    }
     if (fs.stageCloudContent && fs.applyStagedCloudContent && fs.resolveStagedCloudConflict) {
       this.stageCloudContent = fs.stageCloudContent.bind(fs)
       this.applyStagedCloudContent = fs.applyStagedCloudContent.bind(fs)

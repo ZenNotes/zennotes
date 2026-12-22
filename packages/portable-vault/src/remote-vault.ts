@@ -18,6 +18,7 @@ import type {
   AssetMeta,
   DeletedAsset,
   FolderEntry,
+  FolderMoveStep,
   NoteComment,
   NoteCommentInput,
   NoteContent,
@@ -243,6 +244,17 @@ export class RemoteVault {
     emitVaultChange({ kind: 'unlink', path: oldSubpath, folder, scope: 'folder' })
     emitVaultChange({ kind: 'add', path: subpath, folder, scope: 'folder' })
     return subpath
+  }
+
+  async moveFolder(
+    folder: NoteFolder,
+    subpath: string,
+    target: NoteFolder
+  ): Promise<FolderMoveStep[]> {
+    const steps = await this.client.moveFolder(folder, subpath, target)
+    emitVaultChange({ kind: 'unlink', path: subpath, folder, scope: 'folder' })
+    emitVaultChange({ kind: 'add', path: subpath, folder: target, scope: 'folder' })
+    return steps
   }
 
   async deleteFolder(folder: NoteFolder, subpath: string): Promise<void> {

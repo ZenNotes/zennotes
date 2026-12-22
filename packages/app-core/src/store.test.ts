@@ -1800,6 +1800,56 @@ describe('database deletion', () => {
   })
 })
 
+describe('opening a database with no data.csv (#1187)', () => {
+  const toastTexts = async (): Promise<string[][]> => {
+    const { useToastStore } = await import('./lib/toast')
+    return useToastStore.getState().toasts.map((toast) => [toast.type, toast.message])
+  }
+
+  it('says which file is missing instead of doing nothing', async () => {
+    const csvPath = 'inbox/Ghost.base/data.csv'
+    installZen({ openDatabase: vi.fn().mockResolvedValue(null) })
+    const { useStore } = await loadStore()
+    const paneId = useStore.getState().activePaneId
+
+    await useStore.getState().openDatabase(csvPath)
+
+    expect(await toastTexts()).toEqual([
+      ['error', '“Ghost” can’t be opened because Ghost.base has no data.csv.']
+    ])
+    expect(findLeaf(useStore.getState().paneLayout, paneId)?.tabs ?? []).not.toContain(databaseTabPath(csvPath))
+  })
+
+  it('names the file itself for a loose .csv', async () => {
+    installZen({ openDatabase: vi.fn().mockResolvedValue(null) })
+    const { useStore } = await loadStore()
+
+    await useStore.getState().openDatabase('quick/Books.csv')
+
+    expect(await toastTexts()).toEqual([
+      ['error', '“Books.csv” can’t be opened because the file is missing.']
+    ])
+  })
+
+  it('stays quiet when a restored tab finds its database gone', async () => {
+    installZen({ openDatabase: vi.fn().mockResolvedValue(null) })
+    const { useStore } = await loadStore()
+
+    await useStore.getState().loadDatabase('inbox/Ghost.base/data.csv')
+
+    expect(await toastTexts()).toEqual([])
+  })
+
+  it('reports a failed load once, in its own words', async () => {
+    installZen({ openDatabase: vi.fn().mockRejectedValue(new Error('Disk unreadable')) })
+    const { useStore } = await loadStore()
+
+    await useStore.getState().openDatabase('inbox/Ghost.base/data.csv')
+
+    expect(await toastTexts()).toEqual([['error', 'Disk unreadable']])
+  })
+})
+
 describe('viewPrefsFromVault (#292 — per-vault view overlay)', () => {
   type ViewArg = Parameters<Awaited<ReturnType<typeof loadStore>>['viewPrefsFromVault']>[0]
 

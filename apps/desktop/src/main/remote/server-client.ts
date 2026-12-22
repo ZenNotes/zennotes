@@ -3,6 +3,7 @@ import type {
   DeletedAsset,
   DirectoryBrowseResult,
   FolderEntry,
+  FolderMoveStep,
   ImportedAsset,
   NoteComment,
   NoteCommentInput,
@@ -392,6 +393,17 @@ export class RemoteServerClient {
       method: 'POST',
       body: { folder, oldSubpath, newSubpath }
     }).then((resp) => resp.subpath)
+  }
+
+  async moveFolder(
+    folder: NoteFolder,
+    subpath: string,
+    target: NoteFolder
+  ): Promise<FolderMoveStep[]> {
+    return this.jsonRequest<{ steps: FolderMoveStep[] }>('/api/folders/move', {
+      method: 'POST',
+      body: { folder, subpath, targetFolder: target }
+    }).then((resp) => resp.steps)
   }
 
   async deleteFolder(folder: NoteFolder, subpath: string): Promise<void> {

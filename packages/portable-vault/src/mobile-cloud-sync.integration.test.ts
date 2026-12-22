@@ -344,6 +344,34 @@ describe('mobile Cloud adapter wiring', () => {
     assert.equal(h.text('notes/b.md'), 'Edited on desktop')
   })
 
+  it('clears the folder of a database another device renamed, and can fill it again (#1187)', async () => {
+    const h = await fixture({})
+    const data = h.remoteText('Old.base/data.csv', 'id,Name')
+    const schema = h.remoteText('Old.base/schema.json', '{}')
+    await h.sync()
+    const folders = async () => (await h.vault.fs.readdirStrict('')).map((entry) => entry.name)
+      .filter((name) => name.endsWith('.base')).sort()
+    assert.deepEqual(await folders(), ['Old.base'])
+
+    const rename = (from: string, to: string) => h.remote.mutate('vault-1', {
+      mutations: [data, schema].map((item) => ({
+        type: 'move', operation_id: `${to}-${item.item_id}`, item_id: item.item_id, base_revision: 1,
+        path: item.path.replace('Old.base', to), previous_path: item.path.replace('Old.base', from)
+      })) as CloudSyncMutation[]
+    })
+    await rename('Old.base', 'New.base')
+    await h.sync()
+    assert.deepEqual(await folders(), ['New.base'])
+
+    // There and back in one sync: the folder it removes has to be made again.
+    await rename('New.base', 'Other.base')
+    await rename('Other.base', 'New.base')
+    await rename('New.base', 'Other.base')
+    await h.sync()
+    assert.deepEqual(await folders(), ['Other.base'])
+    assert.equal(h.text('Other.base/data.csv'), 'id,Name')
+  })
+
   it('keeps a new link when reading the cloud tree for its layout fails', async () => {
     const h = await fixture()
     const manifest = h.remote.manifest

@@ -84,7 +84,7 @@ export async function rebaseMovedLink(from: string, to: string): Promise<void> {
   }
 }
 
-async function renameDirectory(from: string, to: string): Promise<void> {
+export async function renameDirectory(from: string, to: string): Promise<void> {
   if (from === to) return
   if (from.toLowerCase() !== to.toLowerCase()) {
     await fs.rename(from, to)

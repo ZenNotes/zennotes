@@ -117,6 +117,9 @@ export class CachedCloudSyncRepository extends PortableCloudSyncRepository {
       writeBase64: (path: string, value: string) => fs.writeBase64(path, value),
       deleteFile: (path: string) => fs.deleteFile(path),
       rename: (from: string, to: string) => fs.rename(from, to),
+      ...(fs.removeFolderIfEmpty
+        ? { removeFolderIfEmpty: (path: string) => fs.removeFolderIfEmpty!(path) }
+        : {}),
       readItem: (path: string) => contentFiles.read(path),
       validateContent: (content: CloudSyncContent) => contentFiles.validate(content),
       writeContent: (path: string, content: CloudSyncContent) => contentFiles.write(path, content)

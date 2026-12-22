@@ -1,4 +1,5 @@
 import { runNoteLifecycleAction, runNoteBatchAction, runEmptyTrash } from "../lib/note-lifecycle-actions";
+import { canMoveFolders, runFolderMove } from "../lib/folder-move";
 import {
   createContext,
   memo,
@@ -39,18 +40,15 @@ import { oneLineName } from "@shared/one-line";
 import { isQuickNotesTabPath } from "@shared/quick-notes";
 import { resolveTemplateFolder } from "@shared/template-folder";
 import {
-  ArchiveIcon,
   ArrowUpRightIcon,
   CalendarIcon,
   ChevronRightIcon,
   CheckSquareIcon,
   CloseIcon,
   DatabaseIcon,
-  GalleryIcon,
   DocumentIcon,
   ExcalidrawIcon,
   ExpandAllIcon,
-  LinkIcon,
   PaperclipIcon,
   FolderPlusIcon,
   NotePlusIcon,
@@ -61,7 +59,6 @@ import {
   SettingsIcon,
   SortIcon,
   TargetIcon,
-  TrashIcon,
   WorkflowIcon,
   AtlasIcon,
   OneLineIcon,
@@ -184,7 +181,6 @@ export function getPublishedNoteContextMenuItems({
   const items: ContextMenuItem[] = [
     {
       label: published ? "Manage published note…" : "Publish note…",
-      icon: <LinkIcon />,
       onSelect: onManage,
     },
   ];
@@ -557,6 +553,7 @@ export function Sidebar(): JSX.Element {
   const showSidebarChevrons = useStore((s) => s.showSidebarChevrons);
   const createFolderAction = useStore((s) => s.createFolder);
   const renameFolderAction = useStore((s) => s.renameFolder);
+  const moveFolderToArea = useStore((s) => s.moveFolderToArea);
   const deleteFolderAction = useStore((s) => s.deleteFolder);
   const duplicateFolderAction = useStore((s) => s.duplicateFolder);
   const revealFolderAction = useStore((s) => s.revealFolder);
@@ -1776,7 +1773,6 @@ export function Sidebar(): JSX.Element {
     if (archivableNotes.length > 0) {
       items.push({
         label: `Move ${archivableNotes.length} note${archivableNotes.length === 1 ? "" : "s"} to ${folderLabels.archive}`,
-        icon: <ArchiveIcon />,
         onSelect: async () => {
           if (await runNoteBatchAction(archivableNotes.map(note => note.path), "archive")) clearSelection();
         },
@@ -1786,7 +1782,6 @@ export function Sidebar(): JSX.Element {
     if (archivedNotes.length > 0) {
       items.push({
         label: `Move ${archivedNotes.length} archived note${archivedNotes.length === 1 ? "" : "s"} to ${folderLabels.inbox}`,
-        icon: <ArrowUpRightIcon />,
         onSelect: async () => {
           if (await runNoteBatchAction(archivedNotes.map(note => note.path), "restore")) clearSelection();
         },
@@ -1796,7 +1791,6 @@ export function Sidebar(): JSX.Element {
     if (liveNotes.length > 0) {
       items.push({
         label: `Move ${liveNotes.length} note${liveNotes.length === 1 ? "" : "s"} to ${folderLabels.trash}`,
-        icon: <TrashIcon />,
         danger: true,
         onSelect: async () => {
           if (await runNoteBatchAction(liveNotes.map(note => note.path), "trash")) clearSelection();
@@ -1807,14 +1801,12 @@ export function Sidebar(): JSX.Element {
     if (trashedNotes.length > 0) {
       items.push({
         label: `Restore ${trashedNotes.length} note${trashedNotes.length === 1 ? "" : "s"}`,
-        icon: <ArrowUpRightIcon />,
         onSelect: async () => {
           if (await runNoteBatchAction(trashedNotes.map(note => note.path), "restore")) clearSelection();
         },
       });
       items.push({
         label: `Delete ${trashedNotes.length} note${trashedNotes.length === 1 ? "" : "s"} permanently`,
-        icon: <TrashIcon />,
         danger: true,
         onSelect: async () => {
           if (await runNoteBatchAction(trashedNotes.map(note => note.path), "delete")) clearSelection();
@@ -1836,6 +1828,18 @@ export function Sidebar(): JSX.Element {
           } catch (err) {
             window.alert((err as Error).message);
           }
+        },
+      });
+    }
+
+    const archivableFolders = canMoveFolders(useStore.getState())
+      ? selectedFolderItems.filter((folder) => folder.folder === "inbox" && folder.subpath)
+      : [];
+    if (archivableFolders.length > 0) {
+      items.push({
+        label: `Move ${archivableFolders.length} folder${archivableFolders.length === 1 ? "" : "s"} to ${folderLabels.archive}`,
+        onSelect: async () => {
+          if (await runFolderMove(moveFolderToArea, archivableFolders, "archive")) clearSelection();
         },
       });
     }
@@ -1878,6 +1882,7 @@ export function Sidebar(): JSX.Element {
   }, [
     allFolders,
     deleteFolderAction,
+    moveFolderToArea,
     folderLabels.archive,
     folderLabels.inbox,
     folderLabels.trash,
@@ -1928,7 +1933,6 @@ export function Sidebar(): JSX.Element {
       return [
         {
           label: `Empty ${folderLabels.trash}…`,
-          icon: <TrashIcon />,
           danger: true,
           disabled: trashCount === 0,
           onSelect: runEmptyTrash,
@@ -1945,7 +1949,6 @@ export function Sidebar(): JSX.Element {
     if (!isTop && isFormDirName(subpath.split("/").slice(-1)[0])) {
       items.push({
         label: "Open database",
-        icon: <DatabaseIcon />,
         onSelect: async () => {
           const csvPath = csvPathForFormDir(
             vaultRelativeFolderPath(folder, subpath, vaultSettings),
@@ -2007,7 +2010,6 @@ export function Sidebar(): JSX.Element {
     if (!isFormDirName(subpath.split("/").slice(-1)[0])) {
       items.push({
         label: "Open as Gallery",
-        icon: <GalleryIcon />,
         onSelect: async () => {
           await openFolderGallery(folder, subpath);
         },
@@ -2093,7 +2095,6 @@ export function Sidebar(): JSX.Element {
       ) {
         items.push({
           label: "Reveal Original Location",
-          icon: <ArrowUpRightIcon />,
           onSelect: async () => {
             await window.zen.revealFolderTarget(folder, subpath);
           },
@@ -2202,6 +2203,14 @@ export function Sidebar(): JSX.Element {
           }
         },
       });
+      if (folder === "inbox" && canMoveFolders(useStore.getState())) {
+        items.push({
+          label: `Move to ${folderLabels.archive}`,
+          onSelect: async () => {
+            await runFolderMove(moveFolderToArea, [{ folder, subpath }], "archive");
+          },
+        });
+      }
       items.push({
         label: isDb ? "Delete database…" : "Delete folder…",
         danger: true,
@@ -2242,6 +2251,7 @@ export function Sidebar(): JSX.Element {
     createFolderAction,
     renameFolderAction,
     deleteFolderAction,
+    moveFolderToArea,
     duplicateFolderAction,
     canRevealInFileManager,
     absolutePathLabel,
@@ -2493,7 +2503,6 @@ export function Sidebar(): JSX.Element {
       if (n.isSymlink) {
         items.push({
           label: "Reveal Original Location",
-          icon: <ArrowUpRightIcon />,
           onSelect: async () => {
             await window.zen.revealNoteTarget(n.path);
           },
@@ -2504,14 +2513,12 @@ export function Sidebar(): JSX.Element {
     if (n.folder === "inbox" || n.folder === "quick") {
       items.push({
         label: folderLabels.archive,
-        icon: <ArchiveIcon />,
         onSelect: async () => {
           await runNoteLifecycleAction(n.path, "archive");
         },
       });
       items.push({
         label: `Move to ${folderLabels.trash}`,
-        icon: <TrashIcon />,
         danger: true,
         onSelect: async () => {
           await runNoteLifecycleAction(n.path, "trash");
@@ -2520,14 +2527,12 @@ export function Sidebar(): JSX.Element {
     } else if (n.folder === "archive") {
       items.push({
         label: `Move to ${folderLabels.inbox}`,
-        icon: <ArrowUpRightIcon />,
         onSelect: async () => {
           await runNoteLifecycleAction(n.path, "restore");
         },
       });
       items.push({
         label: `Move to ${folderLabels.trash}`,
-        icon: <TrashIcon />,
         danger: true,
         onSelect: async () => {
           await runNoteLifecycleAction(n.path, "trash");
@@ -2536,14 +2541,12 @@ export function Sidebar(): JSX.Element {
     } else {
       items.push({
         label: "Restore",
-        icon: <ArrowUpRightIcon />,
         onSelect: async () => {
           await runNoteLifecycleAction(n.path, "restore");
         },
       });
       items.push({
         label: "Delete Permanently",
-        icon: <TrashIcon />,
         danger: true,
         onSelect: async () => {
           await runNoteLifecycleAction(n.path, "delete");
@@ -2673,7 +2676,6 @@ export function Sidebar(): JSX.Element {
       items.push({ kind: "separator" });
       items.push({
         label: "Delete Asset…",
-        icon: <TrashIcon />,
         danger: true,
         onSelect: async () => {
           const ok = await confirmApp({

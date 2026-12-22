@@ -853,6 +853,107 @@ describe('DesktopCloudSyncRepository: a Cloud restore from Trash', () => {
   })
 })
 
+describe('DesktopCloudSyncRepository: a database another device renamed or deleted (#1187)', () => {
+  /** A vault this device is in step on, and the other device's changes to it. */
+  async function pull(
+    files: Record<string, string>,
+    remoteChanges: Array<{ from: string; to?: string }>,
+    extras: Record<string, string> = {}
+  ): Promise<{ root: string; state: CloudSyncState }> {
+    const root = await temporaryRoot()
+    for (const [file, contents] of Object.entries({ ...files, ...extras })) {
+      await mkdir(path.dirname(path.join(root, file)), { recursive: true })
+      await writeFile(path.join(root, file), contents)
+    }
+    const items = Object.fromEntries(
+      Object.entries(files).map(([file, contents]) => [file, { ...tracked(file, contents), item_id: file }])
+    )
+    const changes = remoteChanges.map(({ from, to }, index): CloudSyncChange => ({
+      sequence: index + 2,
+      item_id: from,
+      type: to ? 'move' : 'delete',
+      path: to ?? from,
+      previous_path: from,
+      revision: 2
+    }))
+    let state: CloudSyncState = { version: 1, vault_id: 'vault', cursor: 1, items }
+    const cursor = changes.length + 1
+    const coordinator = new CloudSyncCoordinator(
+      'vault',
+      {
+        manifest: vi.fn(),
+        changes: async (_vault: string, after: number) => ({
+          data: changes.filter((change) => change.sequence > after),
+          cursor,
+          has_more: false
+        }),
+        mutate: async (_vault: string, body) => ({
+          acknowledged: body.mutations.map((mutation) => ({
+            operation_id: mutation.operation_id,
+            item_id: mutation.item_id,
+            revision: 1,
+            sequence: cursor
+          })),
+          conflicts: [],
+          cursor
+        })
+      } as CloudSyncRemote,
+      new DesktopCloudSyncRepository(root),
+      { load: async () => state, save: async (next) => { state = next } },
+      { itemId: () => 'item-new', operationId: () => 'operation' }
+    )
+    await coordinator.sync()
+    return { root, state }
+  }
+
+  const database = {
+    'Work/Old.base/data.csv': 'id,Name',
+    'Work/Old.base/schema.json': '{}',
+    'Work/Old.base/pages/Row.md': '# Row'
+  }
+
+  it('leaves no empty folder under the old name after a rename', async () => {
+    const { root } = await pull(
+      database,
+      Object.keys(database).map((from) => ({ from, to: from.replace('Old.base', 'New.base') }))
+    )
+
+    expect(await readdir(path.join(root, 'Work'))).toEqual(['New.base'])
+    expect((await readdir(path.join(root, 'Work', 'New.base'))).sort()).toEqual(['data.csv', 'pages', 'schema.json'])
+  })
+
+  it('takes a deleted database whole, and stops at its folder', async () => {
+    const { root } = await pull(database, Object.keys(database).map((from) => ({ from })))
+
+    // Work held nothing else, and is still a folder someone made.
+    expect(await readdir(root)).toEqual(['Work'])
+    expect(await readdir(path.join(root, 'Work'))).toEqual([])
+  })
+
+  it('keeps the folder while anything sync did not remove is in it', async () => {
+    const { root } = await pull(
+      database,
+      Object.keys(database).map((from) => ({ from })),
+      { 'Work/Old.base/.keep': 'mine' }
+    )
+
+    expect(await readdir(path.join(root, 'Work', 'Old.base'))).toEqual(['.keep'])
+    expect(await readFile(path.join(root, 'Work', 'Old.base', '.keep'), 'utf8')).toBe('mine')
+  })
+
+  it('leaves an ordinary folder that was emptied where it is', async () => {
+    const { root } = await pull({ 'Trip/Plan.md': 'plan' }, [{ from: 'Trip/Plan.md' }])
+
+    expect(await readdir(root)).toEqual(['Trip'])
+  })
+
+  it('takes no parent folder for an Obsidian .base file, which is not a database folder', async () => {
+    const { root } = await pull({ 'Views/Books.base': 'views:' }, [{ from: 'Views/Books.base' }])
+
+    expect(await readdir(root)).toEqual(['Views'])
+  })
+})
+
 describe('DesktopCloudSyncRepository: back after Cloud pruned its change log', () => {
   it('rebuilds from the manifest without losing an edit made while away', async () => {
     const root = await temporaryRoot()
