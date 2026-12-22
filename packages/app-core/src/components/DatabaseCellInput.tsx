@@ -274,6 +274,13 @@ export const DatabaseCellInput = forwardRef<DatabaseCellInputHandle, Props>(func
         createPortal(
           <div
             style={cellPanelStyle((inputRef.current.closest('td') ?? inputRef.current).getBoundingClientRect())}
+            // React hands a portal's events to the cell it was opened from, and a
+            // press on a cell gives the keyboard back to the grid. That ended the
+            // edit before the click could pick anything.
+            onMouseDown={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+            }}
             className="z-popover overflow-hidden rounded-lg border border-paper-300 bg-paper-100 py-1 shadow-float"
           >
             <div className="max-h-60 overflow-y-auto">

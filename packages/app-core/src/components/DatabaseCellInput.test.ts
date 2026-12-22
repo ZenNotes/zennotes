@@ -46,4 +46,27 @@ describe('DatabaseCellInput', () => {
     edit('=')
     expect([input.value, input.selectionStart]).toEqual(['=', 1])
   })
+  it('takes a clicked suggestion without the cell under it hearing the press', () => {
+    const host = document.body.appendChild(document.createElement('div'))
+    const onCellPress = vi.fn()
+    const onCommit = vi.fn()
+    const fields = [{ id: 'p', name: 'Planned', type: 'number' as const }]
+    root = createRoot(host)
+    act(() =>
+      root!.render(
+        createElement('div', { onMouseDown: onCellPress }, createElement(DatabaseCellInput, { value: '', formulaFields: fields, onCommit, onEndEdit: vi.fn() }))
+      )
+    )
+    const input = host.querySelector('input')!
+    type(input, '=')
+    type(input, '[')
+    const row = [...document.querySelectorAll('button')].find((b) => b.textContent!.includes('Planned'))!
+    act(() => {
+      row.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+      row.click()
+    })
+    expect(onCellPress).not.toHaveBeenCalled()
+    expect(onCommit).not.toHaveBeenCalled()
+    expect(input.value).toBe('=[@Planned]')
+  })
 })
