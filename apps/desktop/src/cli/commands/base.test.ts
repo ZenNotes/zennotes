@@ -212,3 +212,30 @@ describe('zn base', () => {
     ).rejects.toThrow(/No field named "Nope"/)
   })
 })
+
+describe('zn base on a column with a formula', () => {
+  it('works it out after a set, and lets a set cell take its place', async () => {
+    const dir = path.join(root, 'inbox', 'Sums.base')
+    await fsp.mkdir(dir, { recursive: true })
+    await fsp.writeFile(path.join(dir, 'data.csv'), 'id,Name,Plan,Twice\nr1,Rent,5,10\nr2,Food,3,6\n')
+    await fsp.writeFile(
+      path.join(dir, 'schema.json'),
+      JSON.stringify({
+        version: 1,
+        idFieldId: 'id',
+        fields: [
+          { id: 'id', name: 'id', type: 'text', hidden: true },
+          { id: 'name', name: 'Name', type: 'text' },
+          { id: 'plan', name: 'Plan', type: 'number' },
+          { id: 'twice', name: 'Twice', type: 'number', formula: '={@plan}*2' }
+        ],
+        views: [{ id: 'v', name: 'Table', type: 'table', filters: [], sorts: [] }],
+        activeViewId: 'v'
+      })
+    )
+    await cmdBaseSet(backend(), makeArgs(['Sums', 'Rent'], [['set', 'Plan=8']]))
+    expect(await fsp.readFile(path.join(dir, 'data.csv'), 'utf8')).toContain('r1,Rent,8,16')
+    await cmdBaseSet(backend(), makeArgs(['Sums', 'Rent'], [['set', 'Twice=1']]))
+    expect(await fsp.readFile(path.join(dir, 'data.csv'), 'utf8')).toBe('id,Name,Plan,Twice\nr1,Rent,8,1\nr2,Food,3,6\n')
+  })
+})

@@ -33,6 +33,14 @@ import {
   ColumnsIcon
 } from './icons'
 
+/** A toolbar button that lights up while it is on. The border is there either
+ *  way, so lighting one does not nudge the buttons beside it, and the margin
+ *  gives its width back to a row that is short of room. */
+const lit = (on: boolean): { variant: 'secondary' | 'ghost'; className: string } => ({
+  variant: on ? 'secondary' : 'ghost',
+  className: on ? '-mx-px' : '-mx-px border border-transparent'
+})
+
 /**
  * Host for a CSV database tab: loads the database, renders the header
  * (title + view switcher + add controls) and the active view.
@@ -292,73 +300,73 @@ export function DatabaseView({
 
         <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1.5">
           <Button
-            variant={rawMode ? 'secondary' : 'ghost'}
+            {...lit(rawMode)}
             size="sm"
+            aria-pressed={rawMode}
             onClick={() => setRawMode((r) => !r)}
-            title="Toggle the underlying CSV text"
+            title={rawMode ? 'Back to the view' : 'Show the underlying CSV text'}
           >
-            {rawMode ? 'Grid' : 'Raw CSV'}
+            Raw CSV
           </Button>
-          {!rawMode && (
-            <>
-              <Button
-                ref={filterBtnRef}
-                variant={
-                  filterAnchor || (activeView.filters?.length ?? 0) > 0 ? 'secondary' : 'ghost'
-                }
-                size="sm"
-                title="Filter rows"
-                onClick={(e) => {
-                  // Read the anchor rect during dispatch — React nulls the
-                  // synthetic event's currentTarget once dispatch ends, and
-                  // the updater can run deferred (crashes the root otherwise).
-                  const rect = e.currentTarget.getBoundingClientRect()
-                  setFilterAnchor((prev) => (prev ? null : rect))
-                }}
-              >
-                <FilterIcon className="h-3.5 w-3.5" /> Filter
-                {(activeView.filters?.length ?? 0) > 0 ? ` (${activeView.filters.length})` : ''}
-              </Button>
-              {activeView.type === 'table' && (
-                <Button
-                  ref={columnsBtnRef}
-                  variant={columnsAnchor || someColumnsHidden ? 'secondary' : 'ghost'}
-                  size="sm"
-                  title={vimMode ? 'Choose the columns this view shows (c)' : 'Choose the columns this view shows'}
-                  aria-haspopup="dialog"
-                  aria-expanded={!!columnsAnchor}
-                  onClick={(e) => {
-                    // Read the rect during dispatch, as the Filter button does.
-                    const rect = e.currentTarget.getBoundingClientRect()
-                    setColumnsAnchor((prev) => (prev ? null : rect))
-                  }}
-                >
-                  <ColumnsIcon className="h-3.5 w-3.5" /> Columns
-                  {someColumnsHidden ? ` ${shownColumnCount} of ${columnCount}` : ''}
-                </Button>
-              )}
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => updateDatabaseSchema(csvPath, addField(doc))}
-              >
-                <PlusIcon className="h-3.5 w-3.5" /> Field
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  // In a view with picks the new row joins them, or it
-                  // would vanish the moment it was made.
-                  const added = addRowInView(doc, activeView.id)
-                  if (added.picksChanged) updateDatabaseSchema(csvPath, added.doc)
-                  else updateDatabaseRows(csvPath, added.doc)
-                }}
-              >
-                <PlusIcon className="h-3.5 w-3.5" /> Row
-              </Button>
-            </>
+          {/* Off, not gone, over the CSV: the row keeps its places. */}
+          <Button
+            ref={filterBtnRef}
+            {...lit(!!filterAnchor || (activeView.filters?.length ?? 0) > 0)}
+            disabled={rawMode}
+            size="sm"
+            title="Filter rows"
+            onClick={(e) => {
+              // Read the anchor rect during dispatch: React nulls the
+              // synthetic event's currentTarget once dispatch ends, and
+              // the updater can run deferred (crashes the root otherwise).
+              const rect = e.currentTarget.getBoundingClientRect()
+              setFilterAnchor((prev) => (prev ? null : rect))
+            }}
+          >
+            <FilterIcon className="h-3.5 w-3.5" /> Filter
+            {(activeView.filters?.length ?? 0) > 0 ? ` (${activeView.filters.length})` : ''}
+          </Button>
+          {activeView.type === 'table' && (
+            <Button
+              ref={columnsBtnRef}
+              {...lit(!!columnsAnchor || someColumnsHidden)}
+              disabled={rawMode}
+              size="sm"
+              title={vimMode ? 'Choose the columns this view shows (c)' : 'Choose the columns this view shows'}
+              aria-haspopup="dialog"
+              aria-expanded={!!columnsAnchor}
+              onClick={(e) => {
+                // Read the rect during dispatch, as the Filter button does.
+                const rect = e.currentTarget.getBoundingClientRect()
+                setColumnsAnchor((prev) => (prev ? null : rect))
+              }}
+            >
+              <ColumnsIcon className="h-3.5 w-3.5" /> Columns
+              {someColumnsHidden ? ` ${shownColumnCount} of ${columnCount}` : ''}
+            </Button>
           )}
+          <Button
+            variant="ghost"
+            disabled={rawMode}
+            size="sm"
+            onClick={() => updateDatabaseSchema(csvPath, addField(doc))}
+          >
+            <PlusIcon className="h-3.5 w-3.5" /> Field
+          </Button>
+          <Button
+            variant="secondary"
+            disabled={rawMode}
+            size="sm"
+            onClick={() => {
+              // In a view with picks the new row joins them, or it
+              // would vanish the moment it was made.
+              const added = addRowInView(doc, activeView.id)
+              if (added.picksChanged) updateDatabaseSchema(csvPath, added.doc)
+              else updateDatabaseRows(csvPath, added.doc)
+            }}
+          >
+            <PlusIcon className="h-3.5 w-3.5" /> Row
+          </Button>
           <IconButton
             size="sm"
             title="More database actions"

@@ -469,3 +469,43 @@ describe('on a ZenNotes server', () => {
     ).rejects.toThrow('Unknown tool: create_record')
   })
 })
+
+describe('columns with a formula', () => {
+  const withFormula = {
+    ...SCHEMA,
+    fields: SCHEMA.fields.map((f) => (f.id === 'f-owner' ? { id: 'f-double', name: 'Double', type: 'number', formula: '={@f-points}*2' } : f))
+  }
+  const cells = async (): Promise<string[]> => (await read('Projects/Tracker.base/data.csv')).split('\n')[1].split(',')
+
+  beforeEach(async () => {
+    await write({
+      'Projects/Tracker.base/data.csv': CSV.replace('Owner', 'Double'),
+      'Projects/Tracker.base/schema.json': JSON.stringify(withFormula)
+    })
+  })
+
+  it('are described by column name, and follow an input a tool changes', async () => {
+    const client = await connect()
+    const described = await ok(client, 'describe_database', { database: 'Tracker' })
+    expect(JSON.stringify(described)).toContain('=[@Points]*2')
+    await ok(client, 'update_record', { database: 'Tracker', id: 'r1', values: { Points: 21 } })
+    expect((await cells())[7]).toBe('42')
+  })
+
+  it('give way in the one cell a tool sets', async () => {
+    const client = await connect()
+    await ok(client, 'update_record', { database: 'Tracker', id: 'r1', values: { Double: 5 } })
+    expect((await cells())[7]).toBe('5')
+    const schema = JSON.parse(await read('Projects/Tracker.base/schema.json'))
+    const field = schema.fields.find((f: { id: string }) => f.id === 'f-double')
+    expect(field).toMatchObject({ formula: '={@f-points}*2', cellFormulas: { r1: null } })
+    await ok(client, 'update_record', { database: 'Tracker', id: 'r1', values: { Points: 9 } })
+    expect((await cells())[7]).toBe('5')
+  })
+
+  it('are worked out on a page made with the record', async () => {
+    const client = await connect()
+    await ok(client, 'create_record', { database: 'Tracker', values: { Name: 'New one', Points: 4 }, body: 'Hello' })
+    expect(await read('Projects/Tracker.base/New one.md')).toContain('Double: 8')
+  })
+})

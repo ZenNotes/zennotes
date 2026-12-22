@@ -89,6 +89,8 @@ import {
   updateFrontmatterFields
 } from '@shared/frontmatter'
 import type { DatabaseDoc, DatabaseSeed, DatabaseSidecar } from '@shared/databases'
+import { recalcDatabase } from '@shared/database-formulas'
+import { formulaReplaced } from '@shared/database-records'
 import {
   databaseTabPath,
   csvPathFromDatabaseTab,
@@ -7965,8 +7967,11 @@ export const useStore = create<Store>((set, get) => {
 
   updateDatabaseRows: (csvPath, next) => {
     if (databaseRowActions.has(csvPath) || isNoteEditingLocked(get().vault, csvPath)) return
-    set((s) => ({ databases: { ...s.databases, [csvPath]: next } }))
-    scheduleDatabaseWrite(csvPath, 'rows', () => get().databases[csvPath])
+    // A value typed over a formula changes the field too, and the rows' writer
+    // reads the schema from disk, where the formula would still be in charge.
+    const kind = formulaReplaced(get().databases[csvPath] ?? next, next) ? 'schema' : 'rows'
+    set((s) => ({ databases: { ...s.databases, [csvPath]: recalcDatabase(next) } }))
+    scheduleDatabaseWrite(csvPath, kind, () => get().databases[csvPath])
     remirrorOpenRecordPages(csvPath, get)
   },
   deleteDatabaseRows: async (csvPath, rowIds, options) => {
@@ -8043,12 +8048,12 @@ export const useStore = create<Store>((set, get) => {
     const pages = [...new Set(attached)].filter((path) =>
       directory && formDirContaining(path) === directory && !remainingPages.has(path)
     )
-    const next: DatabaseDoc = {
+    const next: DatabaseDoc = recalcDatabase({
       ...latest,
       rows: latest.rows.filter((row) => !removeSet.has(row.id)),
       pages: nextPages,
       pageHasContent: nextFlags
-    }
+    })
     let release!: () => void
     const done = new Promise<void>((resolve) => { release = resolve })
     databaseRowActions.set(csvPath, done)
@@ -8129,7 +8134,7 @@ export const useStore = create<Store>((set, get) => {
   },
   updateDatabaseSchema: (csvPath, next) => {
     if (databaseRowActions.has(csvPath) || isNoteEditingLocked(get().vault, csvPath)) return
-    set((s) => ({ databases: { ...s.databases, [csvPath]: next } }))
+    set((s) => ({ databases: { ...s.databases, [csvPath]: recalcDatabase(next) } }))
     scheduleDatabaseWrite(csvPath, 'schema', () => get().databases[csvPath])
     remirrorOpenRecordPages(csvPath, get)
   },

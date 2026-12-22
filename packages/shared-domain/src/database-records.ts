@@ -6,6 +6,7 @@
  * the one implementation instead of growing copies.
  */
 import { defaultGenId } from './database-csv'
+import { cellFormula, setCellFormula } from './database-formulas'
 import { yamlValue } from './frontmatter'
 import { formDirFromCsvPath, type DatabaseDoc, type DbField, type DbRow, type SelectOption } from './databases'
 
@@ -143,11 +144,53 @@ export function planRecordPages(
   return { missing, adopt, existing, untitled }
 }
 
+/**
+ * Set one cell's value. Typed over a formula, the value takes its place, as in
+ * any spreadsheet: left in charge, the formula would work out its own result
+ * again on the next save and the value would be gone. That changes the schema
+ * (`doc.fields`) and not only the rows, so a caller that writes rows alone must
+ * check with `formulaReplaced`.
+ */
 export function setCell(doc: DatabaseDoc, rowId: string, fieldId: string, value: string): DatabaseDoc {
+  const field = doc.fields.find((f) => f.id === fieldId)
+  if (field && cellFormula(field, rowId) !== null) doc = setCellFormula(doc, rowId, fieldId, null)
   return {
     ...doc,
     rows: doc.rows.map((r) => (r.id === rowId ? { ...r, cells: { ...r.cells, [fieldId]: value } } : r))
   }
+}
+
+/** Empty some cells of some rows in one pass. A formula there goes too, so the
+ *  cell stays empty instead of being worked out again. */
+export function clearCells(doc: DatabaseDoc, rowIds: Iterable<string>, fieldIds: Iterable<string>): DatabaseDoc {
+  const rows = new Set(rowIds)
+  const ids = [...fieldIds]
+  const calculated = doc.fields.some((field) => ids.includes(field.id) && (field.formula || field.cellFormulas))
+  const fields = !calculated ? doc.fields : doc.fields.map((field) => {
+    if (!ids.includes(field.id)) return field
+    const cellFormulas = { ...field.cellFormulas }
+    let changed = false
+    for (const rowId of rows) {
+      if (cellFormula(field, rowId) === null) continue
+      changed = true
+      if (field.formula) cellFormulas[rowId] = null
+      else delete cellFormulas[rowId]
+    }
+    if (!changed) return field
+    const { cellFormulas: _old, ...rest } = field
+    return Object.keys(cellFormulas).length > 0 ? { ...rest, cellFormulas } : rest
+  })
+  const blank = Object.fromEntries(ids.map((id) => [id, '']))
+  return {
+    ...doc,
+    fields,
+    rows: doc.rows.map((row) => (rows.has(row.id) ? { ...row, cells: { ...row.cells, ...blank } } : row))
+  }
+}
+
+/** True when an edit changed the schema along with the cells. */
+export function formulaReplaced(before: DatabaseDoc, after: DatabaseDoc): boolean {
+  return before.fields !== after.fields
 }
 
 export function addRow(doc: DatabaseDoc): DatabaseDoc {

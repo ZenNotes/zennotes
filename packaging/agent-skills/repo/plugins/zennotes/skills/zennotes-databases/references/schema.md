@@ -23,6 +23,8 @@ A field:
 | `type` | One of the field types in `SKILL.md` |
 | `options` | For `select` and `multiSelect`: `{ "id", "value" }` for each choice. `value` is what the cell holds |
 | `hidden` | `true` to leave the field out of table views by default, as the id field is |
+| `format`, `cellFormats` | How the column looks, and row id to what one cell does differently. Looks only: the CSV keeps the plain value |
+| `formula`, `cellFormulas` | The column's formula, and row id to one cell's own. See Formulas below |
 
 A view:
 
@@ -34,6 +36,7 @@ A view:
 | `filterConjunction` | `and` (the default) or `or` |
 | `sorts` | `{ "fieldId", "direction" }` with `asc` or `desc`, applied in order |
 | `columnOrder`, `hiddenFieldIds` | Table views: field ids in display order, and the fields left out |
+| `totals` | Table views: field id to `sum`, `average`, `count`, `min` or `max`, shown under the table and never written to the CSV |
 | `groupByFieldId` | Board views: the field the columns come from. It must be a `select` field |
 | `boardColumnOrder`, `cardFieldIds` | Board views: option values in column order, and the fields shown on a card |
 
@@ -55,6 +58,19 @@ Filter operators:
 | `checked` | Checkbox is checked |
 | `unchecked` | Checkbox is not checked |
 <!-- /generated:database-filter-ops -->
+
+## Formulas and formats
+
+A formula starts with `=` and names columns by field id: `{@f-budget}` is the cell in the
+same row, `{f-budget}` the whole column, as in `={@f-budget}-{@f-actual}` or
+`=SUM({f-actual})`. The functions are the common spreadsheet ones. The CSV holds the
+result, so read it like any other value, and do not edit it: the formula writes over it.
+A cell in `data.csv` that starts with `=` is plain text, not a formula.
+
+A format can hold `number` (`number`, `currency`, `percent`), `currency` (`USD`),
+`decimals`, `bold`, `italic`, `wrap`, `color` and `fill` (`gray`, `red`, `yellow`,
+`green`, `teal`, `blue`, `purple`) and `align`. In a number cell, always write the plain
+number (`2400`, never `$2,400.00`).
 
 ## Adding a field by hand
 

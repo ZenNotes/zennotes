@@ -5,6 +5,7 @@
  * through `updateDatabaseSchema`. All cell values are raw CSV strings.
  */
 import { defaultGenId } from '@shared/database-csv'
+import { setViewTotal } from '@shared/database-format'
 import {
   splitMultiSelect,
   joinMultiSelect,
@@ -36,7 +37,8 @@ export {
   planRecordPages,
   recordPageToAdopt,
   recordTitle,
-  setCell
+  setCell,
+  clearCells
 } from '@shared/database-records'
 export type { RecordPagePlan } from '@shared/database-records'
 
@@ -105,6 +107,7 @@ export function retypeField(doc: DatabaseDoc, fieldId: string, type: FieldType):
 
 export function deleteField(doc: DatabaseDoc, fieldId: string): DatabaseDoc {
   if (fieldId === doc.idFieldId) return doc // never delete the id field
+  for (const view of doc.views) if (view.totals?.[fieldId]) doc = setViewTotal(doc, view.id, [fieldId], null)
   return {
     ...doc,
     fields: doc.fields.filter((f) => f.id !== fieldId),

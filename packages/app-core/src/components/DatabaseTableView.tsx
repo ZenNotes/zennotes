@@ -3,12 +3,34 @@ import {
   useRef,
   useState,
   useEffect,
-  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent
 } from 'react'
 import { createPortal } from 'react-dom'
-import type { DatabaseDoc, DbField, DbRow, DbView, FieldType, SelectOptionsSource } from '@shared/databases'
+import type { DatabaseDoc, DbCellFormat, DbField, DbRow, DbTotal, DbView, FieldType, SelectOptionsSource } from '@shared/databases'
+import {
+  applyFormat,
+  cellFormat,
+  clearFormat,
+  columnCells,
+  columnFormat,
+  displayCell,
+  MAX_DECIMALS,
+  setViewTotal,
+  sharedFormat,
+  shownDecimals,
+  summarizeCells
+} from '@shared/database-format'
+import {
+  cellFormula,
+  FORMULA_ERRORS,
+  formulaProblem,
+  isFormulaError,
+  setColumnFormula,
+  showFormula,
+  storeFormula,
+  takesFormulas
+} from '@shared/database-formulas'
 import { viewRows } from '@shared/database-transforms'
 import { useKeyboardCursor } from '../lib/keyboard-cursor'
 import { resolveTemplateFolder } from '@shared/template-folder'
@@ -17,6 +39,7 @@ import { tagSourceSuggestions } from '../lib/link-candidates'
 import {
   addRowInView,
   setCell,
+  clearCells,
   renameField,
   retypeField,
   deleteField,
@@ -44,11 +67,36 @@ import { ContextMenu, type ContextMenuItem } from './ContextMenu'
 import { Button, IconButton } from './ui/Button'
 import { DatabasePicksStrip } from './DatabasePicksStrip'
 import { MoreIcon, TrashIcon, PlusIcon, DocumentIcon, DocumentTextIcon, ArrowUpRightIcon } from './icons'
+import { isTouchPrimaryDevice } from '../lib/cm-vim-ime-guard'
 import { focusEditorNormalMode } from '../lib/editor-focus'
 import { isImeComposing } from '../lib/ime'
 import { isPaletteNextKey, isPalettePreviousKey } from '../lib/palette-nav'
 import { isOverlayOrDialogOpen } from '../lib/overlay-open'
-import { databaseGridKeyAction } from '../lib/database-grid-keys'
+import {
+  databaseFormatTool,
+  databaseGridChord,
+  databaseGridKeyAction,
+  type DatabaseFormatTool
+} from '../lib/database-grid-keys'
+import {
+  blockRect,
+  inRect,
+  selectionTarget,
+  targetCells,
+  type GridBlock,
+  type GridPoint
+} from '../lib/database-grid-selection'
+import { cellEditText, readCellEntry } from '../lib/database-cell-entry'
+import { alignClass, cellStyle, cellTextClass, justifyClass } from '../lib/database-cell-look'
+import {
+  alignItems,
+  currencyItems,
+  numberFormatItems,
+  swatchItems,
+  totalItems
+} from '../lib/database-format-menus'
+import { confirmApp } from '../lib/confirm-requests'
+import { isMacPlatform } from '../lib/keymaps'
 import { useDatabaseViewCommand } from '../lib/database-view-commands'
 import { useToastStore } from '../lib/toast'
 import { selectOptionChipStyle, selectOptionColor } from '../lib/kanban-column-colors'
@@ -56,6 +104,18 @@ import { resolveWikilinkTarget } from '../lib/wikilinks'
 import { followLinkTarget } from '../lib/follow-link'
 import { NoteSuggestRows, stepSuggestIndex, useNoteSuggestions } from './DatabaseNoteSuggest'
 import { PromptModal } from './PromptModal'
+import { CELL_EDITOR_CLASS, cellPanelStyle, DatabaseCellInput, type DatabaseCellInputHandle } from './DatabaseCellInput'
+import { DatabaseFormatBar } from './DatabaseFormatBar'
+import { DatabaseSelectionSummary, DatabaseTotalRow, viewTotal } from './DatabaseTotals'
+
+type FormatMenuKind = 'number' | 'currency' | 'color' | 'fill' | 'align' | 'total' | 'more'
+
+const FORMAT_MENU_TITLES: Partial<Record<FormatMenuKind, string>> = {
+  color: 'Text color',
+  fill: 'Fill color',
+  align: 'Align',
+  total: 'Total'
+}
 
 const FIELD_TYPE_LABELS: Record<FieldType, string> = {
   text: 'Text',
@@ -130,8 +190,23 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
   // aren't stolen by sidebar/note-list navigation.
   const gridRef = useRef<HTMLDivElement | null>(null)
   const [active, setActive] = useState<{ row: number; col: number }>({ row: 0, col: 0 })
+  // A block of cells stretched from an anchor to the cursor.
+  const [block, setBlock] = useState<GridBlock | null>(null)
+  const dragFrom = useRef<GridPoint | null>(null)
+  // The click a drag or a Shift+click ends with must not start an edit.
+  const swallowClick = useRef(false)
+  const barRef = useRef<DatabaseCellInputHandle | null>(null)
+  const viewRef = useRef<HTMLDivElement | null>(null)
+  const [formatMenu, setFormatMenu] = useState<{
+    kind: FormatMenuKind
+    fieldIds?: string[]
+    x: number
+    y: number
+    anchorTop: number
+  } | null>(null)
   const gPending = useRef(false)
   const dPending = useRef(false)
+  const fPending = useRef(false)
   const prevEditing = useRef<typeof editing>(null)
 
   const map = useMemo(() => fieldsById(doc), [doc])
@@ -156,6 +231,7 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
   useEffect(() => {
     setEditingPicks(false)
     setSelected(new Set())
+    setBlock(null)
   }, [view.id])
   useEffect(() => {
     if (editingPicks && !hasPicks) setEditingPicks(false)
@@ -173,14 +249,27 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
 
   const anySelected = selected.size > 0
   const allSelected = rows.length > 0 && rows.every((r) => selected.has(r.id))
-  const toggleRow = (id: string): void =>
+  // Checked rows and a block of cells are two answers to "what is selected",
+  // so taking up one lets go of the other.
+  const toggleRow = (id: string): void => {
+    setBlock(null)
     setSelected((prev) => {
       const next = new Set(prev)
       if (next.has(id)) next.delete(id)
       else next.add(id)
       return next
     })
-  const toggleAll = (): void => setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.id)))
+  }
+  /** Shift+click on a row's number: every row from the cursor's to this one. */
+  const checkRowsThrough = (rowIndex: number): void => {
+    const [top, bottom] = [Math.max(0, active.row), rowIndex].sort((a, b) => a - b)
+    setBlock(null)
+    setSelected((prev) => new Set([...prev, ...rows.slice(top, bottom + 1).map((r) => r.id)]))
+  }
+  const toggleAll = (): void => {
+    setBlock(null)
+    setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.id)))
+  }
   const deleteSelected = (): void => {
     void deleteDatabaseRows(csvPath, [...selected])
     setSelected(new Set())
@@ -210,6 +299,15 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
   }
   // Show Only Selected Rows from the palette (or a key bound to it).
   useDatabaseViewCommand(csvPath, isActive, (command) => {
+    if (command.startsWith('format-') || command === 'edit-formula') {
+      // The palette is gone by now, and what opens next hands the keyboard
+      // back to whatever has it: make that the grid.
+      gridRef.current?.focus({ preventScroll: true })
+      if (command === 'edit-formula') editFormula()
+      else if (command === 'format-align') openFormatMenu('align', 'align-left')
+      else runTool(command.slice('format-'.length) as DatabaseFormatTool)
+      return
+    }
     if (command !== 'pick-selected') return
     if (selected.size === 0) {
       // Name x only where Vim mode is on, as every key hint does.
@@ -247,10 +345,193 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
     } else {
       updateDatabaseRows(csvPath, setCell(doc, rowId, field.id, value))
     }
-    // Keep the linked page note's filename in step with the title field.
-    if (field.id === titleFieldId && doc.pages?.[rowId]) {
-      void renameRecordPage(csvPath, rowId)
+    syncRecordPage(rowId, field)
+  }
+
+  // Keep the linked page note's filename in step with the title field.
+  const syncRecordPage = (rowId: string, field: DbField): void => {
+    if (field.id === titleFieldId && doc.pages?.[rowId]) void renameRecordPage(csvPath, rowId)
+  }
+
+  /** Store what someone typed in a cell or in the formula bar. */
+  const enterText = (rowId: string, field: DbField, typed: string): void => {
+    const entry = readCellEntry(doc, field, rowId, typed)
+    if (entry.kind === 'refused') {
+      useToastStore.getState().addToast(entry.reason, 'info')
+    } else if (entry.kind === 'value') {
+      commitCell(rowId, field, entry.value)
+    } else {
+      updateDatabaseSchema(csvPath, entry.doc)
+      syncRecordPage(rowId, field)
     }
+  }
+
+  /** Give a whole column a formula (or, with null, leave its results behind as
+   *  plain values). There is no undo for a database, so typed values are only
+   *  written over after asking. */
+  const fillColumn = async (field: DbField, formula: string | null): Promise<void> => {
+    if (formula) {
+      const typed = doc.rows.filter(
+        (row) => (row.cells[field.id] ?? '').trim() !== '' && cellFormula(field, row.id) === null
+      ).length
+      if (typed > 0) {
+        const ok = await confirmApp({
+          title: `Fill ${field.name} with this formula?`,
+          description: `It replaces ${typed} typed ${typed === 1 ? 'value' : 'values'}. This cannot be undone.`,
+          confirmLabel: 'Fill column',
+          danger: true
+        })
+        if (!ok) return
+      }
+    }
+    const latest = useStore.getState().databases[csvPath] ?? doc
+    updateDatabaseSchema(csvPath, setColumnFormula(latest, field.id, formula))
+    gridRef.current?.focus({ preventScroll: true })
+  }
+
+  const editFormula = (): void => {
+    const field = columns[active.col]
+    const row = rows[active.row]
+    if (!field || !takesFormulas(doc, field)) {
+      useToastStore.getState().addToast('Formulas work in text, number, date and checkbox columns.', 'info')
+      return
+    }
+    const has = active.row < 0 ? !!field.formula : !!row && cellFormula(field, row.id) !== null
+    barRef.current?.edit(has ? undefined : '=')
+  }
+
+  // --- the selection, and what the formatting bar does to it ----------------
+  const wideBlock =
+    block && (block.sticky || block.mode !== 'cells' || block.anchor.row !== active.row || block.anchor.col !== active.col)
+      ? block
+      : null
+  const rect = blockRect(active, wideBlock, rows.length, columns.length)
+  const target = selectionTarget({ active, block: wideBlock, checkedRows: selected, rows, columns })
+  const targetFields = columns.filter((field) => target.fieldIds.includes(field.id))
+  const hasTarget = target.fieldIds.length > 0 && target.rowIds?.length !== 0
+  const shared = sharedFormat(doc, target)
+  const look: DbCellFormat =
+    !shared.align && targetFields.length > 0 && targetFields.every((field) => field.type === 'checkbox')
+      ? { ...shared, align: 'center' }
+      : shared
+
+  const patchFormat = (patch: DbCellFormat): void => {
+    if (hasTarget) updateDatabaseSchema(csvPath, applyFormat(doc, target, patch))
+  }
+
+  const openFormatMenu = (kind: FormatMenuKind, tool: DatabaseFormatTool, fieldIds?: string[]): void => {
+    const r = viewRef.current?.querySelector<HTMLElement>(`[data-db-tool="${tool}"]`)?.getBoundingClientRect()
+    setFormatMenu({ kind, fieldIds, x: r?.left ?? 0, y: (r?.bottom ?? 0) + 4, anchorTop: r?.top ?? 0 })
+  }
+
+  /** One button of the bar, by click, by key or from the palette. */
+  const runTool = (tool: DatabaseFormatTool): void => {
+    if (!hasTarget || isOverlayOrDialogOpen()) return
+    switch (tool) {
+      case 'bold':
+        return patchFormat({ bold: !look.bold })
+      case 'italic':
+        return patchFormat({ italic: !look.italic })
+      case 'align-left':
+        return patchFormat({ align: 'left' })
+      case 'align-center':
+        return patchFormat({ align: 'center' })
+      case 'align-right':
+        return patchFormat({ align: 'right' })
+      case 'total': {
+        const totalled = targetFields.filter((field) => viewTotal(view, field.id)).map((field) => field.id)
+        if (totalled.length > 0) return openFormatMenu('total', 'total', totalled)
+        const numeric = targetFields.filter((field) => summarizeCells(columnCells(rows, field.id)).numbers > 0)
+        const next =
+          numeric.length > 0
+            ? setViewTotal(doc, view.id, numeric.map((field) => field.id), 'sum')
+            : setViewTotal(doc, view.id, columns[active.col] ? [columns[active.col].id] : [], 'count')
+        return updateDatabaseSchema(csvPath, next)
+      }
+      default:
+        return openFormatMenu(tool, tool)
+    }
+  }
+
+  const stepDecimals = (by: 1 | -1): void => {
+    const sample = targetCells(target, rows).find((cell) => /\.\d/.test(cell)) ?? ''
+    const next = Math.max(0, Math.min(MAX_DECIMALS, shownDecimals(shared, sample) + by))
+    patchFormat({ decimals: next })
+  }
+
+  const moreItems = (): ContextMenuItem[] => {
+    const field = columns[active.col]
+    const row = rows[active.row]
+    const own = field && row ? cellFormula(field, row.id) : null
+    return [
+      { label: 'More decimal places', onSelect: () => stepDecimals(1) },
+      { label: 'Fewer decimal places', onSelect: () => stepDecimals(-1) },
+      { kind: 'separator' },
+      { label: 'Wrap text', checked: !!look.wrap, onSelect: () => patchFormat({ wrap: !look.wrap }) },
+      {
+        label: 'Show row numbers',
+        checked: !view.hideRowNumbers,
+        onSelect: () =>
+          updateDatabaseSchema(
+            csvPath,
+            updateView(doc, view.id, { hideRowNumbers: view.hideRowNumbers ? undefined : true })
+          )
+      },
+      ...(own && own !== field.formula
+        ? ([
+            { kind: 'separator' },
+            { label: 'Fill column with this formula', onSelect: () => fillColumn(field, own) }
+          ] as ContextMenuItem[])
+        : []),
+      { kind: 'separator' },
+      { label: 'Clear formatting', onSelect: () => updateDatabaseSchema(csvPath, clearFormat(doc, target)) }
+    ]
+  }
+
+  const formatMenuItems = (menu: NonNullable<typeof formatMenu>): ContextMenuItem[] => {
+    switch (menu.kind) {
+      case 'number':
+        return numberFormatItems(doc, look, patchFormat, () => openFormatMenu('currency', 'number'))
+      case 'currency':
+        return currencyItems(look, patchFormat)
+      case 'color':
+        return swatchItems(look.color, 'Default', (color) => patchFormat({ color }))
+      case 'fill':
+        return swatchItems(look.fill, 'No fill', (fill) => patchFormat({ fill }))
+      case 'align':
+        return alignItems(look, patchFormat)
+      case 'total': {
+        const ids = menu.fieldIds ?? []
+        return totalItems(viewTotal(view, ids[0] ?? ''), (total: DbTotal | null) =>
+          updateDatabaseSchema(csvPath, setViewTotal(doc, view.id, ids, total))
+        )
+      }
+      case 'more':
+        return moreItems()
+    }
+  }
+
+  /** Empty the cells of a block. No undo here either, so it asks. */
+  const clearBlock = async (): Promise<void> => {
+    if (!rect) return
+    const rowIds = rows.slice(rect.top, rect.bottom + 1).map((row) => row.id)
+    const fieldIds = columns.slice(rect.left, rect.right + 1).map((field) => field.id)
+    const wanted = new Set(rowIds)
+    const filled = doc.rows
+      .filter((row) => wanted.has(row.id))
+      .reduce((n, row) => n + fieldIds.filter((id) => (row.cells[id] ?? '') !== '').length, 0)
+    if (filled === 0) return
+    const ok = await confirmApp({
+      title: `Clear ${filled} ${filled === 1 ? 'cell' : 'cells'}?`,
+      description: 'The rows stay. What the cells hold cannot be brought back.',
+      confirmLabel: 'Clear',
+      danger: true
+    })
+    if (!ok) return
+    const latest = useStore.getState().databases[csvPath] ?? doc
+    updateDatabaseRows(csvPath, clearCells(latest, rowIds, fieldIds))
+    setBlock(null)
+    gridRef.current?.focus({ preventScroll: true })
   }
 
   // Keep the active cell within bounds as rows/columns change.
@@ -327,6 +608,39 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
     })
   }
 
+  /** Take up a block of cells, letting go of the checked rows. */
+  const startBlock = (next: GridBlock): void => {
+    setBlock(next)
+    if (!editingPicks) setSelected((prev) => (prev.size > 0 ? new Set() : prev))
+  }
+  const blockRowIds = (): string[] => (rect ? rows.slice(rect.top, rect.bottom + 1).map((row) => row.id) : [])
+  /** Space or x on a block checks its rows, for the selection bar. */
+  const checkBlockRows = (): void => {
+    const ids = blockRowIds()
+    setBlock(null)
+    setSelected((prev) => new Set([...prev, ...ids]))
+  }
+  /** Delete on whole rows deletes them; on cells it empties them. Both ask. */
+  const deleteBlock = (): void => {
+    if (editingPicks || isOverlayOrDialogOpen()) return
+    if (block?.mode !== 'rows') return void clearBlock()
+    void deleteDatabaseRows(csvPath, blockRowIds(), { confirm: true }).then(() => {
+      setBlock(null)
+      afterRowsDeleted()
+    })
+  }
+  const toggleCheckbox = (row: DbRow, field: DbField): void => {
+    // A calculated checkbox answers to its formula, not to a press.
+    if (cellFormula(field, row.id) !== null) return barRef.current?.edit()
+    commitCell(row.id, field, isCheckboxTrue(row.cells[field.id] ?? '') ? 'false' : 'true')
+  }
+  const selectColumn = (colIndex: number, extend: boolean): void => {
+    const anchor = extend && block?.mode === 'columns' ? block.anchor : { row: -1, col: extend ? active.col : colIndex }
+    startBlock({ anchor, mode: 'columns' })
+    setActive({ row: -1, col: colIndex })
+    gridRef.current?.focus({ preventScroll: true })
+  }
+
   const onGridKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>): void => {
     if (editing) return // the cell's own input owns keys while editing
     // A focused text field inside the grid — the column-name editor, or any
@@ -334,6 +648,21 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
     // letters (e.g. the "l" in "url"), and let the arrow keys move the caret. (#110)
     const target = e.target as HTMLElement | null
     if (target?.closest('input, textarea') || target?.isContentEditable) return
+    const chord = databaseGridChord(e, isMacPlatform())
+    if (chord) {
+      e.preventDefault()
+      return runTool(chord)
+    }
+    // f, then the tool's own letter (Vim mode).
+    if (fPending.current) {
+      if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return
+      fPending.current = false
+      const tool = databaseFormatTool(e)
+      if (tool) {
+        e.preventDefault()
+        return runTool(tool)
+      }
+    }
     // Which keys answer in which mode lives in databaseGridKeyAction: with
     // Vim mode off only the arrows, Enter, Space, Escape and the menu keys.
     const action = databaseGridKeyAction(e, useStore.getState().vimMode)
@@ -348,16 +677,51 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
     const move = (row: number, col: number): void => {
       e.preventDefault()
       setActive({ row: clampRow(row), col: clampCol(col) })
+      // In Vim's visual mode a motion stretches the block; otherwise it ends it.
+      if (!block?.sticky) setBlock(null)
+    }
+    /** Shift+arrow: stretch the block, from the header by whole columns. */
+    const extend = (rows: number, cols: number): void => {
+      e.preventDefault()
+      const from = active.row < 0 ? 'columns' : 'cells'
+      startBlock({ ...(block ?? { anchor: active, mode: from }) })
+      setActive({
+        row: active.row < 0 ? -1 : Math.max(0, clampRow(active.row + rows)),
+        col: clampCol(active.col + cols)
+      })
+    }
+    const toggleVisual = (mode: 'cells' | 'rows'): void => {
+      e.preventDefault()
+      const next = active.row < 0 ? 'columns' : mode
+      if (block?.sticky && block.mode === next) return setBlock(null)
+      startBlock({ anchor: block?.anchor ?? active, mode: next, sticky: true })
     }
     const cell = (): { row: DbRow; field: DbField } | null => {
       const row = rows[active.row]
       const field = columns[active.col]
       return row && field ? { row, field } : null
     }
-    const toggleCheckbox = (row: DbRow, field: DbField): void =>
-      commitCell(row.id, field, isCheckboxTrue(row.cells[field.id] ?? '') ? 'false' : 'true')
 
     switch (action) {
+      case 'extend-down':
+        return extend(1, 0)
+      case 'extend-up':
+        return extend(-1, 0)
+      case 'extend-left':
+        return extend(0, -1)
+      case 'extend-right':
+        return extend(0, 1)
+      case 'block':
+        return toggleVisual('cells')
+      case 'row-block':
+        return toggleVisual('rows')
+      case 'f':
+        e.preventDefault()
+        fPending.current = true
+        return
+      case 'formula':
+        e.preventDefault()
+        return editFormula()
       case 'down':
         return move(active.row + 1, active.col)
       case 'up':
@@ -402,6 +766,8 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
         return
       case 'd': {
         e.preventDefault()
+        // With a block, d is the block's, as in Vim's visual mode.
+        if (rect) return deleteBlock()
         if (!dPending.current) {
           dPending.current = true
           return
@@ -429,6 +795,7 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
         const c = cell()
         if (!c) return
         e.preventDefault()
+        if (rect) return checkBlockRows()
         if (c.field.type === 'checkbox') return toggleCheckbox(c.row, c.field)
         return toggleRow(c.row.id)
       }
@@ -436,6 +803,7 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
         const c = cell()
         if (!c) return
         e.preventDefault()
+        if (rect) return checkBlockRows()
         return toggleRow(c.row.id)
       }
       case 'open-page': {
@@ -492,6 +860,10 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
         // behind a menu or a dialog, and never while editing picks, where the
         // selection is the view's picks and not rows to delete.
         if (editingPicks || isOverlayOrDialogOpen()) return
+        if (rect) {
+          e.preventDefault()
+          return deleteBlock()
+        }
         const c = cell()
         const ids = selected.size > 0 ? [...selected] : c ? [c.row.id] : []
         if (ids.length === 0) return
@@ -503,6 +875,10 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
         e.preventDefault()
         if (editingPicks) {
           cancelEditPicks()
+          return
+        }
+        if (block) {
+          setBlock(null)
           return
         }
         if (selected.size > 0) {
@@ -628,8 +1004,30 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
     }
   ]
 
+  const barField = columns[active.col]
+  const barRow = active.row < 0 ? undefined : rows[active.row]
+  const barFormula = barField ? (barRow ? cellFormula(barField, barRow.id) : active.row < 0 ? barField.formula ?? null : null) : null
+  const barValue = barRow && barField ? barRow.cells[barField.id] ?? '' : ''
+  const barError =
+    barField && barFormula && isFormulaError(barValue)
+      ? formulaProblem(barFormula, doc.fields) ?? FORMULA_ERRORS[barValue]
+      : null
+  const enterBar = (typed: string): void => {
+    if (!barField) return
+    if (barRow) return enterText(barRow.id, barField, typed)
+    const formula = typed.trim()
+    if (formula === '') void fillColumn(barField, null)
+    else if (formula.startsWith('=')) void fillColumn(barField, storeFormula(formula, doc.fields))
+    else useToastStore.getState().addToast('A column takes a formula here. Start it with =.', 'info')
+  }
+  const showNumbers = !view.hideRowNumbers && !editingPicks
+  const columnLooks = columns.map(columnFormat)
+  const hasTotals = columns.some((field) => viewTotal(view, field.id))
+  const manyCells = !!rect && (rect.bottom > rect.top || rect.right > rect.left)
+
   return (
     <div
+      ref={viewRef}
       className="flex h-full min-h-0 flex-1 flex-col"
       onMouseDown={(e) => {
         // Clicking empty space anywhere in the table view (e.g. the large area
@@ -642,6 +1040,46 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
         gridRef.current?.focus({ preventScroll: true })
       }}
     >
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-paper-300/70 px-3 py-1">
+        <div
+          data-db-formula-bar
+          className="flex min-w-0 flex-1 basis-64 items-center gap-2 rounded-md border border-paper-300 bg-paper-50 px-2 focus-within:border-accent"
+        >
+          <span className="max-w-32 shrink-0 truncate text-xs text-ink-500">
+            {barField ? (barRow ? `${barField.name} · ${active.row + 1}` : barField.name) : 'No cell'}
+          </span>
+          <DatabaseCellInput
+            key={`${barRow?.id ?? ''}:${barField?.id ?? ''}`}
+            ref={barRef}
+            standing
+            value={
+              !barField
+                ? ''
+                : barRow
+                  ? cellEditText(doc, barField, barRow.id, barValue)
+                  : barFormula ? showFormula(barFormula, doc.fields) : ''
+            }
+            readOnly={!barField || (!barRow && active.row >= 0) || !takesFormulas(doc, barField)}
+            placeholder={barField && active.row < 0 ? 'Formula for the whole column' : undefined}
+            ariaLabel={active.row < 0 ? 'Column formula' : 'Formula bar'}
+            formulaFields={doc.fields}
+            notes={barField?.type === 'text'}
+            onCommit={enterBar}
+            onEndEdit={(how) => {
+              if (how !== 'blur') gridRef.current?.focus({ preventScroll: true })
+            }}
+            className="min-w-0 flex-1 bg-transparent py-1 text-sm text-ink-900 outline-none placeholder:text-ink-400"
+          />
+          {barError && <span className="min-w-0 truncate text-xs text-danger">{barError}</span>}
+        </div>
+        <DatabaseFormatBar
+          look={look}
+          hasTotal={targetFields.some((field) => viewTotal(view, field.id))}
+          disabled={!hasTarget}
+          vimMode={vimMode}
+          onTool={runTool}
+        />
+      </div>
       {hasPicks && !editingPicks && (
         <DatabasePicksStrip
           count={pickedRowCount(doc, view)}
@@ -695,6 +1133,7 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
           </button>
         </div>
       )}
+      <div className="relative flex min-h-0 flex-1 flex-col">
       <div
         ref={gridRef}
         tabIndex={0}
@@ -761,34 +1200,25 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
                   'group/h min-w-32 max-w-[420px] border-r border-paper-300/40 px-2.5 py-2 text-left text-2xs font-medium uppercase tracking-wide text-ink-500',
                   keyCursor && active.row < 0 && active.col === colIndex ? 'ring-2 ring-inset ring-accent' : '',
                   // Drop indicator: the dragged column lands *before* this one.
-                  dragOverFieldId === field.id ? 'border-l-2 border-l-accent bg-accent/5' : ''
+                  dragOverFieldId === field.id ? 'border-l-2 border-l-accent bg-accent/5' : '',
+                  rect && block?.mode === 'columns' && colIndex >= rect.left && colIndex <= rect.right ? 'bg-accent/10' : ''
                 ].join(' ')}
               >
-                {renamingField === field.id ? (
-                  <input
-                    autoFocus
-                    defaultValue={field.name}
-                    onFocus={(e) => e.currentTarget.select()}
-                    onBlur={(e) => {
-                      updateDatabaseSchema(csvPath, renameField(doc, field.id, e.currentTarget.value))
-                      setRenamingField(null)
-                      gridRef.current?.focus({ preventScroll: true })
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !isImeComposing(e)) e.currentTarget.blur()
-                      else if (e.key === 'Escape') {
-                        setRenamingField(null)
-                        gridRef.current?.focus({ preventScroll: true })
-                      }
-                    }}
-                    className="w-full rounded border border-accent bg-paper-50 px-1 py-0.5 text-sm text-ink-900 outline-none"
-                  />
-                ) : (
-                  <div className="flex items-center justify-between gap-1">
+                {/* The name stays under its editor to hold the column's width. The
+                    options button keeps clear of the edge the cells line up on. */}
+                <div className="relative">
+                  <div
+                    className={[
+                      'flex items-center justify-between gap-1',
+                      columnLooks[colIndex].align === 'right' ? 'flex-row-reverse' : '',
+                      renamingField === field.id ? 'invisible' : ''
+                    ].join(' ')}
+                  >
                     <button
                       type="button"
+                      onClick={(e) => selectColumn(colIndex, e.shiftKey)}
                       onDoubleClick={() => setRenamingField(field.id)}
-                      className="min-w-0 flex-1 truncate text-left"
+                      className={['min-w-0 flex-1 truncate', alignClass(columnLooks[colIndex])].join(' ')}
                       title={`${field.name} · ${FIELD_TYPE_LABELS[field.type]}`}
                     >
                       {field.name}
@@ -806,7 +1236,27 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
                       <MoreIcon className="h-3.5 w-3.5" />
                     </IconButton>
                   </div>
-                )}
+                  {renamingField === field.id && (
+                    <input
+                      autoFocus
+                      defaultValue={field.name}
+                      onFocus={(e) => e.currentTarget.select()}
+                      onBlur={(e) => {
+                        updateDatabaseSchema(csvPath, renameField(doc, field.id, e.currentTarget.value))
+                        setRenamingField(null)
+                        gridRef.current?.focus({ preventScroll: true })
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !isImeComposing(e)) e.currentTarget.blur()
+                        else if (e.key === 'Escape') {
+                          setRenamingField(null)
+                          gridRef.current?.focus({ preventScroll: true })
+                        }
+                      }}
+                      className="absolute inset-x-0 top-1/2 w-full -translate-y-1/2 rounded border border-accent bg-paper-50 px-1 py-0.5 text-sm text-ink-900 outline-none"
+                    />
+                  )}
+                </div>
               </th>
             ))}
           </tr>
@@ -814,6 +1264,8 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
         <tbody>
           {rows.map((row, rowIndex) => {
             const isSel = selected.has(row.id)
+            const numberLit =
+              isSel || (!!rect && block?.mode !== 'columns' && rowIndex >= rect.top && rowIndex <= rect.bottom)
             return (
               <tr
                 key={row.id}
@@ -828,54 +1280,114 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
                   isSel ? 'bg-accent/8' : 'hover:bg-paper-200/30'
                 ].join(' ')}
               >
-                <td className="w-10 min-w-10 border-r border-paper-300/40 align-middle">
-                  <div
-                    className={[
-                      'flex items-center justify-center',
-                      isSel || anySelected ? '' : 'zn-hover-reveal opacity-0 group-hover/row:opacity-100'
-                    ].join(' ')}
-                  >
-                    <DbCheckbox checked={isSel} onChange={() => toggleRow(row.id)} title="Select row" />
-                  </div>
+                <td
+                  className={[
+                    'w-10 min-w-10 border-r border-paper-300/40 p-0 align-top',
+                    showNumbers && numberLit ? 'bg-accent/15' : ''
+                  ].join(' ')}
+                >
+                  <RowNumber
+                    number={rowIndex + 1}
+                    checked={isSel}
+                    lit={numberLit}
+                    showNumber={showNumbers}
+                    showCheckbox={!showNumbers && anySelected}
+                    onPress={(shift) => {
+                      if (shift) checkRowsThrough(rowIndex)
+                      else toggleRow(row.id)
+                      setActive((a) => ({ row: rowIndex, col: a.col }))
+                      gridRef.current?.focus({ preventScroll: true })
+                    }}
+                  />
                 </td>
                 {columns.map((field, colIndex) => {
                   const isActive = active.row === rowIndex && active.col === colIndex
+                  const inBlock = inRect(rect, rowIndex, colIndex)
+                  const format = field.cellFormats ? cellFormat(field, row.id) : columnLooks[colIndex]
+                  const formula = cellFormula(field, row.id)
+                  const value = row.cells[field.id] ?? ''
                   const tdClassName = [
                     // #335: cap the column so a long Text value truncates instead
                     // of stretching the column to fill the table.
                     'relative max-w-[420px] border-r border-paper-300/40 p-0 align-top',
+                    hasTotals ? 'scroll-mb-10' : '',
                     isActive && keyCursor ? 'ring-2 ring-inset ring-accent' : ''
                   ].join(' ')
                   // Keep keyboard focus on the grid container (not the inner
                   // button) so vim motions keep working; sync active to the click.
+                  const here: GridPoint = { row: rowIndex, col: colIndex }
                   const onCellMouseDown = (e: ReactMouseEvent): void => {
+                    swallowClick.current = false
                     if ((e.target as HTMLElement).closest('input, textarea')) {
-                      setActive({ row: rowIndex, col: colIndex })
+                      setActive(here)
                       return
                     }
                     e.preventDefault()
-                    setActive({ row: rowIndex, col: colIndex })
+                    // The row menu on a block keeps it.
+                    if (e.button !== 0 && inBlock) return
+                    if (e.button === 0 && e.shiftKey) {
+                      swallowClick.current = true
+                      startBlock(block?.mode === 'cells' ? block : { anchor: { row: Math.max(0, active.row), col: active.col }, mode: 'cells' })
+                    } else {
+                      setBlock(null)
+                      dragFrom.current = e.button === 0 ? here : null
+                    }
+                    setActive(here)
                     gridRef.current?.focus({ preventScroll: true })
                   }
+                  const onCellMouseEnter = (e: ReactMouseEvent): void => {
+                    const from = dragFrom.current
+                    if (!from) return
+                    if (e.buttons !== 1) {
+                      dragFrom.current = null
+                      return
+                    }
+                    if (!swallowClick.current && from.row === rowIndex && from.col === colIndex) return
+                    if (!swallowClick.current) {
+                      swallowClick.current = true
+                      startBlock({ anchor: from, mode: 'cells' })
+                    }
+                    setActive(here)
+                  }
+                  const onCellClick = (e: ReactMouseEvent): void => {
+                    if (!swallowClick.current) return
+                    swallowClick.current = false
+                    e.preventDefault()
+                    e.stopPropagation()
+                  }
+                  const cellProps = {
+                    'data-active-cell': isActive,
+                    onMouseDown: onCellMouseDown,
+                    onMouseEnter: onCellMouseEnter,
+                    onClickCapture: onCellClick,
+                    className: tdClassName,
+                    style: cellStyle(format)
+                  }
+                  const wash = inBlock && (
+                    <span data-db-in-block className="pointer-events-none absolute inset-0 bg-accent/10" aria-hidden="true" />
+                  )
                   const cell = (
                     <Cell
                       field={field}
-                      value={row.cells[field.id] ?? ''}
+                      value={value}
+                      format={format}
+                      editText={editing?.rowId === row.id && editing.fieldId === field.id ? cellEditText(doc, field, row.id, value) : ''}
+                      formula={formula}
+                      problem={formula && isFormulaError(value) ? formulaProblem(formula, doc.fields) ?? FORMULA_ERRORS[value] : null}
+                      formulaFields={takesFormulas(doc, field) ? doc.fields : undefined}
                       editing={editing?.rowId === row.id && editing?.fieldId === field.id}
                       onStartEdit={() => setEditing({ rowId: row.id, fieldId: field.id })}
                       onEndEdit={() => setEditing(null)}
                       onCommit={(v) => commitCell(row.id, field, v)}
+                      onEnter={(typed) => enterText(row.id, field, typed)}
+                      onToggle={() => toggleCheckbox(row, field)}
                     />
                   )
                   if (field.id !== titleFieldId) {
                     return (
-                      <td
-                        key={field.id}
-                        data-active-cell={isActive}
-                        onMouseDown={onCellMouseDown}
-                        className={tdClassName}
-                      >
+                      <td key={field.id} {...cellProps}>
                         {cell}
+                        {wash}
                       </td>
                     )
                   }
@@ -884,12 +1396,7 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
                   const hasContent = !!doc.pageHasContent?.[row.id]
                   const PageGlyph = hasContent ? DocumentTextIcon : DocumentIcon
                   return (
-                    <td
-                      key={field.id}
-                      data-active-cell={isActive}
-                      onMouseDown={onCellMouseDown}
-                      className={tdClassName}
-                    >
+                    <td key={field.id} {...cellProps}>
                       <div className="flex items-start">
                         <button
                           type="button"
@@ -918,6 +1425,7 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
                       >
                         <ArrowUpRightIcon className="h-3 w-3" /> Open
                       </button>
+                      {wash}
                     </td>
                   )
                 })}
@@ -936,8 +1444,34 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
             </td>
           </tr>
         </tbody>
+        <DatabaseTotalRow
+          view={view}
+          rows={rows}
+          columns={columns}
+          onMenu={(field, anchor) =>
+            setFormatMenu({ kind: 'total', fieldIds: [field.id], x: anchor.left, y: anchor.bottom + 4, anchorTop: anchor.top })
+          }
+        />
       </table>
       </div>
+      {manyCells && (
+        <DatabaseSelectionSummary cells={targetCells(target, rows)} format={shared} raised={hasTotals} />
+      )}
+      </div>
+
+      {formatMenu && (
+        <ContextMenu
+          key={formatMenu.kind}
+          x={formatMenu.x}
+          y={formatMenu.y}
+          anchorTop={formatMenu.anchorTop}
+          items={formatMenuItems(formatMenu)}
+          title={FORMAT_MENU_TITLES[formatMenu.kind]}
+          multiple={formatMenu.kind === 'more'}
+          findPlaceholder={formatMenu.kind === 'currency' ? 'Find a currency' : undefined}
+          onClose={() => setFormatMenu(null)}
+        />
+      )}
 
       {fieldMenu && (
         <ContextMenu
@@ -1014,6 +1548,15 @@ function DbCheckbox({
         e.stopPropagation()
         onChange()
       }}
+    >
+      <CheckboxBox checked={checked} />
+    </button>
+  )
+}
+
+function CheckboxBox({ checked }: { checked: boolean }): JSX.Element {
+  return (
+    <span
       className={[
         'flex h-4 w-4 items-center justify-center rounded border transition-colors',
         checked
@@ -1034,6 +1577,59 @@ function DbCheckbox({
       >
         <path d="M5 12l5 5L20 7" />
       </svg>
+    </span>
+  )
+}
+
+/** A row's number, which is also its checkbox: a press selects the row, and a
+ *  pointer over the row shows the box it would check. */
+function RowNumber({
+  number,
+  checked,
+  lit,
+  showNumber,
+  showCheckbox,
+  onPress
+}: {
+  number: number
+  checked: boolean
+  /** Drawn as part of the selection. */
+  lit: boolean
+  showNumber: boolean
+  showCheckbox: boolean
+  onPress: (shift: boolean) => void
+}): JSX.Element {
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={checked}
+      aria-label={`Select row ${number}`}
+      title="Select row"
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={(e) => onPress(e.shiftKey)}
+      className="flex min-h-8 w-full items-center justify-center"
+    >
+      {showNumber && (
+        <span
+          data-db-row-number
+          className={[
+            'text-2xs tabular-nums group-hover/row:hidden',
+            lit ? 'font-semibold text-accent' : 'text-ink-400'
+          ].join(' ')}
+        >
+          {number}
+        </span>
+      )}
+      <span
+        className={
+          showNumber
+            ? 'hidden group-hover/row:block'
+            : checked || showCheckbox ? '' : 'zn-hover-reveal opacity-0 group-hover/row:opacity-100'
+        }
+      >
+        <CheckboxBox checked={checked} />
+      </span>
     </button>
   )
 }
@@ -1041,21 +1637,35 @@ function DbCheckbox({
 interface CellProps {
   field: DbField
   value: string
+  format: DbCellFormat
   editing: boolean
   onStartEdit: () => void
   onEndEdit: () => void
   onCommit: (value: string) => void
 }
 
-function Cell({ field, value, editing, onStartEdit, onEndEdit, onCommit }: CellProps): JSX.Element {
-  if (field.type === 'checkbox') {
+interface TypedCellProps extends CellProps {
+  /** The text an editor opens with: the formula, or the value as typed. */
+  editText: string
+  formula: string | null
+  /** Why the formula shows an error. */
+  problem: string | null
+  formulaFields: DbField[] | undefined
+  /** Typed text, still to be read as a value or a formula. */
+  onEnter: (typed: string) => void
+  onToggle: () => void
+}
+
+function Cell(props: TypedCellProps): JSX.Element {
+  const { field, value, format, editing, onStartEdit, onEndEdit, onEnter, onToggle } = props
+  if (field.type === 'checkbox' && !isFormulaError(value)) {
     const checked = isCheckboxTrue(value)
     return (
       <button
         type="button"
-        onClick={() => onCommit(checked ? 'false' : 'true')}
-        className="flex h-full w-full items-center justify-center px-2 py-1.5"
-        title={checked ? 'Checked' : 'Unchecked'}
+        onClick={onToggle}
+        className={['flex h-full w-full items-center px-2 py-1.5', justifyClass(format, 'justify-center')].join(' ')}
+        title={props.formula ? 'Set by a formula' : checked ? 'Checked' : 'Unchecked'}
       >
         <span
           className={[
@@ -1069,39 +1679,64 @@ function Cell({ field, value, editing, onStartEdit, onEndEdit, onCommit }: CellP
     )
   }
 
-  if (field.type === 'select' || field.type === 'multiSelect') {
-    return (
-      <SelectCell field={field} value={value} editing={editing} onStartEdit={onStartEdit} onEndEdit={onEndEdit} onCommit={onCommit} />
-    )
-  }
+  if (field.type === 'select' || field.type === 'multiSelect') return <SelectCell {...props} />
+  if (field.type === 'note' || field.type === 'noteMulti') return <NoteCell {...props} />
 
-  if (field.type === 'note' || field.type === 'noteMulti') {
-    return (
-      <NoteCell field={field} value={value} editing={editing} onStartEdit={onStartEdit} onEndEdit={onEndEdit} onCommit={onCommit} />
-    )
-  }
+  const shown = field.type === 'date' ? formatDate(value) : displayCell(value, format)
+  // min-h reserves one line so an empty cell keeps the same row height as a
+  // filled one (otherwise a new/blank row collapses shorter). (#185)
+  const content = (
+    <span className={['block min-h-5', cellTextClass(format), props.problem ? '!text-danger' : ''].join(' ')}>
+      {shown}
+    </span>
+  )
 
   if (editing) {
-    if (field.type === 'text') {
-      return <TextCellInput value={value} onCommit={onCommit} onEndEdit={onEndEdit} />
-    }
+    // The date picker and a phone's number pad cannot show a formula.
+    const native =
+      props.formula !== null
+        ? null
+        : field.type === 'date' ? 'date' : field.type === 'number' && isTouchPrimaryDevice() ? 'number' : null
+    const editorClass = `${CELL_EDITOR_CLASS} ${alignClass(format)}`
+    // The editor lies over the cell, whose text stays to hold the column's
+    // width and the row's height: an input has a width of its own, and the
+    // table would shift every column to make room for it.
     return (
-      <input
-        autoFocus
-        type={field.type === 'number' ? 'number' : field.type === 'date' ? 'date' : 'text'}
-        defaultValue={value}
-        onFocus={(e) => e.currentTarget.select()}
-        onBlur={(e) => {
-          onCommit(e.currentTarget.value)
-          onEndEdit()
-        }}
-        onKeyDown={(e) => {
-          e.stopPropagation()
-          if (e.key === 'Enter' && !isImeComposing(e)) e.currentTarget.blur()
-          else if (e.key === 'Escape') onEndEdit()
-        }}
-        className="w-full bg-paper-50 px-2 py-1.5 text-sm text-ink-900 outline-none ring-1 ring-inset ring-accent"
-      />
+      <div className="relative">
+        <div className="invisible px-2 py-1.5" aria-hidden="true">
+          {content}
+        </div>
+        <div className={['absolute left-0 top-0 z-[5]', native ? 'w-full' : 'min-w-full'].join(' ')}>
+          {native ? (
+            <input
+              autoFocus
+              type={native}
+              step="any"
+              defaultValue={value}
+              onFocus={(e) => e.currentTarget.select()}
+              onBlur={(e) => {
+                if (e.currentTarget.value !== value) onEnter(e.currentTarget.value)
+                onEndEdit()
+              }}
+              onKeyDown={(e) => {
+                e.stopPropagation()
+                if (e.key === 'Enter' && !isImeComposing(e)) e.currentTarget.blur()
+                else if (e.key === 'Escape') onEndEdit()
+              }}
+              className={editorClass}
+            />
+          ) : (
+            <DatabaseCellInput
+              value={props.editText}
+              notes={field.type === 'text'}
+              formulaFields={props.formulaFields}
+              onCommit={onEnter}
+              onEndEdit={onEndEdit}
+              className={editorClass}
+            />
+          )}
+        </div>
+      </div>
     )
   }
 
@@ -1109,34 +1744,15 @@ function Cell({ field, value, editing, onStartEdit, onEndEdit, onCommit }: CellP
     <button
       type="button"
       onClick={onStartEdit}
-      title={value || undefined}
-      className="block h-full w-full px-2 py-1.5 text-left"
+      title={props.problem ?? (shown || undefined)}
+      className="block h-full w-full px-2 py-1.5"
     >
-      {/* min-h reserves one line so an empty cell keeps the same row height as a
-          filled one (otherwise a new/blank row collapses shorter). (#185) */}
-      <span className="block min-h-5 truncate text-ink-900">
-        {field.type === 'date' ? formatDate(value) : value}
-      </span>
+      {content}
     </button>
   )
 }
 
-const SELECT_PANEL_WIDTH = 224
-
-// Portal panels to the body so the table's overflow doesn't clip them; flip
-// above the cell when there isn't room below.
-function cellPanelStyle(rect: DOMRect | null): CSSProperties {
-  if (!rect) return {}
-  const placeAbove = rect.bottom > window.innerHeight - 280
-  return {
-    position: 'fixed',
-    left: Math.max(8, Math.min(rect.left, window.innerWidth - SELECT_PANEL_WIDTH - 8)),
-    width: Math.max(rect.width, SELECT_PANEL_WIDTH),
-    ...(placeAbove ? { bottom: window.innerHeight - rect.top + 4 } : { top: rect.bottom + 4 })
-  }
-}
-
-function SelectCell({ field, value, editing, onStartEdit, onEndEdit, onCommit }: CellProps): JSX.Element {
+function SelectCell({ field, value, format, editing, onStartEdit, onEndEdit, onCommit }: CellProps): JSX.Element {
   const multi = field.type === 'multiSelect'
   const selected = multi ? splitMultiSelect(value) : value ? [value] : []
   const triggerRef = useRef<HTMLButtonElement | null>(null)
@@ -1211,7 +1827,7 @@ function SelectCell({ field, value, editing, onStartEdit, onEndEdit, onCommit }:
   }, [activeIdx])
 
   const chips = (
-    <div className="flex flex-wrap gap-1">
+    <div className={['flex flex-wrap gap-1', justifyClass(format)].join(' ')}>
       {selected.length === 0 ? (
         <span className="text-ink-400">None</span>
       ) : (
@@ -1338,171 +1954,12 @@ function SelectCell({ field, value, editing, onStartEdit, onEndEdit, onCommit }:
 }
 
 /**
- * Text cell editor with `[[` note discovery (#500): an unclosed `[[query`
- * before the caret opens the same ranked note list as the editor's wikilink
- * completion, Enter inserts `[[target]]`, and typing continues. Without an
- * open `[[`, commit semantics are the classic ones (Enter/blur commit,
- * Escape cancels).
- */
-/** The unclosed `[[query` immediately before position `caret`, if any. */
-function wikiOpenAt(text: string, caret: number): { open: number; query: string } | null {
-  const before = text.slice(0, caret)
-  const open = before.lastIndexOf('[[')
-  if (open < 0) return null
-  const inside = before.slice(open + 2)
-  if (inside.includes(']]') || inside.includes('|') || inside.includes('#')) return null
-  return { open, query: inside }
-}
-
-function TextCellInput({
-  value,
-  onCommit,
-  onEndEdit
-}: {
-  value: string
-  onCommit: (value: string) => void
-  onEndEdit: () => void
-}): JSX.Element {
-  const inputRef = useRef<HTMLInputElement | null>(null)
-  const [text, setText] = useState(value)
-  // Caret state only drives the suggestion list; every INSERTION reads the
-  // live DOM value + selection at event time instead, because select events
-  // sync this state asynchronously and a stale caret once re-matched the
-  // just-inserted link and mangled the cell.
-  const [caret, setCaret] = useState(value.length)
-  const [dismissed, setDismissed] = useState(false)
-  const [activeIdx, setActiveIdx] = useState(0)
-  const pendingCaret = useRef<number | null>(null)
-  const selectedOnMount = useRef(false)
-
-  const wiki = useMemo(() => wikiOpenAt(text, caret), [text, caret])
-
-  const suggestions = useNoteSuggestions(wiki?.query ?? '', {
-    enabled: !!wiki && !dismissed,
-    limit: 8
-  })
-  const showList = !!wiki && !dismissed && suggestions.length > 0
-
-  useEffect(() => {
-    setActiveIdx(0)
-  }, [wiki?.query])
-  // Escape dismisses the list for THIS `[[`; a fresh `[[` re-opens it.
-  useEffect(() => {
-    setDismissed(false)
-  }, [wiki?.open])
-
-  useEffect(() => {
-    if (pendingCaret.current == null) return
-    const el = inputRef.current
-    if (el) {
-      el.focus()
-      el.setSelectionRange(pendingCaret.current, pendingCaret.current)
-    }
-    pendingCaret.current = null
-  }, [text])
-
-  /** Insert `[[target]]` over the live `[[query`; false when none is open. */
-  const pick = (candidate: { target: string }, el: HTMLInputElement): boolean => {
-    const liveText = el.value
-    const liveCaret = el.selectionStart ?? liveText.length
-    const live = wikiOpenAt(liveText, liveCaret)
-    if (!live) return false
-    const after = liveText.slice(liveCaret)
-    const rest = after.startsWith(']]') ? after.slice(2) : after
-    const inserted = `[[${candidate.target}]]`
-    const nextCaret = live.open + inserted.length
-    pendingCaret.current = nextCaret
-    setText(`${liveText.slice(0, live.open)}${inserted}${rest}`)
-    setCaret(nextCaret)
-    return true
-  }
-
-  const syncCaret = (el: HTMLInputElement): void =>
-    setCaret(el.selectionStart ?? el.value.length)
-
-  return (
-    <>
-      <input
-        ref={inputRef}
-        autoFocus
-        type="text"
-        value={text}
-        onFocus={(e) => {
-          // Select-all on the opening focus only; a refocus after a pick must
-          // keep the caret where the insertion put it.
-          if (!selectedOnMount.current) {
-            selectedOnMount.current = true
-            e.currentTarget.select()
-          }
-        }}
-        onChange={(e) => {
-          setText(e.currentTarget.value)
-          syncCaret(e.currentTarget)
-        }}
-        onSelect={(e) => syncCaret(e.currentTarget)}
-        onBlur={() => {
-          onCommit(text)
-          onEndEdit()
-        }}
-        onKeyDown={(e) => {
-          e.stopPropagation()
-          if (showList) {
-            if (isPaletteNextKey(e)) {
-              e.preventDefault()
-              return setActiveIdx((i) => Math.min(i + 1, suggestions.length - 1))
-            }
-            if (isPalettePreviousKey(e)) {
-              e.preventDefault()
-              return setActiveIdx((i) => Math.max(i - 1, 0))
-            }
-            if (e.key === 'Enter' && !isImeComposing(e)) {
-              const candidate = suggestions[activeIdx] ?? suggestions[0]
-              if (candidate && pick(candidate, e.currentTarget)) {
-                e.preventDefault()
-                return
-              }
-              // No live [[ at the caret (stale list): fall through to commit.
-            }
-            if (e.key === 'Escape') {
-              e.preventDefault()
-              return setDismissed(true)
-            }
-          }
-          if (e.key === 'Enter' && !isImeComposing(e)) e.currentTarget.blur()
-          else if (e.key === 'Escape') onEndEdit()
-        }}
-        className="w-full bg-paper-50 px-2 py-1.5 text-sm text-ink-900 outline-none ring-1 ring-inset ring-accent"
-      />
-      {showList &&
-        inputRef.current &&
-        createPortal(
-          <div
-            style={cellPanelStyle(inputRef.current.getBoundingClientRect())}
-            className="z-popover overflow-hidden rounded-lg border border-paper-300 bg-paper-100 py-1 shadow-float"
-          >
-            <div className="max-h-60 overflow-y-auto">
-              <NoteSuggestRows
-                items={suggestions}
-                activeIndex={activeIdx}
-                onPick={(c) => {
-                  if (inputRef.current) pick(c, inputRef.current)
-                }}
-              />
-            </div>
-          </div>,
-          document.body
-        )}
-    </>
-  )
-}
-
-/**
  * Cell editor for `note` / `noteMulti` fields (#500). The cell stores
  * `[[wikilink]]` targets; editing opens a searchable note picker, display
  * chips show resolved titles and follow their link on click (the empty cell
  * area starts the edit). Unresolvable targets render muted, not broken.
  */
-function NoteCell({ field, value, editing, onStartEdit, onEndEdit, onCommit }: CellProps): JSX.Element {
+function NoteCell({ field, value, format, editing, onStartEdit, onEndEdit, onCommit }: CellProps): JSX.Element {
   const multi = field.type === 'noteMulti'
   const targets = splitNoteLinks(value)
   const notes = useStore((s) => s.notes)
@@ -1548,7 +2005,7 @@ function NoteCell({ field, value, editing, onStartEdit, onEndEdit, onCommit }: C
   }
 
   const chips = (
-    <div className="flex flex-wrap gap-1">
+    <div className={['flex flex-wrap gap-1', justifyClass(format)].join(' ')}>
       {targets.length === 0 ? (
         <span className="text-ink-400">None</span>
       ) : (

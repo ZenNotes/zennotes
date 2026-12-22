@@ -41,6 +41,7 @@ import {
   parseRows,
   serializeRows
 } from './database-csv'
+import { recalcRows } from './database-formulas'
 import {
   resolveFolderPath,
   systemFolderForDirName,
@@ -258,7 +259,7 @@ export function createDatabaseOps(io: DatabaseFileOps): DatabaseOps {
 
     const existing = await dbReadSidecar(rel)
     if (existing) {
-      const rows = parseRows(csvText, existing.fields, existing.idFieldId, dbGenId)
+      const rows = recalcRows(existing, parseRows(csvText, existing.fields, existing.idFieldId, dbGenId))
       const pageHasContent = await dbReadPageFlags(existing.pages)
       return dbHydrate(rel, existing, rows, pageHasContent)
     }
@@ -275,10 +276,11 @@ export function createDatabaseOps(io: DatabaseFileOps): DatabaseOps {
     return dbHydrate(rel, sidecar, rows)
   }
 
-  async function writeDatabaseRows(csvPath: string, rows: DbRow[]): Promise<DatabaseDoc> {
+  async function writeDatabaseRows(csvPath: string, given: DbRow[]): Promise<DatabaseDoc> {
     const rel = dbToPosix(csvPath)
     const sidecar = await dbReadSidecar(rel)
     if (!sidecar) throw new Error(`Database sidecar missing: ${rel}`)
+    const rows = recalcRows(sidecar, given)
     await io.writeFile(rel, serializeRows(rows, sidecar.fields))
     return dbHydrate(rel, sidecar, rows.map((r) => ({ ...r })))
   }
@@ -286,11 +288,12 @@ export function createDatabaseOps(io: DatabaseFileOps): DatabaseOps {
   async function writeDatabaseSchema(
     csvPath: string,
     sidecar: DatabaseSidecar,
-    rows: DbRow[]
+    given: DbRow[]
   ): Promise<DatabaseDoc> {
     const rel = dbToPosix(csvPath)
     const normalized = dbNormalizeSidecar(sidecar)
     if (!normalized) throw new Error(`Invalid database schema: ${rel}`)
+    const rows = recalcRows(normalized, given)
     await dbPersistSidecar(rel, normalized)
     await io.writeFile(rel, serializeRows(rows, normalized.fields))
     return dbHydrate(rel, normalized, rows.map((r) => ({ ...r })))

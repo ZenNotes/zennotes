@@ -150,6 +150,51 @@ c41b7a0e-2f8b-4c55-8a39-5d0e6f1b2a77,"Gödel, Escher, Bach",Reading,,,[[Douglas 
 | `optionsSource` | For `select` and `multiSelect`: where the picker also offers values from. `{ "kind": "notes" }`, `{ "kind": "folder", "path": "..." }` or `{ "kind": "tag", "tag": "..." }` |
 | `width` | Table column width in pixels |
 | `hidden` | Left out of table views by default, as the id field is |
+| `format` | How the whole column looks. A format, below |
+| `cellFormats` | Row id to the format of that one cell, for what differs from its column |
+| `formula` | The formula every cell of the column works out |
+| `cellFormulas` | Row id to that cell's own formula, or `null` for a plain value typed over the column's |
+
+### Formats
+
+A format says how a cell looks, never what it holds: `data.csv` keeps `2400` under
+`$2,400.00`. Every key is optional. A cell takes each key from its own entry in
+`cellFormats`, then from the field's `format`. `null` or `false` in a cell's entry means
+"not the column's".
+
+| Key | Holds |
+| --- | --- |
+| `number` | `number` (`1,234.50`), `currency` or `percent`. Left out, the cell reads as stored |
+| `currency` | An ISO 4217 code, such as `USD`, for `currency` |
+| `decimals` | Digits after the decimal point, 0 to 10 |
+| `bold`, `italic`, `wrap` | `true` |
+| `color`, `fill` | A palette name: `gray`, `red`, `yellow`, `green`, `teal`, `blue` or `purple` |
+| `align` | `left`, `center` or `right` |
+
+### Formulas
+
+A formula is stored with its `=`, and with columns named by field id: `{@f-budget}` is the
+cell in the same row, `{f-budget}` is the whole column. The app shows and reads them by
+name, as `[@Budget]` and `[Budget]`, so renaming a column never breaks a formula.
+
+<!-- check:database-formula-field -->
+```json
+{
+  "id": "f-left",
+  "name": "Left",
+  "type": "number",
+  "format": { "number": "currency", "currency": "USD", "align": "right" },
+  "formula": "={@f-budget}-{@f-actual}"
+}
+```
+
+- Text, number, date and checkbox fields can hold formulas; the id field cannot.
+- A cell of `data.csv` that starts with `=` is plain text. Only `formula` and
+  `cellFormulas` make a formula.
+- `data.csv` holds the result, or an error such as `#DIV/0!`. The desktop app, its `zn`
+  and its MCP server work results out again as they read a database and whenever they
+  change one.
+- A result edited by hand in `data.csv` does not last: the formula wins.
 
 ### Views
 
@@ -162,6 +207,8 @@ c41b7a0e-2f8b-4c55-8a39-5d0e6f1b2a77,"Gödel, Escher, Bach",Reading,,,[[Douglas 
 | `sorts` | `fieldId` and `direction` (`asc` or `desc`), applied in order |
 | `pickedRowIds` | When present, the view shows only these rows, then filters and sorts them |
 | `columnOrder`, `hiddenFieldIds`, `columnWidths` | Table views: display order, fields left out, and per-view widths |
+| `totals` | Table views: field id to `sum`, `average`, `count`, `min` or `max`, shown in a row under the table. Never written to `data.csv` |
+| `hideRowNumbers` | Table views: `true` to leave out the row numbers |
 | `groupByFieldId` | Board views: the field the columns come from. It must be a `select` field |
 | `boardColumnOrder` | Board views: option values in column order |
 | `cardFieldIds` | Board views: the fields shown on each card |

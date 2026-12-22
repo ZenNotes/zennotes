@@ -128,19 +128,19 @@ export function ContextMenu({ x, y, items, title, multiple, initialIndex, findPl
 
   // Track the cursor as an index into the *visible* list so filtering
   // doesn't send us to a separator / hidden row.
-  const [visibleActive, setVisibleActive] = useState(initialIndex ?? 0)
+  // It opens on its row: corrected after the first paint, the highlight would
+  // be seen fading from the first row to the current choice.
+  const [visibleActive, setVisibleActive] = useState(() =>
+    multiple ? (initialIndex ?? 0) : startingRow(visible, true)
+  )
   const previousQuery = useRef(query)
   useEffect(() => {
     // Snap to the first enabled row whenever filtering changes the set; with
     // no filter, a menu that picks one of a set starts on the current one.
-    const enabled = (v: { item: ContextMenuItem }): boolean =>
-      v.item.kind !== 'separator' && !v.item.disabled
     // A checkbox updates the items in place. Keep the keyboard on that row.
     if (multiple && previousQuery.current === query) return
     previousQuery.current = query
-    const checked = query || multiple ? -1 : visible.findIndex((v) => enabled(v) && v.item.checked)
-    const firstEnabled = visible.findIndex(enabled)
-    setVisibleActive(checked >= 0 ? checked : firstEnabled >= 0 ? firstEnabled : 0)
+    setVisibleActive(startingRow(visible, !query && !multiple))
   }, [visible, query, multiple])
 
   // Clamp inside the viewport so the menu never spills off-screen.
@@ -304,7 +304,7 @@ export function ContextMenu({ x, y, items, title, multiple, initialIndex, findPl
       tabIndex={-1}
       onKeyDown={handleKeyDown}
       className={[
-        'fixed z-[60] overflow-hidden rounded-xl bg-paper-100 p-1 shadow-float ring-1 ring-paper-300',
+        'fixed z-[60] overflow-hidden rounded-xl outline-none bg-paper-100 p-1 shadow-float ring-1 ring-paper-300',
         // A fixed width, so filtering a long list does not resize it under
         // the pointer; never wider than a phone's screen.
         findPlaceholder ? 'w-72 max-w-[calc(100vw-1rem)]'
@@ -443,6 +443,15 @@ export function ContextMenu({ x, y, items, title, multiple, initialIndex, findPl
   // `activeIdx` is exposed so mouse-hover callers can sync highlight
   // externally if they want — not used internally but cheap to keep.
   void activeIdx
+}
+
+/** Where the cursor starts: the choice in force, when asked for and there is
+ *  one, else the first row that can be picked. */
+function startingRow(visible: Array<{ item: ContextMenuItem }>, onChecked: boolean): number {
+  const enabled = (v: { item: ContextMenuItem }): boolean =>
+    v.item.kind !== 'separator' && !v.item.disabled
+  const checked = onChecked ? visible.findIndex((v) => enabled(v) && v.item.checked) : -1
+  return checked >= 0 ? checked : Math.max(0, visible.findIndex(enabled))
 }
 
 /** Move the cursor over the visible list, skipping separators and

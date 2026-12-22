@@ -12,9 +12,11 @@ import {
   addRowInView,
   composePageBody,
   ensureSelectOption,
+  formulaReplaced,
   recordTitle,
   setCell
 } from '@shared/database-records'
+import { recalcDatabase, showFormula, takesFormulas } from '@shared/database-formulas'
 import {
   isCheckboxTrue,
   joinMultiSelect,
@@ -306,7 +308,10 @@ function applyValues(
       next = ensureSelectOption(next, change.field.id, option)
       if (next !== before) schemaChanged = true
     }
+    const before = next
     next = setCell(next, rowId, change.field.id, change.cell)
+    // A value typed over a formula takes its place, which the schema records.
+    if (formulaReplaced(before, next)) schemaChanged = true
   }
   return { doc: next, schemaChanged }
 }
@@ -432,6 +437,8 @@ export const DATABASE_TOOLS: ToolDef[] = [
             id: f.id,
             name: f.name,
             type: f.type,
+            // Its cells work themselves out; setting one replaces the formula there.
+            ...(f.formula && takesFormulas(doc, f) ? { formula: showFormula(f.formula, doc.fields) } : {}),
             // Options drawn from notes are not listed: the folder or tag they
             // come from may be one this client cannot see.
             ...(choices && f.optionsSource
@@ -535,7 +542,8 @@ export const DATABASE_TOOLS: ToolDef[] = [
         // A view with picks takes the new row in, or it would vanish from it.
         const added = addRowInView(opened, opened.activeViewId)
         const applied = applyValues(added.doc, db, added.rowId, values)
-        let doc = applied.doc
+        // A page written below mirrors the row, its formulas' results included.
+        let doc = recalcDatabase(applied.doc)
         let schemaChanged = applied.schemaChanged || added.picksChanged
         if (wantPage || body !== undefined) {
           const row = doc.rows.find((r) => r.id === added.rowId)!

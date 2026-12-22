@@ -1579,6 +1579,86 @@ export function buildCommands(options?: { includeUnavailable?: boolean }): Comma
       run: () => runDatabaseViewCommand('show-all-rows')
     },
     {
+      id: 'database.edit-formula',
+      title: 'Edit Formula',
+      category: 'Database',
+      shortcut: getState().vimMode ? '=' : undefined,
+      keywords: 'database base table cell column formula calculate sum excel spreadsheet fx',
+      when: () => activeDatabaseView()?.view.type === 'table',
+      run: () => runDatabaseViewCommand('edit-formula')
+    },
+    {
+      id: 'database.number-format',
+      title: 'Number Format…',
+      category: 'Database',
+      shortcut: getState().vimMode ? 'f n' : undefined,
+      keywords: 'database base table cell column number currency money percent decimals format',
+      when: () => activeDatabaseView()?.view.type === 'table',
+      run: () => runDatabaseViewCommand('format-number')
+    },
+    {
+      id: 'database.bold',
+      title: 'Bold Cells',
+      category: 'Database',
+      shortcut: getState().vimMode ? 'f b' : undefined,
+      keywords: 'database base table cell column bold strong format style',
+      when: () => activeDatabaseView()?.view.type === 'table',
+      run: () => runDatabaseViewCommand('format-bold')
+    },
+    {
+      id: 'database.italic',
+      title: 'Italic Cells',
+      category: 'Database',
+      shortcut: getState().vimMode ? 'f i' : undefined,
+      keywords: 'database base table cell column italic format style',
+      when: () => activeDatabaseView()?.view.type === 'table',
+      run: () => runDatabaseViewCommand('format-italic')
+    },
+    {
+      id: 'database.text-color',
+      title: 'Cell Text Color…',
+      category: 'Database',
+      shortcut: getState().vimMode ? 'f c' : undefined,
+      keywords: 'database base table cell column text color colour format style',
+      when: () => activeDatabaseView()?.view.type === 'table',
+      run: () => runDatabaseViewCommand('format-color')
+    },
+    {
+      id: 'database.fill-color',
+      title: 'Cell Fill Color…',
+      category: 'Database',
+      shortcut: getState().vimMode ? 'f f' : undefined,
+      keywords: 'database base table cell column fill background color colour highlight format style',
+      when: () => activeDatabaseView()?.view.type === 'table',
+      run: () => runDatabaseViewCommand('format-fill')
+    },
+    {
+      id: 'database.align',
+      title: 'Align Cells…',
+      category: 'Database',
+      keywords: 'database base table cell column align left center centre right format',
+      when: () => activeDatabaseView()?.view.type === 'table',
+      run: () => runDatabaseViewCommand('format-align')
+    },
+    {
+      id: 'database.total',
+      title: 'Total Column',
+      category: 'Database',
+      shortcut: getState().vimMode ? 'f s' : undefined,
+      keywords: 'database base table column total sum average count min max sigma',
+      when: () => activeDatabaseView()?.view.type === 'table',
+      run: () => runDatabaseViewCommand('format-total')
+    },
+    {
+      id: 'database.format-more',
+      title: 'More Cell Formatting…',
+      category: 'Database',
+      shortcut: getState().vimMode ? 'f m' : undefined,
+      keywords: 'database base table cell decimals wrap text row numbers clear formatting',
+      when: () => activeDatabaseView()?.view.type === 'table',
+      run: () => runDatabaseViewCommand('format-more')
+    },
+    {
       id: 'table.to-database',
       title: 'Convert Table to Database…',
       category: 'Editor',

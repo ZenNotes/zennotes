@@ -15,9 +15,11 @@ import {
   addRowInView,
   composePageBody,
   ensureSelectOption,
+  formulaReplaced,
   recordTitle,
   setCell
 } from '@shared/database-records'
+import { recalcDatabase } from '@shared/database-formulas'
 import { splitMultiSelect } from '@shared/database-transforms'
 import { parseFrontmatter } from '@shared/template-files'
 import { formDirFromCsvPath, type DatabaseDoc, type DbField, type DbRow } from '@shared/databases'
@@ -102,7 +104,10 @@ function applyAssignments(
         if (next !== before) schemaChanged = true
       }
     }
+    const before = next
     next = setCell(next, rowId, field.id, value)
+    // A value typed over a formula takes its place, which the schema records.
+    if (formulaReplaced(before, next)) schemaChanged = true
   }
   return { doc: next, schemaChanged }
 }
@@ -247,7 +252,8 @@ export async function cmdBaseAdd(vault: VaultBackend, args: ParsedArgs): Promise
   const pickedIn = added.picksChanged ? opened.views.find((v) => v.id === opened.activeViewId)?.name ?? null : null
   const row = added.doc.rows.find((r) => r.id === added.rowId)!
   const applied = applyAssignments(added.doc, row.id, assignments)
-  let doc = applied.doc
+  // A page written below mirrors the row, its formulas' results included.
+  let doc = recalcDatabase(applied.doc)
   let schemaChanged = applied.schemaChanged || added.picksChanged
 
   let pagePath: string | null = null

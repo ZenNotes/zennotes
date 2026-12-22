@@ -7,7 +7,8 @@ import {
   createRecordPage,
   readDatabase,
   renameDatabase,
-  writeDatabaseRows
+  writeDatabaseRows,
+  writeDatabaseSchema
 } from './databases'
 
 import { getVaultSettings, setVaultSettings, invalidateVaultSettingsCache, writeNoteComments, readNoteComments } from './vault'
@@ -103,6 +104,71 @@ describe('writeDatabaseRows round-trip', () => {
     const reread = await readDatabase(root, doc.path)
     expect(reread.rows.map((r) => r.cells[nameField.id])).toEqual(['Alpha, with comma', 'Beta'])
     expect(reread.rows.map((r) => r.id)).toEqual(['r1', 'r2'])
+  })
+})
+
+describe('formats and formulas on disk', () => {
+  const CSV = 'id,Category,Budget,Actual,Left\nr1,Rent,2400,2000,\nr2,Food,800,900,\n'
+  const SCHEMA = {
+    version: 1,
+    idFieldId: 'id',
+    fields: [
+      { id: 'id', name: 'id', type: 'text', hidden: true },
+      { id: 'cat', name: 'Category', type: 'text' },
+      { id: 'plan', name: 'Budget', type: 'number' },
+      { id: 'spent', name: 'Actual', type: 'number' },
+      { id: 'left', name: 'Left', type: 'number' }
+    ],
+    views: [{ id: 'v', name: 'Table', type: 'table', filters: [], sorts: [] }],
+    activeViewId: 'v'
+  }
+  async function budget(schema: unknown = SCHEMA): Promise<{ root: string; rel: string; at: (name: string) => string }> {
+    const root = await makeVault()
+    const dir = path.join(root, 'inbox', 'Budget.base')
+    await mkdir(dir, { recursive: true })
+    await writeFile(path.join(dir, 'data.csv'), CSV)
+    await writeFile(path.join(dir, 'schema.json'), `${JSON.stringify(schema, null, 2)}\n`)
+    return { root, rel: 'inbox/Budget.base/data.csv', at: (name) => path.join(dir, name) }
+  }
+
+  it('saves a base that uses neither exactly as before', async () => {
+    const { root, rel, at } = await budget()
+    const schema = await readFile(at('schema.json'), 'utf8')
+    const doc = await readDatabase(root, rel)
+    await writeDatabaseSchema(root, rel, doc, doc.rows)
+    await writeDatabaseRows(root, rel, doc.rows)
+    expect(JSON.parse(await readFile(at('schema.json'), 'utf8'))).toEqual(JSON.parse(schema))
+    expect(await readFile(at('data.csv'), 'utf8')).toBe(CSV)
+  })
+
+  it('keeps formats, totals and formulas, and plain numbers in the CSV', async () => {
+    const { root, rel, at } = await budget()
+    const doc = await readDatabase(root, rel)
+    const fields = doc.fields.map((f) =>
+      f.id === 'plan'
+        ? { ...f, format: { number: 'currency' as const, currency: 'USD' }, cellFormats: { r1: { fill: 'yellow' } } }
+        : f.id === 'left' ? { ...f, formula: '={@plan}-{@spent}' } : f
+    )
+    const views = [{ ...doc.views[0], totals: { plan: 'sum' as const }, hideRowNumbers: true }]
+    await writeDatabaseSchema(root, rel, { ...doc, fields, views }, doc.rows)
+    expect(await readFile(at('data.csv'), 'utf8')).toBe(
+      'id,Category,Budget,Actual,Left\nr1,Rent,2400,2000,400\nr2,Food,800,900,-100\n'
+    )
+    const again = await readDatabase(root, rel)
+    expect(again.fields).toEqual(fields)
+    expect(again.views).toEqual(views)
+  })
+
+  it('works results out again when another program changed an input, without writing on read', async () => {
+    const { root, rel, at } = await budget({
+      ...SCHEMA,
+      fields: SCHEMA.fields.map((f) => (f.id === 'left' ? { ...f, formula: '={@plan}-{@spent}' } : f))
+    })
+    const doc = await readDatabase(root, rel)
+    expect(doc.rows.map((row) => row.cells.left)).toEqual(['400', '-100'])
+    expect(await readFile(at('data.csv'), 'utf8')).toBe(CSV)
+    await writeDatabaseRows(root, rel, doc.rows)
+    expect(await readFile(at('data.csv'), 'utf8')).toContain('r1,Rent,2400,2000,400')
   })
 })
 

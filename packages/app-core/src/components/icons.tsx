@@ -560,6 +560,49 @@ export const SigmaIcon = (p: IconProps): JSX.Element => (
   </I>
 )
 
+// --- database formatting bar ----------------------------------------------
+/** The letter of the text color button; its color bar is drawn by the button. */
+export const TextColorIcon = (p: IconProps): JSX.Element => (
+  <I {...p}>
+    <path d="m5 20 7-16 7 16" />
+    <path d="M7.6 14h8.8" />
+  </I>
+)
+
+export const PaintBucketIcon = (p: IconProps): JSX.Element => (
+  <I {...p}>
+    <path d="m18 11-8-8-7.4 7.4a2 2 0 0 0 0 2.8l5.2 5.2a2 2 0 0 0 2.8 0Z" />
+    <path d="m5 2 5 5" />
+    <path d="M2 12h15" />
+    <path d="M21.5 18a2 2 0 1 1-4 0c0-1.6 2-3 2-3s2 1.4 2 3" />
+  </I>
+)
+
+export const AlignLeftIcon = (p: IconProps): JSX.Element => (
+  <I {...p}>
+    <path d="M3 6h18M3 12h11M3 18h15" />
+  </I>
+)
+
+export const AlignCenterIcon = (p: IconProps): JSX.Element => (
+  <I {...p}>
+    <path d="M3 6h18M6.5 12h11M4.5 18h15" />
+  </I>
+)
+
+export const AlignRightIcon = (p: IconProps): JSX.Element => (
+  <I {...p}>
+    <path d="M3 6h18M10 12h11M6 18h15" />
+  </I>
+)
+
+export const MoreCircleIcon = (p: IconProps): JSX.Element => (
+  <I {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M8 12h.01M12 12h.01M16 12h.01" strokeWidth="2.25" />
+  </I>
+)
+
 export const LinkIcon = (p: IconProps): JSX.Element => (
   <I {...p}>
     <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />

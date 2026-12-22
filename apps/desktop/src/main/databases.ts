@@ -16,6 +16,7 @@ import {
   parseRows,
   serializeRows
 } from '@shared/database-csv'
+import { recalcRows } from '@shared/database-formulas'
 import {
   csvPathForFormDir,
   DATABASE_SIDECAR_SUFFIX,
@@ -203,7 +204,9 @@ export async function readDatabase(root: string, rel: string): Promise<DatabaseD
 
   const existing = await readSidecar(root, rel)
   if (existing) {
-    const rows = parseRows(csvText, existing.fields, existing.idFieldId, randomUUID)
+    // Results are worked out on read too: another program may have changed a
+    // cell a formula uses. They reach the disk with the next edit, never here.
+    const rows = recalcRows(existing, parseRows(csvText, existing.fields, existing.idFieldId, randomUUID))
     const pageHasContent = await readPageContentFlags(root, existing.pages)
     return hydrate(rel, existing, rows, pageHasContent)
   }
@@ -224,10 +227,11 @@ export async function readDatabase(root: string, rel: string): Promise<DatabaseD
 export async function writeDatabaseRows(
   root: string,
   rel: string,
-  rows: DbRow[]
+  given: DbRow[]
 ): Promise<DatabaseDoc> {
   const sidecar = await readSidecar(root, rel)
   if (!sidecar) throw new Error(`Database sidecar missing: ${rel}`)
+  const rows = recalcRows(sidecar, given)
   await writeFileAtomic(databaseDataPath(root, rel), serializeRows(rows, sidecar.fields))
   return hydrate(rel, sidecar, rows.map((r) => ({ ...r })))
 }
@@ -242,10 +246,11 @@ export async function writeDatabaseSchema(
   root: string,
   rel: string,
   sidecar: DatabaseSidecar,
-  rows: DbRow[]
+  given: DbRow[]
 ): Promise<DatabaseDoc> {
   const normalized = normalizeSidecar(sidecar)
   if (!normalized) throw new Error(`Invalid database schema: ${rel}`)
+  const rows = recalcRows(normalized, given)
   await persistSidecar(root, rel, normalized)
   await writeFileAtomic(databaseDataPath(root, rel), serializeRows(rows, normalized.fields))
   return hydrate(rel, normalized, rows.map((r) => ({ ...r })))

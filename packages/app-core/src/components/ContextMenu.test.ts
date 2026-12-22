@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, createElement } from 'react'
+import { act, createElement, useLayoutEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useStore } from '../store'
@@ -527,5 +527,32 @@ describe('ContextMenu row action', () => {
     await press('ArrowDown')
     const after = [...document.querySelectorAll('[data-ctx-menu] [role="menuitem"]')]
     expect(after[1].textContent).not.toContain('Shift+Enter')
+  })
+})
+
+describe('ContextMenu opening', () => {
+  it('draws the current choice lit from the first frame, not the first row', async () => {
+    ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    let firstLit: string | null | undefined
+    // A layout effect sees what the first paint will show; the menu's own
+    // effects have not run yet.
+    const Opened = () => {
+      useLayoutEffect(() => {
+        firstLit = document.querySelector('[data-ctx-active]')?.textContent
+      }, [])
+      return createElement(ContextMenu, {
+        x: 10,
+        y: 10,
+        items: ['None', 'Sum', 'Count'].map((label) => ({ label, checked: label === 'Count' })),
+        onClose: () => {}
+      })
+    }
+    await act(async () => root.render(createElement(Opened)))
+    expect(firstLit).toBe('Count')
+    act(() => root.unmount())
+    host.remove()
   })
 })

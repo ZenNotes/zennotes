@@ -38,6 +38,40 @@ export type SelectOptionsSource =
   | { kind: 'folder'; path: string }
   | { kind: 'tag'; tag: string }
 
+/** How a numeric cell reads. Absent = as stored. */
+export type DbNumberFormat = 'number' | 'currency' | 'percent'
+
+/**
+ * How a cell looks, never what it holds: `data.csv` keeps `2400` whether the
+ * cell reads `2400`, `$2,400.00` or bold red. A key left out says nothing, so a
+ * cell falls back to its column and a column to the plain look. `null` (and
+ * `false`) in a cell's own format is an answer of its own: "not the column's".
+ */
+export interface DbCellFormat {
+  number?: DbNumberFormat | null
+  /** ISO 4217 code, for `currency`. */
+  currency?: string | null
+  /** Digits after the decimal point. */
+  decimals?: number | null
+  bold?: boolean
+  italic?: boolean
+  /** Palette names (`red`, `blue`), not hexes, as a select option's color is. */
+  color?: string | null
+  fill?: string | null
+  align?: 'left' | 'center' | 'right' | null
+  wrap?: boolean
+}
+
+/** What a table view's total row works out under a column. */
+export type DbTotal = 'sum' | 'average' | 'count' | 'min' | 'max'
+
+/**
+ * Formatting and formulas sit on the field, not beside `fields`: every program
+ * that writes a schema.json (older builds, `zn`, the phones) keeps a key it
+ * does not know inside a field or a view, and drops one at the top level. What
+ * is about one cell is keyed by the row's id, so it follows the row through
+ * sorts, filters and edits made outside the app.
+ */
 export interface DbField {
   /** Stable uuid referenced by rows/views , NOT the CSV header. */
   id: string
@@ -52,6 +86,20 @@ export interface DbField {
   width?: number
   /** Hidden in the Table view by default (e.g. the id field). */
   hidden?: boolean
+  /** The whole column's look, rows added later included. */
+  format?: DbCellFormat
+  /** Row id to what that one cell does differently from its column. */
+  cellFormats?: Record<string, DbCellFormat>
+  /**
+   * A formula every cell of the column works out, stored with `=` and with
+   * other columns named by field id (`={@f-budget}-{@f-actual}`), so renaming
+   * a column never breaks it. `data.csv` holds the result, so a program that
+   * knows nothing of formulas still reads, sorts and filters real values.
+   */
+  formula?: string
+  /** Row id to that cell's own formula; `null` = a plain value typed over the
+   *  column's formula. */
+  cellFormulas?: Record<string, string | null>
 }
 
 export type FilterOp =
@@ -111,6 +159,11 @@ export interface DbView {
    *  the UI never lets the last visible column go. */
   hiddenFieldIds?: string[]
   columnWidths?: Record<string, number>
+  /** Field id to the total the view's bottom row shows under it. Not a record:
+   *  it is worked out from the rows on screen and never written to the CSV. */
+  totals?: Record<string, DbTotal>
+  /** Leave the row numbers out of this view. */
+  hideRowNumbers?: boolean
   // --- board ---
   /** Must reference a `select` field. */
   groupByFieldId?: string

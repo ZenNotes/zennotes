@@ -320,3 +320,22 @@ describe('createDatabaseOps sidecar read errors', () => {
     expect(vault.files.get(schemaPath)).toBe(original)
   })
 })
+
+describe('createDatabaseOps formulas and formats', () => {
+  it('writes results to the CSV and keeps the formula and the look in the schema', async () => {
+    const vault = memVault()
+    const ops = createDatabaseOps(vault.io)
+    const doc = await ops.createDatabase('inbox', '', 'Budget', { headers: ['Item', 'Plan', 'Twice'], rows: [['Rent', '5', '']] })
+    const plan = doc.fields.find((f) => f.name === 'Plan')!
+    const fields = doc.fields.map((f) =>
+      f.name === 'Twice' ? { ...f, formula: `={@${plan.id}}*2`, format: { bold: true } } : f
+    )
+    await ops.writeDatabaseSchema(doc.path, { ...doc, fields }, doc.rows)
+    expect(parseCsv(vault.files.get(doc.path)!)[1].slice(1)).toEqual(['Rent', '5', '10'])
+
+    const rows = doc.rows.map((row) => ({ ...row, cells: { ...row.cells, [plan.id]: '7' } }))
+    await ops.writeDatabaseRows(doc.path, rows)
+    expect(parseCsv(vault.files.get(doc.path)!)[1].slice(1)).toEqual(['Rent', '7', '14'])
+    expect((await ops.openDatabase(doc.path)).fields).toEqual(fields)
+  })
+})

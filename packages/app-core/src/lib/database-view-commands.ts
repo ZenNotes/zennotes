@@ -18,6 +18,15 @@ export type DatabaseViewCommand =
   | 'pick-selected'
   | 'show-all-rows'
   | 'column-color'
+  | 'format-number'
+  | 'format-bold'
+  | 'format-italic'
+  | 'format-color'
+  | 'format-fill'
+  | 'format-align'
+  | 'format-total'
+  | 'format-more'
+  | 'edit-formula'
 
 export const DATABASE_VIEW_COMMAND_EVENT = 'zen:database-view-command'
 

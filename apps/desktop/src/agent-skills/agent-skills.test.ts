@@ -19,11 +19,13 @@
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import type { DatabaseSidecar } from '@bridge-contract/databases'
+import type { DatabaseSidecar, DbField } from '@bridge-contract/databases'
 import { CALLOUT_TYPES, calloutGroupFor } from '@renderer/lib/callout-types'
 import { AGENT_SKILLS_CLIENTS } from '@shared/agent-skills-clients'
 import { trailingBlockIdRange } from '@shared/block-anchors'
 import { parseCsv, parseRows } from '@shared/database-csv'
+import { cellFormat } from '@shared/database-format'
+import { formulaProblem, recalcRows, showFormula } from '@shared/database-formulas'
 import { dbNormalizeSidecar } from '@shared/database-ops'
 import { readNoteCover } from '@shared/note-cover'
 import { parseRepeatRule } from '@shared/task-recurrence'
@@ -256,6 +258,24 @@ const CHECKS: Record<string, (example: Example) => void> = {
       }
     }
     schemaByFile.set(example.file, schema)
+  },
+
+  // One calculated field, next to the Budget and Actual columns it names.
+  'database-formula-field'(example) {
+    const field = JSON.parse(example.body) as DbField
+    const fields: DbField[] = [
+      { id: 'id', name: 'id', type: 'text' },
+      { id: 'f-budget', name: 'Budget', type: 'number' },
+      { id: 'f-actual', name: 'Actual', type: 'number' },
+      field
+    ]
+    expect(formulaProblem(field.formula ?? '', fields)).toBeNull()
+    expect(showFormula(field.formula ?? '', fields)).toBe('=[@Budget]-[@Actual]')
+    const [row] = recalcRows({ idFieldId: 'id', fields }, [
+      { id: 'r1', cells: { id: 'r1', 'f-budget': '2400', 'f-actual': '150.5', [field.id]: '' } }
+    ])
+    expect(row.cells[field.id]).toBe('2249.5')
+    expect(cellFormat(field, 'r1')).toEqual(field.format)
   },
 
   'database-csv'(example) {

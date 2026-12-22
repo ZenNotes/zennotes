@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { databaseGridKeyAction } from './database-grid-keys'
+import {
+  DATABASE_FORMAT_KEYS,
+  databaseFormatTool,
+  databaseGridChord,
+  databaseGridKeyAction
+} from './database-grid-keys'
 
 // Every letter (and Vim symbol) the grid answers with Vim mode on.
 const VIM_KEYS: Array<[string, string]> = [
@@ -21,7 +26,11 @@ const VIM_KEYS: Array<[string, string]> = [
   ['O', 'create-pages'],
   ['c', 'columns'],
   ['m', 'menu'],
-  ['a', 'add-row']
+  ['a', 'add-row'],
+  ['v', 'block'],
+  ['V', 'row-block'],
+  ['f', 'f'],
+  ['=', 'formula']
 ]
 
 // What stays with Vim mode off: the arrows, Enter, Space, Escape, the menu
@@ -72,6 +81,29 @@ describe('databaseGridKeyAction: the grid keys and Vim mode', () => {
       expect(databaseGridKeyAction({ key: 'ArrowDown', metaKey: true }, vim)).toBeNull()
       expect(databaseGridKeyAction({ key: 'Enter', altKey: true }, vim)).toBeNull()
     }
+  })
+
+  it('stretches a block with Shift and an arrow in both modes', () => {
+    for (const vim of [true, false]) {
+      expect(databaseGridKeyAction({ key: 'ArrowDown', shiftKey: true }, vim)).toBe('extend-down')
+      expect(databaseGridKeyAction({ key: 'ArrowLeft', shiftKey: true }, vim)).toBe('extend-left')
+    }
+  })
+
+  it('has a letter of its own for every tool of the formatting bar', () => {
+    const keys = Object.values(DATABASE_FORMAT_KEYS)
+    expect(new Set(keys).size).toBe(keys.length)
+    for (const [tool, key] of Object.entries(DATABASE_FORMAT_KEYS)) expect(databaseFormatTool({ key })).toBe(tool)
+    expect(databaseFormatTool({ key: 'z' })).toBeNull()
+    expect(databaseFormatTool({ key: 'b', metaKey: true })).toBeNull()
+  })
+
+  it('takes Mod+B and Mod+I, with the platform’s own Mod', () => {
+    expect(databaseGridChord({ key: 'b', metaKey: true }, true)).toBe('bold')
+    expect(databaseGridChord({ key: 'i', ctrlKey: true }, false)).toBe('italic')
+    expect(databaseGridChord({ key: 'b', ctrlKey: true }, true)).toBeNull()
+    expect(databaseGridChord({ key: 'b', metaKey: true, shiftKey: true }, true)).toBeNull()
+    expect(databaseGridChord({ key: 'b' }, true)).toBeNull()
   })
 
   it('never resolves a key named like an object property', () => {
