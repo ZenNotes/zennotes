@@ -20,6 +20,28 @@ export function pastedImageFilesFromClipboard(dataTransfer: DataTransfer | null)
     .filter((file): file is File => !!file && isClipboardImageFile(file))
 }
 
+/**
+ * Word, Excel and the like put a picture of the copied text on the clipboard
+ * beside the text itself (#1062). HTML that holds words says the text is the
+ * content. A picture copied from a browser brings HTML too, but only an <img>,
+ * and an image file brings its name as plain text with no HTML, so both of
+ * those stay pictures.
+ */
+export function clipboardImageIsTextPicture(text: string, html: string): boolean {
+  if (!text.trim() || !html) return false
+  const { body } = new DOMParser().parseFromString(html, 'text/html')
+  for (const el of body.querySelectorAll('style, script, title')) el.remove()
+  return !!body.textContent?.trim()
+}
+
+/** The images a paste event brings to a note, none when they only picture its text. */
+export function pastedNoteImagesFromClipboard(dataTransfer: DataTransfer | null): File[] {
+  const files = pastedImageFilesFromClipboard(dataTransfer)
+  if (!dataTransfer || files.length === 0) return files
+  const text = dataTransfer.getData('text/plain')
+  return clipboardImageIsTextPicture(text, dataTransfer.getData('text/html')) ? [] : files
+}
+
 export async function pastedImageInputFromFile(file: File): Promise<PastedImageInput> {
   return {
     data: await file.arrayBuffer(),
@@ -31,6 +53,7 @@ export async function pastedImageInputFromFile(file: File): Promise<PastedImageI
 export interface SystemClipboardContents {
   images: File[]
   text: string
+  html: string
 }
 
 /**
@@ -45,23 +68,34 @@ export async function readSystemClipboard(): Promise<SystemClipboardContents> {
     try {
       const images: File[] = []
       let text = ''
+      let html = ''
       for (const item of await clipboard.read()) {
         const imageType = item.types.find((type) => type.toLowerCase().startsWith('image/'))
         if (imageType) images.push(new File([await item.getType(imageType)], '', { type: imageType }))
         if (!text && item.types.includes('text/plain')) {
           text = await (await item.getType('text/plain')).text()
         }
+        if (!html && item.types.includes('text/html')) {
+          html = await (await item.getType('text/html')).text()
+        }
       }
-      return { images, text }
+      return { images, text, html }
     } catch {
       // Some platforms refuse a full read but still allow a text read.
     }
   }
   try {
-    return { images: [], text: (await clipboard?.readText()) ?? '' }
+    return { images: [], text: (await clipboard?.readText()) ?? '', html: '' }
   } catch {
-    return { images: [], text: '' }
+    return { images: [], text: '', html: '' }
   }
+}
+
+/** The system clipboard as a note takes it: no images when they only picture the text. */
+export async function readSystemClipboardForNote(): Promise<SystemClipboardContents> {
+  const contents = await readSystemClipboard()
+  if (contents.images.length === 0) return contents
+  return clipboardImageIsTextPicture(contents.text, contents.html) ? { ...contents, images: [] } : contents
 }
 
 /** Imports image files into the note an editor shows, the way Mod+V does. */

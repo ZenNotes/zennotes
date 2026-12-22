@@ -19,7 +19,7 @@
 import { ViewPlugin, type EditorView } from '@codemirror/view'
 import type { Extension } from '@codemirror/state'
 import { Vim, getCM } from '@replit/codemirror-vim'
-import { editorImagePaste, pasteImageFilesIntoEditor, readSystemClipboard } from './editor-paste-images'
+import { editorImagePaste, pasteImageFilesIntoEditor, readSystemClipboardForNote } from './editor-paste-images'
 import { lineBelowAnchor } from './cm-fold-line-below'
 
 interface VimRegister {
@@ -189,7 +189,7 @@ export function installSystemClipboardRegisters(): void {
       this.continuePaste(cm, actionArgs, vim, register.toString(), register)
       return
     }
-    void readSystemClipboard().then(({ images, text }) => {
+    void readSystemClipboardForNote().then(({ images, text }) => {
       if (putClipboardImages(cm, images, actionArgs.after === true)) return
       // Linewise when the text ends in a newline, as the unnamed-register `p` reads it.
       register.setText?.(text, /\n$/.test(text))
@@ -204,7 +204,7 @@ export function installSystemClipboardRegisters(): void {
       if (text) cm.replaceSelection(text)
       return
     }
-    void readSystemClipboard().then(({ images, text }) => {
+    void readSystemClipboardForNote().then(({ images, text }) => {
       if (cm.cm6 && pasteImageFilesIntoEditor(cm.cm6, images)) return
       if (text) cm.replaceSelection(text)
     })
@@ -262,7 +262,7 @@ export const vimClipboardPasteExtension: Extension = ViewPlugin.fromClass(
           }
         }
 
-        void readSystemClipboard().then(({ images, text }) => {
+        void readSystemClipboardForNote().then(({ images, text }) => {
           if (putClipboardImages(cm as unknown as VimEditor, images, key === 'p')) return
           if (text) {
             // Linewise when the clipboard ends in a newline, matching how a

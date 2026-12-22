@@ -335,9 +335,9 @@ import {
 import {
   editorImagePaste,
   pasteImageFilesIntoEditor,
-  pastedImageFilesFromClipboard,
+  pastedNoteImagesFromClipboard,
   pastedImageInputFromFile,
-  readSystemClipboard
+  readSystemClipboardForNote
 } from '../lib/editor-paste-images'
 import {
   paneModeForPath,
@@ -2607,7 +2607,7 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
               return true
             },
             paste: (event, view) => {
-              const files = pastedImageFilesFromClipboard(event.clipboardData)
+              const files = pastedNoteImagesFromClipboard(event.clipboardData)
               if (files.length === 0) return false
               event.preventDefault()
               event.stopPropagation()
@@ -5610,7 +5610,7 @@ function buildEditorContextItems(
   const paste = async (): Promise<void> => {
     // A menu click carries no clipboard data, so read it: an image takes the
     // same import as Mod+V, anything else goes in as text.
-    const { images, text } = await readSystemClipboard()
+    const { images, text } = await readSystemClipboardForNote()
     if (pasteImageFilesIntoEditor(view, images)) return
     if (!text) return
     const sel = view.state.selection.main
