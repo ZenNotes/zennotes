@@ -53,6 +53,14 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
         title: 'A minimal interface',
         body: 'Fewer bars and more room for your notes: one line for your tabs and tools, and everything else tucked away until you need it. It keeps your theme, and you can change it back here or in Settings → Appearance.',
         action: 'minimal-interface'
+      },
+      {
+        title: 'Databases that add up',
+        body: 'Format cells and columns, write formulas like =[@Budget]-[@Actual], and show a total under any column. Press = on a cell to start a formula, or use the tools above the table.'
+      },
+      {
+        title: 'Archive a whole folder',
+        body: 'Right-click a folder, or press m on it in Vim mode, and choose Move to Archive. Its notes, databases and files go together, and Unarchive puts them all back where they were.'
       }
     ]
   },
