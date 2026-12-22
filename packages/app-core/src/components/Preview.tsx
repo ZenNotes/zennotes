@@ -9,7 +9,9 @@ import {
   setMarkdownDetectCodeLanguages,
   setMarkdownLooseMathDelimiters,
   setMarkdownMathRenderer,
+  setMarkdownWikilinkOrder,
 } from "../lib/markdown-settings";
+import { wikilinkOrderOf } from "../lib/wikilink-order";
 import { expandEmbeds, hasNoteEmbeds } from "../lib/transclusion";
 import { todayIso } from "../lib/task-metadata-tokens";
 import { selectTypstPreambleFor } from "../lib/typst-preamble-select";
@@ -200,6 +202,7 @@ export const Preview = memo(function Preview({
   const mathRenderer = useStore((s) => s.mathRenderer);
   const looseMathDelimiters = useStore((s) => s.looseMathDelimiters);
   const detectCodeLanguages = useStore((s) => s.detectCodeLanguages);
+  const wikilinkOrder = useStore(wikilinkOrderOf);
   const vault = useStore((s) => s.vault);
   const notes = useStore((s) => s.notes);
   const folders = useStore((s) => s.folders);
@@ -351,6 +354,7 @@ export const Preview = memo(function Preview({
     setMarkdownMathRenderer(mathRenderer);
     setMarkdownLooseMathDelimiters(looseMathDelimiters);
     setMarkdownDetectCodeLanguages(detectCodeLanguages);
+    setMarkdownWikilinkOrder(wikilinkOrder);
     return renderMarkdown(
       substituteLiveTokens(expandedForCurrent ?? markdown, noteUpdatedAt),
     );
@@ -363,6 +367,7 @@ export const Preview = memo(function Preview({
     mathRenderer,
     looseMathDelimiters,
     detectCodeLanguages,
+    wikilinkOrder,
     customCodeLanguagesRevision,
   ]);
   const assetFilesKey = useMemo(

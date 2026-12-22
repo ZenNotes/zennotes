@@ -207,6 +207,7 @@ import {
   type VimWrappedLineMotionMode
 } from '@shared/app-config'
 import { resolveWikilinkOrder, type WikilinkOrder } from '@shared/wikilink-order'
+import { setMarkdownWikilinkOrder } from './lib/markdown-settings'
 import {
   type LabelKey,
   type SystemFolderLabels,
@@ -13749,6 +13750,18 @@ export const useStore = create<Store>((set, get) => {
     )
       throw new Error('Notes still have unsaved changes. Save them before leaving the vault.')
   }
+  }
+})
+
+// Every markdown surface (the reading view, hover previews, comments, tables)
+// reads the wikilink order from markdown-settings. It is the vault's, so it
+// changes with vaultSettings; following the store here, rather than in an
+// App effect, keeps it right in windows that never mount App, such as the
+// floating note window, and before the first render that sees new settings.
+setMarkdownWikilinkOrder(resolveWikilinkOrder(useStore.getState().vaultSettings))
+useStore.subscribe((state, prev) => {
+  if (state.vaultSettings !== prev.vaultSettings) {
+    setMarkdownWikilinkOrder(resolveWikilinkOrder(state.vaultSettings))
   }
 })
 

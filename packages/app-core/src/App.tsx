@@ -56,13 +56,11 @@ import {
 import { hostOpensNotesToRead } from './lib/editor-host'
 import { createFocusHealGate } from './lib/focus-heal'
 import { isAppOverlayOpen, isOverlayOrDialogOpen } from './lib/overlay-open'
-import { wikilinkOrderOf } from './lib/wikilink-order'
 import { installMarkdownFileDropHandler } from './lib/markdown-file-drop'
 import {
   setMarkdownDetectCodeLanguages,
   setMarkdownLooseMathDelimiters,
-  setMarkdownMathRenderer,
-  setMarkdownWikilinkOrder
+  setMarkdownMathRenderer
 } from './lib/markdown-settings'
 import {
   appUpdateNoticeLabel,
@@ -407,7 +405,6 @@ function App(): JSX.Element {
   const mathRenderer = useStore((s) => s.mathRenderer)
   const looseMathDelimiters = useStore((s) => s.looseMathDelimiters)
   const detectCodeLanguages = useStore((s) => s.detectCodeLanguages)
-  const wikilinkOrder = useStore(wikilinkOrderOf)
   const lineNumberPosition = useStore((s) => s.lineNumberPosition)
   const interfaceFont = useStore((s) => s.interfaceFont)
   const textFont = useStore((s) => s.textFont)
@@ -800,11 +797,6 @@ function App(): JSX.Element {
   useEffect(() => {
     setMarkdownDetectCodeLanguages(detectCodeLanguages)
   }, [detectCodeLanguages])
-
-  // The order is the vault's (vault.json), so it changes with the vault.
-  useEffect(() => {
-    setMarkdownWikilinkOrder(wikilinkOrder)
-  }, [wikilinkOrder])
 
   // The app now always runs fully opaque.
   useEffect(() => {

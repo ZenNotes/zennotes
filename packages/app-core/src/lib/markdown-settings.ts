@@ -2,8 +2,9 @@
  * The render settings the preview pipeline reads, kept in their own module
  * so setting them does not drag the renderer in.
  *
- * `App.tsx` pushes the `mathRenderer`, `looseMathDelimiters`, `wikilinkOrder` and
- * `detectCodeLanguages` prefs down on every change. When those setters lived in `lib/markdown`, that one import made
+ * `App.tsx` pushes the `mathRenderer`, `looseMathDelimiters` and
+ * `detectCodeLanguages` prefs down on every change; the store pushes the
+ * vault's `wikilinkOrder` whenever the vault settings change. When those setters lived in `lib/markdown`, that one import made
  * the whole remark/rehype/highlight stack a static dependency of the app entry
  * chunk, so every launch fetched and evaluated `vendor-markdown` before the user
  * had opened a note. This module is a few bytes of state; `lib/markdown` reads
