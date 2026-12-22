@@ -30,6 +30,10 @@ describe('formulaCompletionAt', () => {
   it('keeps to this row once @ is typed', () => {
     expect(complete('=SUM([@act|')).toBe('=SUM([@Actual]|')
   })
+  it('offers nothing inside curly quotes, and columns again after them', () => {
+    expect(complete('=”bud|')).toBe(null)
+    expect(complete('=”x”&bud|')).toBe('=”x”&[@Budget]|')
+  })
   it('completes a function and opens its bracket', () => {
     expect(complete('=su|')).toBe('=SUM(|')
   })

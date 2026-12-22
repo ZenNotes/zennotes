@@ -331,10 +331,38 @@ function mapReferences(text: string, replace: (ref: Ref, source: string) => stri
   return out
 }
 
+/** Phone keyboards and copied text put curly quotes around a text; a formula
+ *  reads straight ones. Same length, so a caret in `text` stays where it is.
+ *  Inside straight quotes, and in a column's name, a curly quote is just text. */
+export function straightenQuotes(text: string): string {
+  let out = ''
+  let open: 'straight' | 'curly' | null = null
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    const curly = /[\u201c-\u201f]/.test(ch)
+    if (open === 'straight') {
+      if (ch === '"') open = null
+      out += ch
+    } else if (open === 'curly') {
+      if (curly || ch === '"') open = null
+      out += curly ? '"' : ch
+    } else if (ch === '[' || ch === '{') {
+      const ref = ch === '[' ? readBracket(text, i) : readBrace(text, i)
+      const end = ref ? ref.end : text.length
+      out += text.slice(i, end)
+      i = end - 1
+    } else {
+      if (curly || ch === '"') open = curly ? 'curly' : 'straight'
+      out += curly ? '"' : ch
+    }
+  }
+  return out
+}
+
 /** A typed formula as it is stored: columns by id. A name that is no column
  *  yet stays a name, and starts working when a column gets it. */
 export function storeFormula(typed: string, fields: DbField[]): string {
-  const stored = mapReferences(typed.trim(), (ref, source) => {
+  const stored = mapReferences(straightenQuotes(typed.trim()), (ref, source) => {
     const field = ref.name === undefined ? undefined : fieldByName(fields, ref.name)
     return field ? `{${ref.thisRow ? '@' : ''}${field.id}}` : source
   })

@@ -3,7 +3,7 @@
  * starts like one), and functions. Pure; DatabaseCellInput draws the list.
  */
 import type { DbField } from '@shared/databases'
-import { fieldReference, formulaListArgument, FORMULA_FUNCTIONS } from '@shared/database-formulas'
+import { fieldReference, formulaListArgument, FORMULA_FUNCTIONS, straightenQuotes } from '@shared/database-formulas'
 
 export interface FormulaSuggestion {
   key: string
@@ -49,7 +49,7 @@ function contextAt(text: string): { quoted: boolean; bracket: number; call: stri
 export function formulaCompletionAt(text: string, caret: number, fields: DbField[]): FormulaCompletion | null {
   if (!text.startsWith('=') || caret < 2) return null
   const before = text.slice(0, caret)
-  const { quoted, bracket, call, argument } = contextAt(before)
+  const { quoted, bracket, call, argument } = contextAt(straightenQuotes(before))
   if (quoted) return null
   const wholeColumn = call !== null && formulaListArgument(call, argument)
   // The row id every database carries is hidden, and first in the file.

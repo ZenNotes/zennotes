@@ -147,6 +147,21 @@ describe('what is stored', () => {
     expect(showFormula('="{b}"&{b}', fields)).toBe('="{b}"&[Budget]')
   })
 
+  // An iPhone types ”yes” for "yes", and copied text brings “yes”.
+  it.each([
+    ['=IF([@Fixed],”yes”,”no”)', '=IF({@c},"yes","no")'],
+    ['=IF([@Fixed],“[Budget]”,“”', '=IF({@c},"[Budget]","")'],
+    ['="a “word” here"&[@Budget]', '="a “word” here"&{@b}'],
+    ['=“half', '="half']
+  ])('reads the curly quotes a phone types: %s', (typed, stored) =>
+    expect(storeFormula(typed, budget().fields)).toBe(stored)
+  )
+
+  it('keeps a curly quote that is part of a column name', () => {
+    const fields = budget().fields.map((f) => (f.id === 'b' ? { ...f, name: '12” pipe' } : f))
+    expect(storeFormula('=[@12” pipe]&”x”', fields)).toBe('={@b}&"x"')
+  })
+
   it('shows a deleted column as a broken reference that stays broken', () => {
     const { fields } = budget()
     expect(showFormula('={@gone}*2', fields)).toBe('=[#REF!]*2')
