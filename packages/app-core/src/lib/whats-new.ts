@@ -47,6 +47,19 @@ export const CLOUD_ANNOUNCEMENT = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: '2.102.1',
+    highlights: [
+      {
+        title: 'A roomier sidebar in Minimal',
+        body: 'The tools for your notes sit in two rows of icons at the top. Your vault’s name moved to the bottom, with its own room, so you can read it and switch vaults even in a narrow sidebar.'
+      },
+      {
+        title: 'Cloud is easier to read',
+        body: 'The cloud at the bottom of the Minimal sidebar is larger, and no longer says Set up when you are already signed in. If a vault isn’t in ZenNotes Cloud yet, click it to add the vault.'
+      }
+    ]
+  },
+  {
     version: '2.102.0',
     highlights: [
       {
