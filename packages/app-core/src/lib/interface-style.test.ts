@@ -4,6 +4,9 @@ import {
   minimalInterfaceOn,
   normalizeInterfaceStyle,
   paneControlsSlot,
+  sidebarTopLineFitsBookmarks,
+  vaultLineHasRoomForWords,
+  windowEdgeRingRadius,
   windowButtonsOverPage
 } from './interface-style'
 import { makeLeaf, type PaneLayout } from './pane-layout'
@@ -58,6 +61,18 @@ describe('windowButtonsOverPage', () => {
   })
 })
 
+describe('windowEdgeRingRadius', () => {
+  const ring = (runtime: string, platform: string, atTopEdge: boolean): number[] =>
+    Object.values(windowEdgeRingRadius({ runtime, platform, atTopEdge }))
+  it('follows the corners the system rounds, and only those', () => {
+    expect(ring('desktop', 'darwin', true)).toEqual([18, 18])
+    expect(ring('desktop', 'darwin', false)).toEqual([0, 18])
+    expect(ring('desktop', 'win32', true)).toEqual([8, 8])
+    expect(ring('desktop', 'linux', true)).toEqual([0, 0])
+    expect(ring('web', 'darwin', true)).toEqual([0, 0])
+  })
+})
+
 describe('isPaneInTopCorner', () => {
   const [a, b, c] = [makeLeaf(), makeLeaf(), makeLeaf()]
   // a | (b over c)
@@ -75,5 +90,19 @@ describe('paneControlsSlot', () => {
     expect(paneControlsSlot({ hasTabs: true, viewHasHeader: true })).toBe('tab-strip')
     expect(paneControlsSlot({ hasTabs: false, viewHasHeader: true })).toBe('view-header')
     expect(paneControlsSlot({ hasTabs: false, viewHasHeader: false })).toBe('own-row')
+  })
+})
+
+describe('the minimal sidebar at its narrowest', () => {
+  it('drops Bookmarks only where the macOS window buttons take its room', () => {
+    expect(sidebarTopLineFitsBookmarks(204, true)).toBe(true)
+    expect(sidebarTopLineFitsBookmarks(160, true)).toBe(false)
+    expect(sidebarTopLineFitsBookmarks(160, false)).toBe(true)
+  })
+
+  it('keeps the word Connect until it would cut into the vault name', () => {
+    expect(vaultLineHasRoomForWords(336)).toBe(true)
+    expect(vaultLineHasRoomForWords(240)).toBe(false)
+    expect(vaultLineHasRoomForWords(160)).toBe(false)
   })
 })

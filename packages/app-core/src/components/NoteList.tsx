@@ -25,7 +25,7 @@ import {
 import { assetTabPath } from '../lib/asset-tabs'
 import { getScrollTopForVirtualIndex, getVirtualRange } from '../lib/virtual-list'
 import { MAC_WINDOW_BUTTONS_WIDTH } from '../lib/interface-style'
-import { useChromeCarriesWindowDrag, useWindowButtonsOverPage } from '../lib/use-interface-style'
+import { useChromeCarriesWindowDrag, useWindowButtonsOverPage, useWindowEdgeRing } from '../lib/use-interface-style'
 import { excerptBesideTitle } from '../lib/note-excerpt'
 
 function formatDate(ms: number): string {
@@ -97,6 +97,7 @@ export function NoteList(): JSX.Element {
   const dragsWindow = useChromeCarriesWindowDrag()
   const sidebarOpen = useStore((s) => s.sidebarOpen)
   const underWindowButtons = useWindowButtonsOverPage() === 'left' && !sidebarOpen
+  const windowEdgeRing = useWindowEdgeRing(!sidebarOpen)
   const noteListCursorIndex = useStore((s) => s.noteListCursorIndex)
   const setFocusedPanel = useStore((s) => s.setFocusedPanel)
   const systemFolderLabels = useStore((s) => s.systemFolderLabels)
@@ -702,7 +703,7 @@ export function NoteList(): JSX.Element {
       // The pane ring is Vim pane navigation's (see the sidebar): not drawn
       // for a click with Vim off.
       className={`glass-column relative flex shrink-0 flex-col${isNoteListFocused && vimMode ? ' panel-focused' : ''}`}
-      style={{ width: noteListWidth }}
+      style={{ width: noteListWidth, ...windowEdgeRing }}
       onMouseDownCapture={() => setFocusedPanel('notelist')}
       onFocusCapture={() => setFocusedPanel('notelist')}
     >

@@ -99,12 +99,17 @@ export function StatusBar({ note }: { note: NoteContent | null }): JSX.Element {
  * line of the top right pane while the sidebar is hidden. Cloud is on screen
  * in one of the two in every state, signed out included.
  */
-export function CompactSyncStatus(): JSX.Element | null {
+export function CompactSyncStatus({
+  iconOnly = false,
+}: {
+  /** No room for the word Connect: it stays in the tooltip. */
+  iconOnly?: boolean;
+}): JSX.Element | null {
   const source = useCloudSyncStatusStore((state) => state.source);
   return source === "remote" ? (
     <RemoteMirrorSyncStatus separated={false} compact />
   ) : (
-    <CloudSyncStatus separated={false} compact />
+    <CloudSyncStatus separated={false} compact iconOnly={iconOnly} />
   );
 }
 
@@ -225,14 +230,18 @@ export function RemoteMirrorSyncStatus({
 export function CloudSyncStatus({
   separated,
   compact = false,
+  iconOnly = false,
 }: {
   separated: boolean;
   /** The icon, for the minimal interface: its words move to the tooltip, and a
-   *  click still does what the bar's button does. Where Cloud is not set up
-   *  yet the word for that stays, since an icon alone would not say it is on
-   *  offer. It stands aside while Cloud needs the person, because the status
-   *  bar comes back to say so in full. */
+   *  click still does what the bar's button does. Until the person signs in
+   *  the word Connect stays, since an icon alone would not say Cloud is on
+   *  offer. Signed in, a vault they keep out of Cloud is a plain cloud: "Set
+   *  up" beside it read as if the account were not connected. It stands aside
+   *  while Cloud needs the person, because the status bar comes back to say so
+   *  in full. */
   compact?: boolean;
+  iconOnly?: boolean;
 }): JSX.Element | null {
   const phase = useCloudSyncStatusStore((state) => state.phase);
   const vaultName = useCloudSyncStatusStore((state) => state.vaultName);
@@ -394,19 +403,27 @@ export function CloudSyncStatus({
 
   if (compact) {
     if (needsUser) return null;
-    const word = shownPhase === "disconnected" || shownPhase === "unlinked" ? actionLabel : null;
+    const offersSignIn = shownPhase === "disconnected";
+    const word = offersSignIn && !iconOnly ? actionLabel : null;
+    // One chip for every state that needs nothing, so a run that starts and
+    // ends does not make it blink. Only trouble changes its color.
+    const troubled = shownPhase === "error" || shownPhase === "attention";
+    const hint =
+      shownPhase === "unlinked"
+        ? "This vault isn't in ZenNotes Cloud. Click to add it."
+        : `${label}. ${actionTitle}`;
     return (
       <button
         type="button"
         data-cloud-sync-compact
         data-cloud-sync-phase={shownPhase}
-        title={`${label}. ${actionTitle}`}
-        aria-label={`${label}. ${actionTitle}`}
+        title={hint}
+        aria-label={hint}
         disabled={!showAction}
         onClick={runCloudAction}
-        className={`no-drag flex h-7 shrink-0 items-center justify-center gap-1 rounded-md text-xs font-medium transition-colors enabled:hover:bg-current/10 ${
-          word ? "px-1.5" : "w-7"
-        } ${word ? "text-accent" : shownPhase === "ready" ? "text-ink-500" : statusTone}`}
+        className={`no-drag flex h-7 shrink-0 items-center justify-center gap-1 rounded-md text-xs font-medium transition-colors ${
+          word ? "px-2" : "w-7"
+        } ${troubled ? `bg-paper-200 ${statusTone}` : "bg-accent/15 text-accent enabled:hover:bg-accent/25"}`}
       >
         <CloudStatusIcon phase={shownPhase} compact />
         {word}
@@ -473,9 +490,12 @@ function CloudStatusIcon({
    *  check alone would not say what is done. */
   compact?: boolean;
 }): JSX.Element {
+  // The cloud fills less of its box than the other marks do.
+  const cloudSize = compact ? "h-5 w-5" : "h-3.5 w-3.5";
+  const markSize = compact ? "h-4 w-4" : "h-3.5 w-3.5";
   if (compact && phase === "ready") {
     return (
-      <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="h-4 w-4">
+      <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className={cloudSize}>
         <path
           d="M5.3 15.5h9.2a3 3 0 0 0 .5-5.95 4.7 4.7 0 0 0-8.9-1.3 3.6 3.6 0 0 0-.8 7.25Z"
           stroke="currentColor"
@@ -499,7 +519,7 @@ function CloudStatusIcon({
         aria-hidden="true"
         viewBox="0 0 20 20"
         fill="none"
-        className="h-3.5 w-3.5 animate-spin"
+        className={`${markSize} animate-spin`}
       >
         <path
           d="M16.5 10a6.5 6.5 0 1 1-1.9-4.6M16.5 3.8v4h-4"
@@ -518,7 +538,7 @@ function CloudStatusIcon({
         aria-hidden="true"
         viewBox="0 0 20 20"
         fill="none"
-        className="h-3.5 w-3.5"
+        className={markSize}
       >
         <circle cx="10" cy="10" r="7" stroke="currentColor" strokeWidth="1.6" />
         <path
@@ -537,7 +557,7 @@ function CloudStatusIcon({
         aria-hidden="true"
         viewBox="0 0 20 20"
         fill="none"
-        className="h-3.5 w-3.5"
+        className={cloudSize}
       >
         <path
           d="M5.3 15.5h9.2a3 3 0 0 0 .5-5.95 4.7 4.7 0 0 0-8.9-1.3 3.6 3.6 0 0 0-.8 7.25Z"
@@ -555,7 +575,7 @@ function CloudStatusIcon({
       aria-hidden="true"
       viewBox="0 0 20 20"
       fill="none"
-      className="h-3.5 w-3.5"
+      className={markSize}
     >
       <circle cx="10" cy="10" r="7" stroke="currentColor" strokeWidth="1.6" />
       <path

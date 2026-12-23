@@ -167,11 +167,16 @@ import {
   subscribePublishedNoteChanges,
 } from "../lib/published-note-events";
 import { useToastStore } from "../lib/toast";
-import { MAC_WINDOW_BUTTONS_WIDTH } from "../lib/interface-style";
+import {
+  MAC_WINDOW_BUTTONS_WIDTH,
+  sidebarTopLineFitsBookmarks,
+  vaultLineHasRoomForWords,
+} from "../lib/interface-style";
 import {
   useChromeCarriesWindowDrag,
   useMinimalInterface,
   useWindowButtonsOverPage,
+  useWindowEdgeRing,
 } from "../lib/use-interface-style";
 
 const ACTIVE_TAG_PARSE_DELAY_MS = 220;
@@ -571,6 +576,7 @@ export function Sidebar(): JSX.Element {
   const minimal = useMinimalInterface();
   const dragsWindow = useChromeCarriesWindowDrag();
   const underWindowButtons = useWindowButtonsOverPage() === "left";
+  const windowEdgeRing = useWindowEdgeRing(true);
   const tagsPanelOpen = useStore((s) => s.tagsPanelOpen);
   const setSidebarWidth = useStore((s) => s.setSidebarWidth);
   // Footer degrade ladder (#539). The width is the pref, which is exactly the
@@ -1125,7 +1131,7 @@ export function Sidebar(): JSX.Element {
   const [sortMenu, setSortMenu] = useState<{ x: number; y: number } | null>(
     null,
   );
-  const [vaultMenu, setVaultMenu] = useState<{ x: number; y: number } | null>(
+  const [vaultMenu, setVaultMenu] = useState<{ x: number; y: number; anchorTop?: number } | null>(
     null,
   );
 
@@ -1145,12 +1151,19 @@ export function Sidebar(): JSX.Element {
       event.preventDefault();
       if (canSwitchLocalVaults) void refreshLocalVaults();
       if (canUseRemoteWorkspaces) void refreshRemoteWorkspaceProfiles();
+      if (minimal) {
+        // At the foot of the window there is only room above it.
+        const { left, top, bottom } = event.currentTarget.getBoundingClientRect();
+        setVaultMenu({ x: left, y: bottom + 4, anchorTop: top });
+        return;
+      }
       setVaultMenu({ x: event.clientX, y: event.clientY });
     },
     [
       canSwitchLocalVaults,
       canSwitchVaults,
       canUseRemoteWorkspaces,
+      minimal,
       refreshLocalVaults,
       refreshRemoteWorkspaceProfiles,
     ],
@@ -2890,8 +2903,9 @@ export function Sidebar(): JSX.Element {
   const keyboardCursor = useKeyboardCursor();
   const cursorDrawn = isSidebarFocused && keyboardCursor;
   const vimCursor = cursorDrawn ? sidebarCursorIndex : -1;
-  const vaultHeaderIdx = canSwitchVaults ? idxCounter.current.value++ : -1;
-  const vaultHeaderVimHighlight = vimCursor === vaultHeaderIdx;
+  // The minimal interface keeps the vault at the foot, so its row is numbered
+  // there, last, for j and k to meet it where it is drawn.
+  const vaultHeaderIdx = canSwitchVaults && !minimal ? idxCounter.current.value++ : -1;
   // VimNav clamps cursor position via Math.min/Math.max on each
   // keystroke using the actual DOM element count — no extra clamping needed.
 
@@ -3124,6 +3138,179 @@ export function Sidebar(): JSX.Element {
     trashViewActive,
   ]);
 
+  const renderVaultSwitcher = (idx: number): JSX.Element => canSwitchVaults ? (
+    <button
+      type="button"
+      onClick={openVaultSwitcher}
+      onContextMenu={openVaultSwitcher}
+      className={[
+        "group flex min-w-0 flex-1 items-center gap-2 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-paper-200/70",
+        vimCursor === idx ? "vim-cursor" : "",
+      ].join(" ")}
+      title={minimal ? `${headerVaultName}. Switch vault` : "Switch vault"}
+      aria-label="Switch vault"
+      data-sidebar-idx={idx}
+      data-sidebar-type="vault"
+    >
+      <VaultBadge name={headerVaultName} size={minimal ? 20 : 28} />
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-sm font-medium text-ink-800">
+          {headerVaultName}
+        </div>
+        {workspaceMode === "remote" && !minimal && (
+          <div className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-500">
+            <span className="inline-flex items-center gap-1 rounded-full border border-paper-300/70 bg-paper-100/80 px-1.5 py-0.5 font-medium text-ink-700">
+              <ArrowUpRightIcon className="h-3 w-3" />
+              Remote
+            </span>
+            <span className="truncate">{remoteLabel}</span>
+          </div>
+        )}
+      </div>
+      {minimal && workspaceMode === "remote" && <RemotePill label={remoteLabel} />}
+      {/* It points the way the menu opens. */}
+      <ChevronRightIcon
+        className={`h-3.5 w-3.5 shrink-0 text-ink-400 transition-colors group-hover:text-ink-700 ${minimal ? "-rotate-90" : "rotate-90"}`}
+      />
+    </button>
+  ) : (
+    <div className="flex min-w-0 items-center gap-2">
+      <VaultBadge name={headerVaultName} size={minimal ? 20 : 28} />
+      <div className="min-w-0">
+        <div className="truncate text-sm font-medium text-ink-800">
+          {headerVaultName}
+        </div>
+        {workspaceMode === "remote" && !minimal && (
+          <div className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-500">
+            <span className="inline-flex items-center gap-1 rounded-full border border-paper-300/70 bg-paper-100/80 px-1.5 py-0.5 font-medium text-ink-700">
+              <ArrowUpRightIcon className="h-3 w-3" />
+              Remote
+            </span>
+            <span className="truncate">{remoteLabel}</span>
+          </div>
+        )}
+      </div>
+      {minimal && workspaceMode === "remote" && <RemotePill label={remoteLabel} />}
+    </div>
+  );
+
+  const createButton = (
+    <IconBtn
+      tip={minimal ? "end" : undefined}
+      title="Create… (note, drawing, folder, database)"
+      onClick={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        setRootMenu({ x: r.left, y: r.bottom + 4 });
+      }}
+    >
+      <PlusIcon />
+    </IconBtn>
+  );
+  const hideButton = (
+    <IconBtn
+      tip={minimal ? "end" : undefined}
+      title={labelWithShortcut(
+        "Hide sidebar",
+        getKeymapDisplay(keymapOverrides, "global.toggleSidebar"),
+      )}
+      onClick={toggleSidebar}
+    >
+      <PanelLeftIcon />
+    </IconBtn>
+  );
+  const placesButton = (
+    <IconBtn
+      tip={minimal ? "start" : undefined}
+      title="Bookmarks and Layouts"
+      onClick={() => useStore.setState({ savedPlacesOpen: true })}
+    >
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+        <path d="M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4z" />
+      </svg>
+    </IconBtn>
+  );
+  const treeTools = (
+    <>
+      <IconBtn
+        tip={minimal ? "start" : undefined}
+        title="New note (choose folder)"
+        onClick={() => {
+          const state = useStore.getState();
+          const target = defaultNewNoteTarget(
+            state.activeNote,
+            state.vaultSettings,
+          );
+          // Prefill the picker with the current context (only the notes
+          // area is pickable, so archive/quick fall back to the root).
+          const initialPath = target.folder === "inbox" ? target.subpath : "";
+          void createNoteInChosenFolder({ initialPath });
+        }}
+      >
+        <NotePlusIcon />
+      </IconBtn>
+      <IconBtn
+        tip={minimal ? "start" : undefined}
+        title="New folder"
+        onClick={async () => {
+          const view = useStore.getState().view;
+          // Quick Notes is intentionally flat: fall back to inbox
+          // when the user is currently viewing it.
+          const noFolders =
+            view.kind === "folder" &&
+            (view.folder === "trash" || view.folder === "quick");
+          const parentFolder: NoteFolder =
+            view.kind === "folder" && !noFolders ? view.folder : "inbox";
+          const parentSub =
+            view.kind === "folder" && !noFolders ? view.subpath : "";
+          const name = await promptApp({
+            title: "New folder",
+            placeholder: "Folder name",
+            okLabel: "Create",
+            validate: (v) => {
+              if (v.includes("/")) return 'Folder name cannot contain "/"';
+              return null;
+            },
+          });
+          if (!name) return;
+          const clean = name.trim().replace(/^\/+|\/+$/g, "");
+          if (!clean) return;
+          const next = parentSub ? `${parentSub}/${clean}` : clean;
+          try {
+            await createFolderAction(parentFolder, next);
+          } catch (err) {
+            window.alert((err as Error).message);
+          }
+        }}
+      >
+        <FolderPlusIcon />
+      </IconBtn>
+      <IconBtn
+        title={`Sort: ${sortOrderLabel(noteSortOrder)}${groupByKind ? ", Group by kind" : ""}`}
+        onClick={(e) => setSortMenu({ x: e.clientX, y: e.clientY })}
+        active={noteSortOrder !== "none"}
+      >
+        <SortIcon />
+      </IconBtn>
+      <IconBtn
+        title={autoReveal ? "Auto-reveal: on" : "Auto-reveal: off"}
+        onClick={() => setAutoReveal(!autoReveal)}
+        active={autoReveal}
+      >
+        <TargetIcon />
+      </IconBtn>
+      <IconBtn
+        title="Collapse all"
+        onClick={() =>
+          collapsed.size >= allFolderKeys.length
+            ? expandAll()
+            : collapseAll()
+        }
+      >
+        <ExpandAllIcon />
+      </IconBtn>
+    </>
+  );
+
   return (
     <SidebarScrollerContext.Provider value={sidebarScrollRef}>
     <aside
@@ -3132,7 +3319,7 @@ export function Sidebar(): JSX.Element {
       // used to draw it too, and read as a terminal to people who never use
       // the keys it stands for.
       className={`glass-sidebar relative flex shrink-0 flex-col ${minimal ? "pt-1" : "pt-3"}${isSidebarFocused && vimMode ? " panel-focused" : ""}`}
-      style={{ width: sidebarWidth }}
+      style={{ width: sidebarWidth, ...windowEdgeRing }}
       // Programmatic focus target for focusSidebarPanel (the Focus Sidebar
       // command); -1 keeps it out of the tab order.
       data-zen-sidebar
@@ -3143,205 +3330,74 @@ export function Sidebar(): JSX.Element {
       }}
       onFocusCapture={() => setFocusedPanel("sidebar")}
     >
-      {/* Vault header + top-right actions */}
-      <div
-        // -mt-3 pt-3 pulls the drag into the aside's top padding, the strip a
-        // hidden title bar left behind.
-        className={
-          minimal
-            ? `mb-1 flex h-10 shrink-0 items-center justify-between px-3${dragsWindow ? " drag-region" : ""}`
-            : `flex items-center justify-between px-3 pb-3${dragsWindow ? " drag-region -mt-3 pt-3" : ""}`
-        }
-        // The macOS window buttons share this row in the minimal interface.
-        style={underWindowButtons ? { paddingLeft: MAC_WINDOW_BUTTONS_WIDTH } : undefined}
-      >
-        {canSwitchVaults ? (
-          <button
-            type="button"
-            onClick={openVaultSwitcher}
-            onContextMenu={openVaultSwitcher}
-            className={[
-              "group flex min-w-0 flex-1 items-center gap-2 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-paper-200/70",
-              vaultHeaderVimHighlight ? "vim-cursor" : "",
-            ].join(" ")}
-            title="Switch vault"
-            aria-label="Switch vault"
-            data-sidebar-idx={vaultHeaderIdx}
-            data-sidebar-type="vault"
+      {minimal ? (
+        <>
+          {/* Two lines of icons, and nothing in them that has to be read, so
+              they hold at any width: the app's own on the line it shares with
+              the window buttons, the tree's under it. The vault's name is at
+              the foot, where nothing competes for its room. */}
+          <div
+            data-sidebar-top-line
+            className={`flex h-10 shrink-0 items-center px-2${dragsWindow ? " drag-region" : ""}`}
+            style={underWindowButtons ? { paddingLeft: MAC_WINDOW_BUTTONS_WIDTH } : undefined}
           >
-            <VaultBadge name={headerVaultName} size={minimal ? 20 : 28} />
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-sm font-medium text-ink-800">
-                {headerVaultName}
-              </div>
-              {workspaceMode === "remote" && !minimal && (
-                <div className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-500">
-                  <span className="inline-flex items-center gap-1 rounded-full border border-paper-300/70 bg-paper-100/80 px-1.5 py-0.5 font-medium text-ink-700">
-                    <ArrowUpRightIcon className="h-3 w-3" />
-                    Remote
-                  </span>
-                  <span className="truncate">{remoteLabel}</span>
-                </div>
-              )}
-            </div>
-            {minimal && workspaceMode === "remote" && <RemotePill label={remoteLabel} />}
-            {/* The minimal row is shared with the window buttons: the name
-                needs the room more than the arrow does. */}
-            {!minimal && (
-              <ChevronRightIcon className="h-3.5 w-3.5 rotate-90 text-ink-400 transition-colors group-hover:text-ink-700" />
-            )}
-          </button>
-        ) : (
-          <div className="flex min-w-0 items-center gap-2">
-            <VaultBadge name={headerVaultName} size={minimal ? 20 : 28} />
-            <div className="min-w-0">
-              <div className="truncate text-sm font-medium text-ink-800">
-                {headerVaultName}
-              </div>
-              {workspaceMode === "remote" && !minimal && (
-                <div className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-500">
-                  <span className="inline-flex items-center gap-1 rounded-full border border-paper-300/70 bg-paper-100/80 px-1.5 py-0.5 font-medium text-ink-700">
-                    <ArrowUpRightIcon className="h-3 w-3" />
-                    Remote
-                  </span>
-                  <span className="truncate">{remoteLabel}</span>
-                </div>
-              )}
-            </div>
-            {minimal && workspaceMode === "remote" && <RemotePill label={remoteLabel} />}
+            <IconBtn
+              tip="start"
+              title={labelWithShortcut("Search", searchKey)}
+              onClick={() => setSearchOpen(true)}
+            >
+              <SearchIcon />
+            </IconBtn>
+            {sidebarTopLineFitsBookmarks(sidebarWidth, underWindowButtons) && placesButton}
+            <div className="flex-1" />
+            {createButton}
+            {hideButton}
           </div>
-        )}
-        <div className="flex shrink-0 items-center gap-0.5">
-          {minimal && <CompactSyncStatus />}
-          <IconBtn
-            title="Create… (note, drawing, folder, database)"
-            onClick={(e) => {
-              const r = e.currentTarget.getBoundingClientRect();
-              setRootMenu({ x: r.left, y: r.bottom + 4 });
-            }}
+          <div data-sidebar-tree-tools className="flex h-8 shrink-0 items-center px-2">
+            {treeTools}
+          </div>
+        </>
+      ) : (
+        <>
+          {/* Vault header + top-right actions */}
+          <div
+            // -mt-3 pt-3 pulls the drag into the aside's top padding, the strip a
+            // hidden title bar left behind.
+            className={`flex items-center justify-between px-3 pb-3${dragsWindow ? " drag-region -mt-3 pt-3" : ""}`}
           >
-            <PlusIcon />
-          </IconBtn>
-          <IconBtn
-            title={labelWithShortcut(
-              "Hide sidebar",
-              getKeymapDisplay(keymapOverrides, "global.toggleSidebar"),
-            )}
-            onClick={toggleSidebar}
-          >
-            <PanelLeftIcon />
-          </IconBtn>
-        </div>
-      </div>
+            {renderVaultSwitcher(vaultHeaderIdx)}
+            <div className="flex shrink-0 items-center gap-0.5">
+              {createButton}
+              {hideButton}
+            </div>
+          </div>
 
-      {/* Search + toolbar on one row. flex-wrap: on a narrow sidebar the
-       *  icon strip drops to its own line under the search field instead of
-       *  overflowing through the border (#539). */}
-      <div
-        className="flex flex-wrap items-center gap-1 px-3"
-        // Too narrow for the tools to slide over the field, they keep a line
-        // of their own (styles/index.css).
-        data-sidebar-search={sidebarWidth >= 232 ? "overlay" : "stacked"}
-      >
-        <button
-          onClick={() => setSearchOpen(true)}
-          className="group flex h-7 flex-1 min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm text-ink-700 transition-colors hover:bg-paper-200/70 hover:text-ink-900"
-          title={labelWithShortcut("Search", searchKey)}
-        >
-          <SearchIcon />
-          <span className="flex-1 truncate">Search</span>
-          {searchKey && (
-            <kbd className="rounded bg-paper-200 px-1 py-0.5 text-2xs text-ink-500">
-              {searchKey}
-            </kbd>
-          )}
-        </button>
-        <div className="flex shrink-0 items-center gap-0.5">
-          <IconBtn
-            title="Bookmarks and Layouts"
-            onClick={() => useStore.setState({ savedPlacesOpen: true })}
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
-              <path d="M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4z" />
-            </svg>
-          </IconBtn>
-          <IconBtn
-            title="New note (choose folder)"
-            onClick={() => {
-              const state = useStore.getState();
-              const target = defaultNewNoteTarget(
-                state.activeNote,
-                state.vaultSettings,
-              );
-              // Prefill the picker with the current context (only the notes
-              // area is pickable, so archive/quick fall back to the root).
-              const initialPath = target.folder === "inbox" ? target.subpath : "";
-              void createNoteInChosenFolder({ initialPath });
-            }}
-          >
-            <NotePlusIcon />
-          </IconBtn>
-          <IconBtn
-            title="New folder"
-            onClick={async () => {
-              const view = useStore.getState().view;
-              // Quick Notes is intentionally flat — fall back to inbox
-              // when the user is currently viewing it.
-              const noFolders =
-                view.kind === "folder" &&
-                (view.folder === "trash" || view.folder === "quick");
-              const parentFolder: NoteFolder =
-                view.kind === "folder" && !noFolders ? view.folder : "inbox";
-              const parentSub =
-                view.kind === "folder" && !noFolders ? view.subpath : "";
-              const name = await promptApp({
-                title: "New folder",
-                placeholder: "Folder name",
-                okLabel: "Create",
-                validate: (v) => {
-                  if (v.includes("/")) return 'Folder name cannot contain "/"';
-                  return null;
-                },
-              });
-              if (!name) return;
-              const clean = name.trim().replace(/^\/+|\/+$/g, "");
-              if (!clean) return;
-              const next = parentSub ? `${parentSub}/${clean}` : clean;
-              try {
-                await createFolderAction(parentFolder, next);
-              } catch (err) {
-                window.alert((err as Error).message);
-              }
-            }}
-          >
-            <FolderPlusIcon />
-          </IconBtn>
-          <IconBtn
-            title={`Sort: ${sortOrderLabel(noteSortOrder)}${groupByKind ? ", Group by kind" : ""}`}
-            onClick={(e) => setSortMenu({ x: e.clientX, y: e.clientY })}
-            active={noteSortOrder !== "none"}
-          >
-            <SortIcon />
-          </IconBtn>
-          <IconBtn
-            title={autoReveal ? "Auto-reveal: on" : "Auto-reveal: off"}
-            onClick={() => setAutoReveal(!autoReveal)}
-            active={autoReveal}
-          >
-            <TargetIcon />
-          </IconBtn>
-          <IconBtn
-            title="Collapse all"
-            onClick={() =>
-              collapsed.size >= allFolderKeys.length
-                ? expandAll()
-                : collapseAll()
-            }
-          >
-            <ExpandAllIcon />
-          </IconBtn>
-        </div>
-      </div>
+          {/* Search + toolbar on one row. flex-wrap: on a narrow sidebar the
+           *  icon strip drops to its own line under the search field instead of
+           *  overflowing through the border (#539). */}
+          <div className="flex flex-wrap items-center gap-1 px-3">
+            <button
+              onClick={() => setSearchOpen(true)}
+              className="group flex h-7 flex-1 min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm text-ink-700 transition-colors hover:bg-paper-200/70 hover:text-ink-900"
+              title={labelWithShortcut("Search", searchKey)}
+            >
+              <SearchIcon />
+              <span className="flex-1 truncate">Search</span>
+              {searchKey && (
+                <kbd className="rounded bg-paper-200 px-1 py-0.5 text-2xs text-ink-500">
+                  {searchKey}
+                </kbd>
+              )}
+            </button>
+            {/* max-w-full: at the narrowest widths the strip wraps instead of
+                leaving its last icon outside the sidebar. */}
+            <div className="flex max-w-full shrink-0 flex-wrap items-center gap-0.5">
+              {placesButton}
+              {treeTools}
+            </div>
+          </div>
+        </>
+      )}
 
       {rootContentHiddenByInboxMode && !rootContentBannerDismissed && (
         <div className="relative mx-3 mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2.5">
@@ -3383,7 +3439,7 @@ export function Sidebar(): JSX.Element {
       {/* Main scrollable tree area */}
       <div
         ref={sidebarScrollRef}
-        className="zn-sidebar-scroll mt-3 min-h-0 flex-1 overflow-y-auto px-3"
+        className={`zn-sidebar-scroll min-h-0 flex-1 overflow-y-auto px-3 ${minimal ? "mt-1" : "mt-3"}`}
         style={{ scrollbarGutter: "stable" }}
         onClick={(e) => {
           if (e.target === e.currentTarget) setFocusedPanel("editor");
@@ -3950,7 +4006,7 @@ export function Sidebar(): JSX.Element {
        *  (#539): first the count folds into the Files tooltip, then the
        *  labels drop and the icons stand alone. */}
       {minimal && (
-        <div data-sidebar-icon-line className="flex h-10 shrink-0 items-center gap-0.5 px-2">
+        <div data-sidebar-icon-line className="flex h-10 shrink-0 items-center px-2">
           <IconLineButton
             type="tags"
             label="Tags"
@@ -4024,6 +4080,15 @@ export function Sidebar(): JSX.Element {
           />
         </div>
       )}
+      {minimal && (
+        <div
+          data-sidebar-vault-line
+          className="flex h-10 shrink-0 items-center gap-0.5 border-t border-paper-300/50 px-2"
+        >
+          {renderVaultSwitcher(canSwitchVaults ? idxCounter.current.value++ : -1)}
+          <CompactSyncStatus iconOnly={!vaultLineHasRoomForWords(sidebarWidth)} />
+        </div>
+      )}
       {!minimal && <div
         className="mt-2 grid h-16 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 px-3"
         style={{ borderTop: "1px solid var(--glass-stroke)" }}
@@ -4076,6 +4141,7 @@ export function Sidebar(): JSX.Element {
         <ContextMenu
           x={vaultMenu.x}
           y={vaultMenu.y}
+          anchorTop={vaultMenu.anchorTop}
           items={vaultMenuItems}
           onClose={() => setVaultMenu(null)}
         />
@@ -6343,7 +6409,7 @@ function IconLineButton({
       onClick={onClick}
       onContextMenu={onContextMenu}
       className={[
-        "group relative flex h-7 w-8 shrink-0 items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/40",
+        "group relative flex h-7 w-8 min-w-0 items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/40",
         active
           ? vimHighlight
             ? "vim-cursor-on-active bg-paper-300/70 text-ink-900"
@@ -6487,11 +6553,14 @@ function IconBtn({
   onClick,
   title,
   active,
+  tip,
 }: {
   children: JSX.Element;
   onClick: (e: React.MouseEvent) => void;
   title: string;
   active?: boolean;
+  /** Which edge the label keeps to, for a button near the window's side. */
+  tip?: "start" | "end";
 }): JSX.Element {
   return (
     <button
@@ -6506,7 +6575,10 @@ function IconBtn({
       ].join(" ")}
     >
       <span className="pointer-events-none">{children}</span>
-      <span className="pointer-events-none absolute left-1/2 top-full z-20 mt-1 hidden -translate-x-1/2 whitespace-nowrap rounded-md border border-paper-300 bg-paper-50 px-2 py-1 text-xs font-medium text-ink-800 shadow-panel group-hover:block group-focus-visible:block">
+      <span className={[
+          "pointer-events-none absolute top-full z-20 mt-1 hidden whitespace-nowrap rounded-md border border-paper-300 bg-paper-50 px-2 py-1 text-xs font-medium text-ink-800 shadow-panel group-hover:block group-focus-visible:block",
+          tip === "start" ? "left-0" : tip === "end" ? "right-0" : "left-1/2 -translate-x-1/2",
+        ].join(" ")}>
         {title}
       </span>
     </button>

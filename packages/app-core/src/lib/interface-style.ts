@@ -28,6 +28,28 @@ export const MAC_WINDOW_BUTTONS_WIDTH = 80
 /** The room our own window buttons take on Windows and Linux. */
 export const WINDOW_CONTROLS_WIDTH = 136
 
+/**
+ * How round the focus ring of a panel at the window's left edge is, top and
+ * bottom. The system rounds the window's own corners and cuts off a square
+ * ring there. A little rounder than the window is fine; less loses the corner.
+ */
+export function windowEdgeRingRadius(input: {
+  runtime: string
+  platform: string
+  /** The panel reaches the window's top, with no title bar over it. */
+  atTopEdge: boolean
+}): { top: number; bottom: number } {
+  const radius =
+    input.runtime !== 'desktop'
+      ? 0
+      : input.platform === 'darwin'
+        ? 18
+        : input.platform === 'win32'
+          ? 8
+          : 0
+  return { top: input.atTopEdge ? radius : 0, bottom: radius }
+}
+
 /** Which system window buttons sit on top of the page, with no bar for them. */
 export function windowButtonsOverPage(input: {
   minimal: boolean
@@ -39,6 +61,23 @@ export function windowButtonsOverPage(input: {
   if (!input.minimal || input.runtime !== 'desktop') return null
   if (!input.showWindowTitleBar || input.zenMode) return null
   return input.platform === 'darwin' ? 'left' : 'right'
+}
+
+/**
+ * Whether the minimal sidebar's top line has room for Bookmarks beside Search,
+ * Create and Hide sidebar. Under the macOS window buttons the narrowest
+ * sidebars do not, and Bookmarks is the one the command palette also opens.
+ */
+export function sidebarTopLineFitsBookmarks(
+  sidebarWidth: number,
+  underWindowButtons: boolean
+): boolean {
+  return !underWindowButtons || sidebarWidth >= 184
+}
+
+/** Whether the vault's line at the foot has room for the word Connect too. */
+export function vaultLineHasRoomForWords(sidebarWidth: number): boolean {
+  return sidebarWidth >= 256
 }
 
 /** Whether pane `paneId` holds the window's top left or top right corner. */

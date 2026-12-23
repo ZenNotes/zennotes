@@ -5290,7 +5290,15 @@ html[data-completed-task-style="gray-strikethrough"] .prose-zen li.task-list-ite
  * Vim navigation
  * =========================================================================*/
 
-.panel-focused {
+/* A layer of its own, so the panel can round the ring at the window's corners
+   (useWindowEdgeRing) without rounding its own background. */
+.panel-focused::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  border-radius: var(--zn-ring-top, 0) 0 0 var(--zn-ring-bottom, 0);
   box-shadow: inset 0 0 0 2px rgb(var(--z-accent) / 0.3);
 }
 .vim-cursor {
@@ -7038,38 +7046,13 @@ html[data-completed-task-style="gray-strikethrough"] .prose-zen li.task-list-ite
   transition: opacity 120ms ease-out;
 }
 
-/* Tools that wait for the pointer or the keyboard. A touch screen has neither
-   to show them with, so there they stay. */
-@media (hover: hover) {
-  /* Search fills the row; the sidebar's tools slide over its end. */
-  :root[data-interface="minimal"] [data-sidebar-search="overlay"] {
-    position: relative;
-  }
-  :root[data-interface="minimal"] [data-sidebar-search="overlay"] > button {
-    height: 2rem;
-    flex: 1 0 100%;
-    background: rgb(var(--z-fg) / 0.055);
-  }
-  :root[data-interface="minimal"] [data-sidebar-search="overlay"] > div {
-    position: absolute;
-    right: 14px;
-    top: 2px;
-    border-radius: calc(6px * var(--z-radius-scale, 1));
-    background: rgb(var(--z-sidebar, var(--z-bg-softer)));
-    opacity: 0;
-    transition: opacity 140ms ease-out;
-  }
-  :root[data-interface="minimal"] [data-sidebar-search="overlay"]:is(:hover, :focus-within) > div {
-    opacity: 1;
-  }
-}
 /* The same page glyph on every note says nothing; an icon a person picked
    does. The space stays, so the tree keeps its indent. */
 :root[data-interface="minimal"] .glass-sidebar [data-default-glyph] {
   visibility: hidden;
 }
 @media (prefers-reduced-motion: reduce) {
-  :root[data-interface="minimal"] :is([data-note-tools], [data-sidebar-search="overlay"] > div) {
+  :root[data-interface="minimal"] [data-note-tools] {
     transition: none;
   }
 }

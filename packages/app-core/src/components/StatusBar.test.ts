@@ -82,7 +82,7 @@ describe("cloud sync status time", () => {
   });
 
   it("keeps Cloud in sight in the minimal interface, whatever its state", () => {
-    const shown = (phase: string): string | null => {
+    const shown = (phase: string, iconOnly = false): string | null => {
       useCloudSyncStatusStore.setState({
         phase: phase as never,
         vaultName: "Notes",
@@ -91,14 +91,17 @@ describe("cloud sync status time", () => {
       });
       const host = document.createElement("div");
       const root = createRoot(host);
-      act(() => root.render(createElement(CompactSyncStatus)));
+      act(() => root.render(createElement(CompactSyncStatus, { iconOnly })));
       const text = host.querySelector("button")?.textContent ?? null;
       act(() => root.unmount());
       return text;
     };
     expect(shown("disconnected")).toBe("Connect");
-    expect(shown("unlinked")).toBe("Set up");
-    for (const phase of ["connecting", "syncing", "ready"]) expect(shown(phase)).toBe("");
+    // Signed in with this vault kept out of Cloud: the icon, and no "Set up"
+    // that reads as if the account were not connected.
+    for (const phase of ["unlinked", "connecting", "syncing", "ready"]) expect(shown(phase)).toBe("");
+    // A sidebar too narrow for the word keeps the icon.
+    expect(shown("disconnected", true)).toBe("");
     // The status bar comes back for these, and says it in full.
     for (const phase of ["error", "attention"]) expect(shown(phase)).toBeNull();
     // No Cloud here at all, such as on a self-hosted server.
