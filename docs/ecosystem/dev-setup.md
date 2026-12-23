@@ -11,11 +11,11 @@ installer.
 | --- | --- | --- |
 | Homebrew | everything below | |
 | `git`, `gh` | every repo | `gh auth login`; the release and core-adoption scripts call `gh` |
-| Node 22 (22.22 or later) and npm 10 | desktop, phones, web clipper, website assets | `engines.node >=22.22`, `packageManager npm@10.9.2`. There is no `.nvmrc`; CI uses `node-version: 22`. The zn-cloud publish job alone uses Node 24 (npm 11.15 or later, for `npm stage publish`) |
+| Node 22 (22.22 or later) and npm 10 | desktop, iPhone app, web clipper, website assets | `engines.node >=22.22`, `packageManager npm@10.9.2`. There is no `.nvmrc`; CI uses `node-version: 22`. Two things need Node 24: the Android app, whose Capacitor 9 command line refuses anything older, and the zn-cloud publish job (npm 11.15 or later, for `npm stage publish`) |
 | Go (stable; 1.26 today) | znserver, tui | Not needed for desktop work: the desktop runs a pinned server binary |
 | Xcode and its command-line tools | iPhone app, Quick Look and Share extensions in a desktop package, Safari clipper | Xcode 27.2 on the maintainer's Mac. The desktop's `afterPack` runs `xcrun swiftc` and `codesign` |
 | CocoaPods (from Homebrew) | iPhone app | `pod install` in `ios/App`; run Ruby wiring scripts with `GEM_PATH` set to CocoaPods' `libexec` and `LANG=en_US.UTF-8` |
-| JDK 21 and the Android SDK (API 36) | Android app | `brew install openjdk@21 android-commandlinetools`; `JAVA_HOME=/opt/homebrew/opt/openjdk@21`, `ANDROID_HOME=/opt/homebrew/share/android-commandlinetools`. Neither is on PATH by default, nor is `adb` |
+| JDK 21 and the Android SDK (API 37) | Android app | `brew install openjdk@21 android-commandlinetools`; `JAVA_HOME=/opt/homebrew/opt/openjdk@21`, `ANDROID_HOME=/opt/homebrew/share/android-commandlinetools`. Neither is on PATH by default, nor is `adb` |
 | PHP 8.4, Composer, Laravel Herd | website and Cloud | Herd serves the site at `zennotes.test`. Docker runs the Postgres and MinIO concurrency suite |
 | Docker | znserver image, website concurrency tests, Linux checks | |
 | Python 3 | release scripts, the Homebrew formula updater in tui | |
@@ -106,6 +106,7 @@ npm run ios                        # opens Xcode; or xcodebuild with -scheme App
 
 ```bash
 cd ~/Developer/apps/zennotesandroid
+# With Node 24 first on PATH
 npm ci && npm run boundaries:check && npm run sync
 (cd android && ./gradlew assembleDebug)
 ```
@@ -136,9 +137,10 @@ npm run build                      # dist/chrome, dist/firefox, dist/safari
 ## 4. Agent setup
 
 Agents work best with the maintainer's kit: the private `ZenNotes/skills` repo. Its
-`install.sh` puts the release and triage skills in `~/.agents/skills` (linked for Claude
+`install.sh` puts the ZenNotes skills in `~/.agents/skills` (linked for Claude
 Code and Codex), restores Claude Code's memory for each repo, and places the local-only
-`CLAUDE.md` and `AGENT.md` files that the desktop and phone repos keep out of git. It also
-prints the secrets to move by hand. Run `./install.sh --dry-run` first.
+`CLAUDE.md` files, with `AGENTS.md` linking to them, that the public repos keep out of git. It also
+prints the secrets to move by hand. Run `./install.sh --dry-run` first,
+and `./doctor.sh` afterwards to see what the machine is still missing.
 
 Without it, read [Conventions](./conventions.md) before changing anything.

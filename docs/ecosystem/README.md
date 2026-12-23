@@ -54,7 +54,7 @@ flowchart LR
 | [ZenNotes/znserver](https://github.com/ZenNotes/znserver) | public | The self-hosted server: HTTP API, websocket watch, offline-copy sync, embedded web client, `/mcp`. Docker image `adibhanna/zennotes` | Go |
 | [ZenNotes/tui](https://github.com/ZenNotes/tui) | public | `zn`: command line, terminal UI, stdio MCP server, managed local servers, self-update | Go |
 | [ZenNotes/zennotesios](https://github.com/ZenNotes/zennotesios) | public | The iPhone and iPad app: a Capacitor 7 shell around the shared core, plus Swift plugins, widgets and a Share extension | TypeScript, Swift |
-| [ZenNotes/zennotesandroid](https://github.com/ZenNotes/zennotesandroid) | public | The Android app: a Capacitor 8 shell around the shared core, plus Java plugins and widgets | TypeScript, Java |
+| [ZenNotes/zennotesandroid](https://github.com/ZenNotes/zennotesandroid) | public | The Android app: a Capacitor 9 shell around the shared core, plus Java plugins and widgets | TypeScript, Java |
 | [ZenNotes/website](https://github.com/ZenNotes/website) | **private** | zennotes.org (marketing, docs, releases, Connectors page) and ZenNotes Cloud (accounts, billing, sync, E2EE, sharing, backups) | PHP, Laravel |
 | [ZenNotes/web-clipper](https://github.com/ZenNotes/web-clipper) | public | The browser extension that clips pages into ZenNotes (Chrome, Edge, Firefox, Safari) | TypeScript, React |
 | [ZenNotes/agent-skills](https://github.com/ZenNotes/agent-skills) | public | The `zennotes` agent plugin (six skills) for Claude Code, Codex, Cursor, Gemini, Copilot, Grok, Antigravity, Kiro, Hermes, OpenCode. A mirror of `packaging/agent-skills/repo` | Markdown |

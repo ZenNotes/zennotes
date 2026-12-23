@@ -8,9 +8,9 @@ app is the reference; Android follows its behaviour.
 | --- | --- | --- |
 | Repository | [ZenNotes/zennotesios](https://github.com/ZenNotes/zennotesios) | [ZenNotes/zennotesandroid](https://github.com/ZenNotes/zennotesandroid) |
 | Clone path | `~/Developer/apps/zennotesiphone` | `~/Developer/apps/zennotesandroid` |
-| Capacitor | 7 | 8 |
+| Capacitor | 7 | 9 |
 | App id | `md.zennotes` (team Lumary Labs LLC) | `md.zennotes` |
-| Minimum OS | iOS 15.0 (set in ten build settings, the Podfile and a script; all must match) | Android 7.0 (minSdk 24), target and compile SDK 36 |
+| Minimum OS | iOS 15.0 (set in ten build settings, the Podfile and a script; all must match) | Android 8.0 (minSdk 26), target SDK 36, compile SDK 37 |
 | Native code | Swift plugins in `ios/App/App/`; a Share extension; four widgets (`ZenWidgets`) | Java plugins in `android/app/src/main/java/md/zennotes/`; four widgets; share by intent filter |
 | Store | App Store Connect | Google Play, plus a GitHub release carrying Play's universal APK |
 
@@ -61,7 +61,8 @@ xcodebuild -workspace ios/App/App.xcworkspace -scheme App \
 
 `npm run dev` serves the UI in a browser on port 5183 for layout only (no native plugins).
 
-**Android.** JDK 21 and SDK 36 (see [Development setup](./dev-setup.md)).
+**Android.** Node 24, JDK 21 and SDK 37 (see [Development setup](./dev-setup.md)). Capacitor 9's
+command line refuses to run on Node 22, so `npm run sync` stops there.
 
 ```bash
 npm ci && npm run boundaries:check && npm run sync
@@ -136,5 +137,5 @@ release notes). Store screenshots live in `appstore/`.
   unsigned bundle.
 - Both: React and CodeMirror must resolve to one copy (`resolve.dedupe`); the
   `attachements` spelling is intentional.
-- The phone repos keep their agent instructions (`CLAUDE.md`, and on Android an identical
-  `AGENT.md`) out of git; they are in the private kit.
+- The phone repos keep their agent instructions (`CLAUDE.md`, with `AGENTS.md`
+  linking to it) out of git; they are in the private kit.
