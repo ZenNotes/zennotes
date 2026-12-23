@@ -170,6 +170,7 @@ import { useToastStore } from "../lib/toast";
 import {
   MAC_WINDOW_BUTTONS_WIDTH,
   sidebarTopLineFitsBookmarks,
+  vaultLineHasRoomForRemoteMark,
   vaultLineHasRoomForWords,
 } from "../lib/interface-style";
 import {
@@ -3138,6 +3139,12 @@ export function Sidebar(): JSX.Element {
     trashViewActive,
   ]);
 
+  const showRemoteMark =
+    minimal &&
+    workspaceMode === "remote" &&
+    vaultLineHasRoomForRemoteMark(sidebarWidth);
+  const vaultLineTitle =
+    workspaceMode === "remote" ? `${headerVaultName} (${remoteLabel})` : headerVaultName;
   const renderVaultSwitcher = (idx: number): JSX.Element => canSwitchVaults ? (
     <button
       type="button"
@@ -3147,7 +3154,7 @@ export function Sidebar(): JSX.Element {
         "group flex min-w-0 flex-1 items-center gap-2 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-paper-200/70",
         vimCursor === idx ? "vim-cursor" : "",
       ].join(" ")}
-      title={minimal ? `${headerVaultName}. Switch vault` : "Switch vault"}
+      title={minimal ? `${vaultLineTitle}. Switch vault` : "Switch vault"}
       aria-label="Switch vault"
       data-sidebar-idx={idx}
       data-sidebar-type="vault"
@@ -3167,7 +3174,7 @@ export function Sidebar(): JSX.Element {
           </div>
         )}
       </div>
-      {minimal && workspaceMode === "remote" && <RemotePill label={remoteLabel} />}
+      {showRemoteMark && <RemotePill label={remoteLabel} />}
       {/* It points the way the menu opens. */}
       <ChevronRightIcon
         className={`h-3.5 w-3.5 shrink-0 text-ink-400 transition-colors group-hover:text-ink-700 ${minimal ? "-rotate-90" : "rotate-90"}`}
@@ -3190,7 +3197,7 @@ export function Sidebar(): JSX.Element {
           </div>
         )}
       </div>
-      {minimal && workspaceMode === "remote" && <RemotePill label={remoteLabel} />}
+      {showRemoteMark && <RemotePill label={remoteLabel} />}
     </div>
   );
 

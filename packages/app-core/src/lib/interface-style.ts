@@ -80,6 +80,15 @@ export function vaultLineHasRoomForWords(sidebarWidth: number): boolean {
   return sidebarWidth >= 256
 }
 
+/**
+ * Whether it has room for the Remote mark as well. The mark never shrinks, so
+ * in a narrow sidebar it pushed a server vault's name off the line; the name
+ * comes first, and the button's tooltip still says which server it is.
+ */
+export function vaultLineHasRoomForRemoteMark(sidebarWidth: number): boolean {
+  return sidebarWidth >= 320
+}
+
 /** Whether pane `paneId` holds the window's top left or top right corner. */
 export function isPaneInTopCorner(
   root: PaneLayout,

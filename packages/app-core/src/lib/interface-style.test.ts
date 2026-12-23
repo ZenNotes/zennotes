@@ -5,6 +5,7 @@ import {
   normalizeInterfaceStyle,
   paneControlsSlot,
   sidebarTopLineFitsBookmarks,
+  vaultLineHasRoomForRemoteMark,
   vaultLineHasRoomForWords,
   windowEdgeRingRadius,
   windowButtonsOverPage
@@ -104,5 +105,11 @@ describe('the minimal sidebar at its narrowest', () => {
     expect(vaultLineHasRoomForWords(336)).toBe(true)
     expect(vaultLineHasRoomForWords(240)).toBe(false)
     expect(vaultLineHasRoomForWords(160)).toBe(false)
+  })
+
+  it('drops the Remote mark before it would cut into a server vault name', () => {
+    expect(vaultLineHasRoomForRemoteMark(336)).toBe(true)
+    expect(vaultLineHasRoomForRemoteMark(312)).toBe(false)
+    expect(vaultLineHasRoomForRemoteMark(160)).toBe(false)
   })
 })
