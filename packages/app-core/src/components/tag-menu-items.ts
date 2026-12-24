@@ -39,7 +39,7 @@ export function tagMenuItems(tag: string): ContextMenuItem[] {
           okLabel: 'Rename',
           validate: (v) => {
             const clean = v.replace(/^#/, '').trim()
-            if (!/^[a-zA-Z][\w\-/]*$/.test(clean)) {
+            if (!/^\p{L}[\p{L}\p{M}\p{Join_C}\d_/-]*$/u.test(clean)) {
               return 'Tag must start with a letter and contain only letters, digits, -, _, or /'
             }
             return null

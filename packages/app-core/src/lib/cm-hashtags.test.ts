@@ -37,6 +37,13 @@ describe('hashtagPlugin', () => {
     view.destroy()
   })
 
+  it('keeps vowel signs inside a tag', () => {
+    const view = mount('#বাংলা and #काम done')
+    const tags = Array.from(view.dom.querySelectorAll('.cm-hashtag')).map((e) => e.textContent)
+    expect(tags).toEqual(['#বাংলা', '#काम'])
+    view.destroy()
+  })
+
   it('skips `#` inside code and headings', () => {
     const view = mount('# Heading #notatag\n\nuse `#include` here\n\n#real')
     const tags = Array.from(view.dom.querySelectorAll('.cm-hashtag')).map(
