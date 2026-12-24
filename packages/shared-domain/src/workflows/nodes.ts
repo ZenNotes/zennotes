@@ -636,9 +636,9 @@ const DURATION_RE = /^\d+[dhwm]$/
 // any script. An ASCII-only `\w` here would refuse the `#café` the vault
 // itself indexes, and accept the digit-leading `#2024` that `INLINE_TAG_RE`
 // in apply-ops would then silently decline to write.
-const TAG_RE = /^#?\p{L}[\p{L}\d_/-]*$/u
+const TAG_RE = /^#?\p{L}[\p{L}\p{M}\p{Join_C}\d_/-]*$/u
 /** Everything `TAG_RE` would not accept inside a tag. Same alphabet, same flag. */
-const TAG_CHARS_RE = /[^\p{L}\d_/-]/gu
+const TAG_CHARS_RE = /[^\p{L}\p{M}\p{Join_C}\d_/-]/gu
 
 /**
  * Drop the characters a tag cannot hold, keeping the ones `TAG_RE` accepts.

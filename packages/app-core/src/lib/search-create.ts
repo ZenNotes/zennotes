@@ -210,7 +210,7 @@ export function filterDestinationChoices(
 }
 
 /** The same shape `extractTags` accepts: a letter, then letters, digits, `_`, `-`, `/`. */
-const TAG_RE = /^\p{L}[\p{L}\d_/-]*$/u
+const TAG_RE = /^\p{L}[\p{L}\p{M}\p{Join_C}\d_/-]*$/u
 
 /** A typed tag without its `#`, or null when it could never be one. */
 export function normalizeTag(raw: string): string | null {

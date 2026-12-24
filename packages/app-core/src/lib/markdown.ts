@@ -271,7 +271,7 @@ function remarkHashtags() {
       if (p.type === 'link' || p.type === 'linkReference' || p.type === 'heading') return
       const value = (node as { value: string }).value
       if (!value.includes('#')) return
-      const regex = /(^|\s)#(\p{L}[\p{L}\d_/-]*)/gu
+      const regex = /(^|\s)#(\p{L}[\p{L}\p{M}\p{Join_C}\d_/-]*)/gu
       const next: AnyNode[] = []
       let last = 0
       let m: RegExpExecArray | null

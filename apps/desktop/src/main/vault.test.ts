@@ -1415,6 +1415,16 @@ describe('listNotes metadata parsing', () => {
     expect(note?.tags).toEqual(['daily', 'log'])
   })
 
+  it('indexes tags with combining marks as whole words', async () => {
+    const root = await makeTempDir('zennotes-meta-mark-tags-')
+    await ensureVaultLayout(root)
+    const rel = 'inbox/marks.md'
+    await writeFile(path.join(root, rel), '#বাংলা #काम\n', 'utf8')
+
+    const note = (await listNotes(root)).find((n) => n.path === rel)
+    expect(note?.tags).toEqual(['বাংলা', 'काम'])
+  })
+
   it('detects only local asset references as attachments', async () => {
     const root = await makeTempDir('zennotes-meta-assets-')
     await ensureVaultLayout(root)

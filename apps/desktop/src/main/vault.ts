@@ -2151,7 +2151,7 @@ function extractTags(body: string): string[] {
   const markdownBody = body.replace(FRONTMATTER_BLOCK_RE, '')
   if (markdownBody.includes('#')) {
     const stripped = stripCodeContent(markdownBody)
-    const matches = stripped.match(/(?:^|\s)#(\p{L}[\p{L}\d_/-]*)/gu) || []
+    const matches = stripped.match(/(?:^|\s)#(\p{L}[\p{L}\p{M}\p{Join_C}\d_/-]*)/gu) || []
     for (const m of matches) seen.add(m.trim().slice(1))
   }
   return [...seen]

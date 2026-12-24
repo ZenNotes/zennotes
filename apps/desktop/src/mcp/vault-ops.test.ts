@@ -532,3 +532,13 @@ describe('a table link with an escaped pipe', () => {
     expect((await backlinks(root, 'inbox/C.md')).map((n) => n.path)).toEqual(['inbox/Table.md'])
   })
 })
+
+describe('tags with combining marks', () => {
+  it('are whole words on notes and tasks', async () => {
+    await writeFile(path.join(root, 'inbox', 'n.md'), '#বাংলা #काम\n\n- [ ] plan #कल\n', 'utf8')
+    const note = (await listNotes(root)).find((n) => n.title === 'n')
+    expect(note?.tags).toEqual(['বাংলা', 'काम', 'कल'])
+    const tasks = await scanAllTasks(root)
+    expect(tasks.flatMap((t) => t.tags)).toEqual(['कल'])
+  })
+})

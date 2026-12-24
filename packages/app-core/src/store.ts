@@ -7,6 +7,7 @@ import { runWorkspaceTransition, workspaceGeneration, workspaceWritesBlocked, is
 import { isNoteEditingLocked, lockNoteEditing } from './lib/note-lifecycle-lock'
 import { create } from 'zustand'
 import { rewriteWikilinksForRename } from '@shared/wikilink-rename'
+import { rewriteTag } from '@shared/tag-rename'
 import { useToastStore } from './lib/toast'
 import { parseKanbanColumnColor, type KanbanColumnColor } from './lib/kanban-column-colors'
 import type { EditorView } from '@codemirror/view'
@@ -2916,9 +2917,8 @@ function noteHistoryAfterJump(
  * otherwise it's replaced with `#newTag`.
  *
  * We only rewrite notes whose cached tag list contains `oldTag` (so
- * the iteration is bounded by the sidebar index) and we match tags
- * with a word-boundary regex so `#test` doesn't accidentally chew
- * into `#testing`. Fenced / inline code spans are left alone.
+ * the iteration is bounded by the sidebar index). `rewriteTag` does the
+ * matching.
  */
 async function rewriteTagAcrossVault(
   get: () => { notes: NoteMeta[]; activeNote: NoteContent | null },
@@ -2926,41 +2926,12 @@ async function rewriteTagAcrossVault(
   newTag: string | null
 ): Promise<void> {
   const { notes, activeNote } = get()
-  const escaped = oldTag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  // Match `#tag` preceded by start/whitespace and followed by a non
-  // tag-character or end-of-string, keeping the leading separator. The
-  // boundary excludes any Unicode letter so Cyrillic/CJK tags rename too (#205).
-  const pattern = new RegExp(`(^|\\s)#${escaped}(?=[^\\p{L}\\d_/-]|$)`, 'gmu')
-
-  const rewriteBody = (src: string): string => {
-    // Preserve code fences and inline code exactly. Split the body
-    // into alternating "safe" and "code" segments, rewrite only the
-    // safe ones, then re-stitch.
-    const fenceRe = /(```[\s\S]*?```|`[^`\n]*`)/g
-    const parts: string[] = []
-    let last = 0
-    let m: RegExpExecArray | null
-    while ((m = fenceRe.exec(src)) !== null) {
-      parts.push(src.slice(last, m.index)) // prose
-      parts.push(m[0]) // code (kept as-is)
-      last = fenceRe.lastIndex
-    }
-    parts.push(src.slice(last))
-    for (let i = 0; i < parts.length; i += 2) {
-      parts[i] = parts[i].replace(
-        pattern,
-        newTag === null ? '$1' : `$1#${newTag}`
-      )
-    }
-    return parts.join('')
-  }
-
   for (const note of notes) {
     if (note.folder === 'trash') continue
     if (!note.tags.includes(oldTag)) continue
     try {
       const content = await window.zen.readNote(note.path)
-      const next = rewriteBody(content.body)
+      const next = rewriteTag(content.body, oldTag, newTag)
       if (next !== content.body) {
         await window.zen.writeNote(note.path, next)
       }
