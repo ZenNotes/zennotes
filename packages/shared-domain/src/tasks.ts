@@ -156,7 +156,7 @@ export function inlineTaskField(text: string, key: string): string | undefined {
 
 // Match #tag-like tokens but only when preceded by start-of-string/whitespace.
 // Letters in any script (Cyrillic/CJK/…) plus digits, `_`, `-`, `/` (#205).
-const INLINE_TAG_RE = /(?:^|\s)#([\p{L}\d][\p{L}\d/_-]*)/gu
+const INLINE_TAG_RE = /(?:^|\s)#([\p{L}\d][\p{L}\p{M}\p{Join_C}\d/_-]*)/gu
 
 interface ExtractedTokens {
   due?: string

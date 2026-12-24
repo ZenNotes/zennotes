@@ -22,7 +22,7 @@
 import { FRONTMATTER_BLOCK_RE, frontmatterTags } from './frontmatter'
 
 /** An inline `#tag`. Global, so callers reset `lastIndex` or use `matchAll`. */
-export const INLINE_TAG_RE = /(?:^|\s)#(\p{L}[\p{L}\d_/-]*)/gu
+export const INLINE_TAG_RE = /(?:^|\s)#(\p{L}[\p{L}\p{M}\p{Join_C}\d_/-]*)/gu
 
 export function extractTags(body: string): string[] {
   const seen = new Set<string>()

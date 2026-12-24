@@ -284,8 +284,8 @@ export function setTaskStatusAtIndex(
 
 // The task parser's own tag token (INLINE_TAG_RE in tasks.ts): `#` after the
 // start or whitespace, so `[[Note#Part]]` and `x.com/#frag` are not tags.
-const TAG_TOKEN_RE = /(^|\s)#([\p{L}\d][\p{L}\d/_-]*)/gu
-const TAG_NAME_RE = /^[\p{L}\d][\p{L}\d/_-]*$/u
+const TAG_TOKEN_RE = /(^|\s)#([\p{L}\d][\p{L}\p{M}\p{Join_C}\d/_-]*)/gu
+const TAG_NAME_RE = /^[\p{L}\d][\p{L}\p{M}\p{Join_C}\d/_-]*$/u
 
 /**
  * Make `tag` the first `#tag` of `text`, the tag a Kanban tag lane files a
