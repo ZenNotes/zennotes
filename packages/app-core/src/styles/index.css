@@ -3334,6 +3334,27 @@ html[data-completed-task-style="gray-strikethrough"] .prose-zen li.task-list-ite
   border-radius: 4px;
   color: theme("colors.ink.800");
 }
+.prose-zen kbd {
+  display: inline-block;
+  font-family: var(
+    --z-mono-font,
+    "SF Mono",
+    "SFMono-Regular",
+    ui-monospace,
+    "JetBrains Mono",
+    Menlo,
+    Consolas,
+    monospace
+  );
+  font-size: 0.85em;
+  line-height: 1.4;
+  padding: 1px 5px;
+  color: rgb(var(--z-fg));
+  background: rgb(var(--z-bg-1));
+  border: 1px solid rgb(var(--z-bg-3));
+  border-bottom-width: 2px;
+  border-radius: 4px;
+}
 .prose-zen pre {
   background: theme("colors.paper.200");
   border: 1px solid theme("colors.paper.300");
