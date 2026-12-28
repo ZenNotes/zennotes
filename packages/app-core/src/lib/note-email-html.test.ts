@@ -82,3 +82,61 @@ describe('collectEmailImageRefs with an escaped pipe', () => {
     expect(collectEmailImageRefs('| ![[pic.png\\|300]] | x |')).toEqual(['pic.png'])
   })
 })
+
+describe('renderNoteEmailHtml: a pipe in table math', () => {
+  /** The rows of every table in the output, each as its cells' inner HTML. */
+  function rowsOf(html: string): string[][] {
+    return [...html.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((row) =>
+      [...row[1].matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map((cell) => cell[1])
+    )
+  }
+
+  function rows(markdown: string): string[][] {
+    return rowsOf(renderNoteEmailHtml(markdown, 'T').html)
+  }
+
+  it.each([
+    ['raw', '$P(A|B)$'],
+    ['escaped, as the table editor saves it', '$P(A\\|B)$'],
+    ['display math', '$$P(A|B)$$']
+  ])('keeps the formula in one cell: %s', (_name, formula) => {
+    expect(rows(`| A | B |\n| --- | --- |\n| ${formula} | two |\n`)).toEqual([
+      ['A', 'B'],
+      [formula.replace('\\|', '|'), 'two']
+    ])
+  })
+
+  it('keeps it in a header cell', () => {
+    expect(rows('| $P(A|B)$ | Note |\n| --- | --- |\n| one | two |\n')).toEqual([
+      ['$P(A|B)$', 'Note'],
+      ['one', 'two']
+    ])
+  })
+
+  it('keeps it in a table inside a callout', () => {
+    const { html } = renderNoteEmailHtml(
+      '> [!note] Bayes\n>\n> | A | B |\n> | --- | --- |\n> | $P(A|B)$ | two |\n',
+      'T'
+    )
+    expect(html).toContain('<blockquote')
+    expect(rowsOf(html)).toEqual([
+      ['A', 'B'],
+      ['$P(A|B)$', 'two']
+    ])
+  })
+
+  it('leaves a table in a code fence as it was typed', () => {
+    const table = '| A | B |\n| --- | --- |\n| $P(A|B)$ | two |'
+    const { html } = renderNoteEmailHtml(`\`\`\`\n${table}\n\`\`\`\n`, 'T')
+    expect(html).toContain(`<code>${table}\n</code>`)
+    expect(html).not.toContain('<table')
+  })
+
+  it('still splits a row of prices', () => {
+    expect(rows('| Old | New |\n| --- | --- |\n| $5 | $10 |\n|$5|$10|\n')).toEqual([
+      ['Old', 'New'],
+      ['$5', '$10'],
+      ['$5', '$10']
+    ])
+  })
+})

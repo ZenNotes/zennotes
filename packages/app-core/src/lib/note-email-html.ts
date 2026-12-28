@@ -26,6 +26,7 @@ import rehypeStringify from 'rehype-stringify'
 import { visit } from 'unist-util-visit'
 import type { Element, Root as HastRoot } from 'hast'
 import { withExportTitle } from '@shared/export-title'
+import { escapeTableMathPipes } from '@shared/table-math-pipes'
 import { isImageEmbedTarget, rewriteWikilinkImageEmbeds, splitEmbedLabel } from '@shared/embed-size'
 
 const MONO = "ui-monospace, 'SF Mono', Consolas, Menlo, monospace"
@@ -132,6 +133,9 @@ export function renderNoteEmailHtml(
 ): EmailHtml {
   const images = options.images ?? new Map<string, string>()
   const titled = withExportTitle(rewriteWikilinkImageEmbeds(body), noteTitle)
+  // No remarkTableMathPipes after it: math is plain text here, and Markdown
+  // itself reads `\|` in text as a pipe.
+  const source = escapeTableMathPipes(titled.markdown)
   const rendered = unified()
     .use(remarkParse)
     .use(remarkSingleDashParagraph)
@@ -140,7 +144,7 @@ export function renderNoteEmailHtml(
     .use(remarkRehype)
     .use(() => (tree: HastRoot) => styleTree(tree, images))
     .use(rehypeStringify)
-    .processSync(titled.markdown)
+    .processSync(source)
   const html =
     `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;` +
     `font-size:15px;color:#1c1c1c">${String(rendered)}</div>`
