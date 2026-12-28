@@ -47,6 +47,23 @@ export const CLOUD_ANNOUNCEMENT = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: '2.103.0',
+    highlights: [
+      {
+        title: 'Rename and delete board columns',
+        body: 'Click a column’s name on a database board to rename it, or right-click its header to delete it. Deleting a column keeps its cards.'
+      },
+      {
+        title: 'Tables keep your text',
+        body: 'Editing a cell no longer removes text from other rows when a formula in the table contains a vertical bar, or when a row has more cells than the header.'
+      },
+      {
+        title: 'Keys that look like keys',
+        body: 'Write <kbd>Ctrl</kbd> in a note and the preview shows it as a keycap.'
+      }
+    ]
+  },
+  {
     version: '2.102.1',
     highlights: [
       {
