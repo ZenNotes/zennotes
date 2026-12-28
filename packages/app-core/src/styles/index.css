@@ -6253,13 +6253,27 @@ html[data-completed-task-style="gray-strikethrough"] .prose-zen li.task-list-ite
   transition: opacity 0.1s ease, background 0.1s ease, color 0.1s ease;
   border-radius: 5px;
 }
-.cm-table-widget:hover .cm-table-add {
-  opacity: 1;
+/* Hover styles only where something can hover. iOS spends the first tap on
+   whatever :hover brings into view, so a cell took two taps to edit. */
+@media (hover: hover) and (pointer: fine) {
+  .cm-table-widget:hover .cm-table-add {
+    opacity: 1;
+  }
+  .cm-table-widget .cm-table-add:hover {
+    background: rgb(var(--z-accent) / 0.85);
+    color: #fff;
+    border-color: transparent;
+  }
 }
-.cm-table-widget .cm-table-add:hover {
-  background: rgb(var(--z-accent) / 0.85);
-  color: #fff;
-  border-color: transparent;
+/* On a touch screen the add buttons come with the cell being edited. Until
+   then they take no taps: an unseen button must not add a row. */
+@media not all and (hover: hover) and (pointer: fine) {
+  .cm-table-widget:not(:focus-within) .cm-table-add {
+    pointer-events: none;
+  }
+  .cm-table-widget:focus-within .cm-table-add {
+    opacity: 1;
+  }
 }
 .cm-table-widget .cm-table-add-col {
   top: 0;
@@ -6318,11 +6332,14 @@ html[data-completed-task-style="gray-strikethrough"] .prose-zen li.task-list-ite
   width: 100%;
   height: 12px;
 }
-.cm-table-widget tbody tr:hover .cm-table-row-handle,
-.cm-table-widget thead th:hover .cm-table-col-handle,
-.cm-table-widget .cm-table-row-handle:hover,
-.cm-table-widget .cm-table-col-handle:hover {
-  opacity: 1;
+/* Dragging a grip needs a mouse, so a touch screen never shows them. */
+@media (hover: hover) and (pointer: fine) {
+  .cm-table-widget tbody tr:hover .cm-table-row-handle,
+  .cm-table-widget thead th:hover .cm-table-col-handle,
+  .cm-table-widget .cm-table-row-handle:hover,
+  .cm-table-widget .cm-table-col-handle:hover {
+    opacity: 1;
+  }
 }
 .cm-table-widget.is-dragging .cm-table-row-handle,
 .cm-table-widget.is-dragging .cm-table-col-handle {
