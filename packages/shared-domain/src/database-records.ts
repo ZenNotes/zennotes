@@ -8,7 +8,7 @@
 import { defaultGenId } from './database-csv'
 import { cellFormula, setCellFormula } from './database-formulas'
 import { yamlValue } from './frontmatter'
-import { formDirFromCsvPath, type DatabaseDoc, type DbField, type DbRow, type SelectOption } from './databases'
+import { formDirFromCsvPath, type DatabaseDoc, type DbField, type DbRow, type DbView, type SelectOption } from './databases'
 
 export function fieldsById(doc: DatabaseDoc): Map<string, DbField> {
   return new Map(doc.fields.map((f) => [f.id, f]))
@@ -272,5 +272,91 @@ export function ensureSelectOption(doc: DatabaseDoc, fieldId: string, rawValue: 
       const opt: SelectOption = { id: defaultGenId(), value }
       return { ...f, options: [...options, opt] }
     })
+  }
+}
+
+/** Whether `view` groups its board by `fieldId`: the field it names, or the
+ *  first select field when it names none, as the Board picks it. */
+function viewGroupsBy(doc: DatabaseDoc, view: DbView, fieldId: string): boolean {
+  const selects = doc.fields.filter((f) => f.type === 'select')
+  return (selects.find((f) => f.id === view.groupByFieldId) ?? selects[0])?.id === fieldId
+}
+
+/** The option that already goes by `rawName`, other than `value` itself.
+ *  Renaming onto it would merge the two, which nothing could take apart. */
+export function selectOptionNamed(field: DbField, rawName: string, value: string): SelectOption | undefined {
+  const name = rawName.trim().replace(/,/g, ' ')
+  return field.options?.find((o) => o.value !== value && (o.value === name || o.label === name))
+}
+
+/**
+ * Rename a `select` field's option. The name is what the CSV cells hold, so the
+ * cells change with it, and so do the filters and the board column orders that
+ * name the option: every program reading the database sees one name, and a card
+ * stays in its column. A formula spelling the old name out is left as typed.
+ * The option keeps its id and color. An empty or taken name changes nothing.
+ */
+export function renameSelectOption(
+  doc: DatabaseDoc,
+  fieldId: string,
+  value: string,
+  rawName: string
+): DatabaseDoc {
+  const name = rawName.trim().replace(/,/g, ' ')
+  const target = doc.fields.find((f) => f.id === fieldId && f.type === 'select')
+  if (!target || !name || selectOptionNamed(target, name, value)) return doc
+  const current = target.options?.find((o) => o.value === value)
+  if (name === value && !current?.label) return doc
+  const withOption = ensureSelectOption(doc, fieldId, value)
+  return {
+    ...withOption,
+    fields: withOption.fields.map((f) => {
+      if (f.id !== fieldId) return f
+      return {
+        ...f,
+        options: (f.options ?? []).map((option) => {
+          if (option.value !== value) return option
+          const { label: _old, ...rest } = option
+          return { ...rest, value: name }
+        })
+      }
+    }),
+    rows: doc.rows.map((row) =>
+      (row.cells[fieldId] ?? '').trim() === value ? { ...row, cells: { ...row.cells, [fieldId]: name } } : row
+    ),
+    views: doc.views.map((view) => ({
+      ...view,
+      filters: view.filters.map((rule) =>
+        rule.fieldId === fieldId && rule.value === value ? { ...rule, value: name } : rule
+      ),
+      ...(view.boardColumnOrder && viewGroupsBy(doc, view, fieldId)
+        ? { boardColumnOrder: view.boardColumnOrder.map((key) => (key === value ? name : key)) }
+        : {})
+    }))
+  }
+}
+
+/**
+ * Delete a `select` field's option. The records stay and their cells are
+ * emptied, so no cell keeps a value the database no longer offers. Filters on
+ * the option go with it, as a deleted field's do.
+ */
+export function deleteSelectOption(doc: DatabaseDoc, fieldId: string, value: string): DatabaseDoc {
+  if (!doc.fields.some((f) => f.id === fieldId && f.type === 'select')) return doc
+  return {
+    ...doc,
+    fields: doc.fields.map((f) =>
+      f.id === fieldId ? { ...f, options: (f.options ?? []).filter((o) => o.value !== value) } : f
+    ),
+    rows: doc.rows.map((row) =>
+      (row.cells[fieldId] ?? '').trim() === value ? { ...row, cells: { ...row.cells, [fieldId]: '' } } : row
+    ),
+    views: doc.views.map((view) => ({
+      ...view,
+      filters: view.filters.filter((rule) => rule.fieldId !== fieldId || rule.value !== value),
+      ...(view.boardColumnOrder && viewGroupsBy(doc, view, fieldId)
+        ? { boardColumnOrder: view.boardColumnOrder.filter((key) => key !== value) }
+        : {})
+    }))
   }
 }

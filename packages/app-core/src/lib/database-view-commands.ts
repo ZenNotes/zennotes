@@ -18,6 +18,8 @@ export type DatabaseViewCommand =
   | 'pick-selected'
   | 'show-all-rows'
   | 'column-color'
+  | 'column-rename'
+  | 'column-delete'
   | 'format-number'
   | 'format-bold'
   | 'format-italic'

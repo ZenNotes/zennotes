@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { DatabaseDoc, DbField, DbView } from '@shared/databases'
 import { EMPTY_GROUP } from '@shared/databases'
-import { boardColumns, viewRows } from '@shared/database-transforms'
+import { boardColumns, boardOptionOrder, viewRows } from '@shared/database-transforms'
 import { useStore } from '../store'
 import {
   setCell,
   ensureSelectOption,
   setSelectOptionColor,
+  selectOptionNamed,
+  renameSelectOption,
+  deleteSelectOption,
   updateView,
   clearViewPicks,
   pickedRowCount,
@@ -28,6 +31,7 @@ import {
   type BoardCursor
 } from '../lib/database-board'
 import { useDatabaseViewCommand } from '../lib/database-view-commands'
+import { confirmApp } from '../lib/confirm-requests'
 import { isImeComposing } from '../lib/ime'
 import { useKeyboardCursor } from '../lib/keyboard-cursor'
 import {
@@ -37,7 +41,8 @@ import {
   selectOptionChipStyle,
   selectOptionColor
 } from '../lib/kanban-column-colors'
-import { PlusIcon, ArrowUpRightIcon } from './icons'
+import { useToastStore } from '../lib/toast'
+import { ArrowUpRightIcon, PaintBucketIcon, PencilIcon, PlusIcon, TrashIcon } from './icons'
 import { IconButton } from './ui/Button'
 import { columnColorMenuItems } from './ColumnColorMenu'
 import { ContextMenu, type ContextMenuItem } from './ContextMenu'
@@ -104,12 +109,19 @@ export function DatabaseBoardView({ csvPath, doc, view, isActive = true }: Props
     columnKey: string
     picking: boolean
   } | null>(null)
-  // Set below, once the columns are known: the palette command's handler has
+  // The column whose header is a name field, and what is typed in it. The ref
+  // does for its blur what `addCardOpen` does for the Add card field's.
+  const [renamingColumn, setRenamingColumn] = useState<string | null>(null)
+  const [nameDraft, setNameDraft] = useState('')
+  const renameOpen = useRef<string | null>(null)
+  // Set below, once the columns are known: the palette commands' handler has
   // to be registered ahead of the board's early return.
-  const colorCursorColumn = useRef<() => void>(() => undefined)
+  const cursorColumnAction = useRef<(action: 'color' | 'rename' | 'delete') => void>(() => undefined)
 
   useDatabaseViewCommand(csvPath, isActive, (command) => {
-    if (command === 'column-color') colorCursorColumn.current()
+    if (command === 'column-color') cursorColumnAction.current('color')
+    else if (command === 'column-rename') cursorColumnAction.current('rename')
+    else if (command === 'column-delete') cursorColumnAction.current('delete')
   })
 
   // The board takes the keyboard whenever its pane's content does, as the
@@ -141,7 +153,7 @@ export function DatabaseBoardView({ csvPath, doc, view, isActive = true }: Props
     )
   }
 
-  const optionOrder = view.boardColumnOrder ?? groupField.options?.map((o) => o.value) ?? []
+  const optionOrder = boardOptionOrder(view, groupField)
   const columns = visibleBoardColumns(boardColumns(visibleRows, groupField, optionOrder))
   const at = resolveBoardCursor(columns, cursor)
   const focusedRowId = at.column >= 0 ? (columns[at.column].rows[at.card]?.id ?? null) : null
@@ -159,14 +171,23 @@ export function DatabaseBoardView({ csvPath, doc, view, isActive = true }: Props
     key === EMPTY_GROUP ? 'No ' + groupField.name.toLowerCase() : optionLabel(groupField, key)
 
   // Back to the board after its own field or menu closes, unless that
-  // closed it into something else (Open page leaves for the record page).
+  // closed it into something else (Open page leaves for the record page, and
+  // Add card or Rename column open a field on the board).
   const focusBoard = (): void => {
     requestAnimationFrame(() => {
       const board = boardRef.current
       const a = document.activeElement
       if (!board?.isConnected || (a && a !== document.body && !board.contains(a))) return
+      if (a instanceof HTMLInputElement) return
       board.focus({ preventScroll: true })
     })
+  }
+
+  // A closing menu hands focus back to the board, and a field opened by the
+  // same click would lose it at once, which its blur takes for done. So a
+  // menu's field opens on the next frame.
+  const afterMenu = (open: () => void): void => {
+    requestAnimationFrame(open)
   }
 
   const startAddingCard = (columnKey: string): void => {
@@ -218,8 +239,72 @@ export function DatabaseBoardView({ csvPath, doc, view, isActive = true }: Props
   const colorColumn = (columnKey: string): void => {
     if (columnKey !== EMPTY_GROUP) openColumnMenuAt(columnKey, true)
   }
-  colorCursorColumn.current = () => {
-    if (columns[at.column]) colorColumn(columns[at.column].key)
+
+  // "No status" is no option either, so it has no name to change and nothing
+  // to delete.
+  const startRenamingColumn = (columnKey: string): void => {
+    if (columnKey === EMPTY_GROUP) return
+    setNameDraft(columnLabel(columnKey))
+    setRenamingColumn(columnKey)
+    renameOpen.current = columnKey
+    // The cursor keeps its card through a rename of the column it is in.
+    setCursor({ columnKey, rowId: columns[at.column]?.key === columnKey ? focusedRowId : null })
+  }
+
+  const closeColumnRename = (): void => {
+    renameOpen.current = null
+    setRenamingColumn(null)
+  }
+
+  /** Give the column its typed name; false when another column has it. */
+  const commitColumnRename = (columnKey: string): boolean => {
+    const current = latestDoc()
+    const field = current.fields.find((f) => f.id === groupField.id)
+    if (!field) return true
+    const taken = selectOptionNamed(field, nameDraft, columnKey)
+    if (taken) {
+      useToastStore.getState().addToast(`There is already a column named ${taken.label ?? taken.value}.`, 'info')
+      return false
+    }
+    const next = renameSelectOption(current, field.id, columnKey, nameDraft)
+    if (next === current) return true
+    updateDatabaseSchema(csvPath, next)
+    setCursor((c) => ({ columnKey: nameDraft.trim().replace(/,/g, ' '), rowId: c?.rowId ?? null }))
+    return true
+  }
+
+  const deleteColumn = async (columnKey: string): Promise<void> => {
+    if (columnKey === EMPTY_GROUP) return
+    // Every card in the database, the ones this view filters out included.
+    const count = latestDoc().rows.filter((r) => (r.cells[groupField.id] ?? '').trim() === columnKey).length
+    const cards = count === 1 ? 'Its card is kept and moves' : `Its ${count} cards are kept and move`
+    const ok = await confirmApp({
+      title: `Delete the ${columnLabel(columnKey)} column?`,
+      description:
+        count === 0
+          ? 'It has no cards. This cannot be undone.'
+          : `${cards} to ${columnLabel(EMPTY_GROUP)}. This cannot be undone.`,
+      confirmLabel: 'Delete column',
+      danger: true
+    })
+    // The answer is about this database: with it closed meanwhile (another
+    // vault opened), there is nothing left to change.
+    const latest = useStore.getState().databases[csvPath]
+    if (ok && latest) {
+      updateDatabaseSchema(csvPath, deleteSelectOption(latest, groupField.id, columnKey))
+      const index = columns.findIndex((c) => c.key === columnKey)
+      const neighbor = columns[index + 1] ?? columns[index - 1]
+      setCursor(neighbor ? { columnKey: neighbor.key, rowId: neighbor.rows[0]?.id ?? null } : null)
+    }
+    focusBoard()
+  }
+
+  cursorColumnAction.current = (action) => {
+    const key = columns[at.column]?.key
+    if (key === undefined) return
+    if (action === 'color') colorColumn(key)
+    else if (action === 'rename') startRenamingColumn(key)
+    else void deleteColumn(key)
   }
 
   const columnColorOf = (columnKey: string) =>
@@ -232,15 +317,30 @@ export function DatabaseBoardView({ csvPath, doc, view, isActive = true }: Props
         label: 'Add card',
         icon: <PlusIcon className="h-3.5 w-3.5" />,
         hint: vimMode ? 'a' : undefined,
-        onSelect: () => startAddingCard(columnKey)
+        onSelect: () => afterMenu(() => startAddingCard(columnKey))
       }
     ]
     if (columnKey !== EMPTY_GROUP) {
       items.push({
+        label: 'Rename column',
+        icon: <PencilIcon className="h-3.5 w-3.5" />,
+        hint: vimMode ? 'R' : undefined,
+        onSelect: () => afterMenu(() => startRenamingColumn(columnKey))
+      })
+      items.push({
         label: color ? `Color: ${kanbanColumnColorLabel(color)}…` : 'Color…',
+        icon: <PaintBucketIcon className="h-3.5 w-3.5" />,
         hint: vimMode ? 'C' : undefined,
         keywords: ['color', 'colour', 'hue', 'accent'],
         onSelect: () => openColumnMenuAt(columnKey, true)
+      })
+      items.push({ kind: 'separator' })
+      items.push({
+        label: 'Delete column…',
+        icon: <TrashIcon className="h-3.5 w-3.5" />,
+        hint: vimMode ? 'D' : undefined,
+        danger: true,
+        onSelect: () => void deleteColumn(columnKey)
       })
     }
     return items
@@ -329,7 +429,13 @@ export function DatabaseBoardView({ csvPath, doc, view, isActive = true }: Props
         else if (columns[at.column]) openColumnMenuAt(columns[at.column].key, false)
         return
       case 'color':
-        if (columns[at.column]) colorColumn(columns[at.column].key)
+        cursorColumnAction.current('color')
+        return
+      case 'rename-column':
+        cursorColumnAction.current('rename')
+        return
+      case 'delete-column':
+        cursorColumnAction.current('delete')
         return
     }
   }
@@ -420,7 +526,7 @@ export function DatabaseBoardView({ csvPath, doc, view, isActive = true }: Props
               }}
               className="flex shrink-0 items-center justify-between gap-2 border-b border-paper-300/45 px-3 py-2"
             >
-              <span className="flex min-w-0 items-center gap-1.5">
+              <span className="flex min-w-0 flex-1 items-center gap-1.5">
                 {columnColor && (
                   <span
                     className="block h-2 w-2 shrink-0 rounded-full"
@@ -428,9 +534,58 @@ export function DatabaseBoardView({ csvPath, doc, view, isActive = true }: Props
                     aria-hidden="true"
                   />
                 )}
-                <span className="truncate text-xs font-semibold uppercase tracking-wide text-ink-600">
-                  {columnLabel(col.key)}
-                </span>
+                {renamingColumn === col.key ? (
+                  <input
+                    autoFocus
+                    value={nameDraft}
+                    aria-label={`Rename ${columnLabel(col.key)} column`}
+                    onFocus={(e) => e.currentTarget.select()}
+                    onChange={(e) => setNameDraft(e.target.value)}
+                    onBlur={() => {
+                      if (renameOpen.current !== col.key) return
+                      commitColumnRename(col.key)
+                      closeColumnRename()
+                    }}
+                    onKeyDown={(e) => {
+                      e.stopPropagation()
+                      if (e.key === 'Enter' && !isImeComposing(e)) {
+                        e.preventDefault()
+                        // A taken name keeps the field open for another.
+                        if (!commitColumnRename(col.key)) return
+                        closeColumnRename()
+                        focusBoard()
+                      } else if (e.key === 'Escape' && !isImeComposing(e)) {
+                        e.preventDefault()
+                        closeColumnRename()
+                        focusBoard()
+                      }
+                    }}
+                    className="-my-1 w-full min-w-0 rounded border border-paper-300 bg-paper-50 px-1.5 py-0.5 text-xs font-semibold text-ink-900 outline-none focus:border-accent"
+                  />
+                ) : col.key === EMPTY_GROUP ? (
+                  <span className="truncate text-xs font-semibold uppercase tracking-wide text-ink-600">
+                    {columnLabel(col.key)}
+                  </span>
+                ) : (
+                  // A click on the name renames, as on the Tasks board.
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    aria-label={`Rename ${columnLabel(col.key)} column`}
+                    title="Rename column"
+                    onClick={() => startRenamingColumn(col.key)}
+                    className="group/title flex min-w-0 items-center gap-1 text-left text-ink-600"
+                  >
+                    <span className="truncate text-xs font-semibold uppercase tracking-wide">
+                      {columnLabel(col.key)}
+                    </span>
+                    <PencilIcon
+                      width={12}
+                      height={12}
+                      className="shrink-0 text-ink-500 opacity-0 transition-opacity group-hover/title:opacity-100"
+                    />
+                  </button>
+                )}
               </span>
               <span className="text-xs text-ink-500">{col.rows.length}</span>
             </div>

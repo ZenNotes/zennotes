@@ -19,6 +19,13 @@ describe('databaseBoardKeyAction', () => {
     expect(databaseBoardKeyAction({ key: 'c' }, true)).toBeNull()
   })
 
+  it('renames a column on R and deletes it on D, with Vim mode on only', () => {
+    expect(databaseBoardKeyAction({ key: 'R', shiftKey: true }, true)).toBe('rename-column')
+    expect(databaseBoardKeyAction({ key: 'D', shiftKey: true }, true)).toBe('delete-column')
+    for (const key of ['R', 'D']) expect(databaseBoardKeyAction({ key, shiftKey: true }, false)).toBeNull()
+    for (const key of ['r', 'd']) expect(databaseBoardKeyAction({ key }, true)).toBeNull()
+  })
+
   it('answers the Tasks board letters only with Vim mode on', () => {
     const vim: Array<[string, string]> = [
       ['h', 'left'],

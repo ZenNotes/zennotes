@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { planRecordPages, recordPageCandidates,
+import {
+  deleteSelectOption,
+  planRecordPages,
+  recordPageCandidates,
+  renameSelectOption,
   setSelectOptionColor
 } from './database-records'
 import type { DatabaseDoc } from './databases'
@@ -58,6 +62,76 @@ describe('setSelectOptionColor', () => {
   it('leaves the doc it was given alone', () => {
     setSelectOptionColor(doc, 's', 'To do', 'blue')
     expect(options(doc, 's')?.[0].color).toBeUndefined()
+  })
+})
+
+describe('renaming and deleting a select option', () => {
+  const board = (patch: object = {}): object => ({
+    id: 'board', name: 'Board', type: 'board', groupByFieldId: 's', filters: [], sorts: [], ...patch
+  })
+  const doc = {
+    path: 'K.base/data.csv',
+    idFieldId: 'id',
+    fields: [
+      { id: 'id', name: 'id', type: 'text' },
+      {
+        id: 's', name: 'Status', type: 'select',
+        options: [{ id: 'a', value: 'To do' }, { id: 'b', value: 'Doing', color: 'blue' }, { id: 'c', value: 'Done', label: 'Shipped' }]
+      },
+      { id: 'o', name: 'Other', type: 'select', options: [{ id: 'd', value: 'Doing' }] }
+    ],
+    views: [
+      board({
+        filters: [{ fieldId: 's', op: 'is', value: 'Doing' }, { fieldId: 'o', op: 'is', value: 'Doing' }],
+        boardColumnOrder: ['Doing', 'To do', 'Done']
+      }),
+      board({ id: 'other', groupByFieldId: 'o', boardColumnOrder: ['Doing'] })
+    ],
+    activeViewId: 'board',
+    rows: [
+      { id: '1', cells: { id: '1', s: 'Doing', o: 'Doing' } },
+      { id: '2', cells: { id: '2', s: 'To do', o: '' } }
+    ]
+  } as unknown as DatabaseDoc
+  const status = (next: DatabaseDoc) => next.fields[1].options
+
+  it('renames the option, its cells, its filters and its place in the board order', () => {
+    const next = renameSelectOption(doc, 's', 'Doing', ' In progress ')
+    expect(status(next)?.[1]).toEqual({ id: 'b', value: 'In progress', color: 'blue' })
+    expect(next.rows.map((r) => r.cells.s)).toEqual(['In progress', 'To do'])
+    expect(next.views[0].filters.map((f) => f.value)).toEqual(['In progress', 'Doing'])
+    expect(next.views[0].boardColumnOrder).toEqual(['In progress', 'To do', 'Done'])
+  })
+
+  it('leaves a same-named option of another field alone', () => {
+    for (const next of [renameSelectOption(doc, 's', 'Doing', 'Now'), deleteSelectOption(doc, 's', 'Doing')]) {
+      expect(next.fields[2]).toEqual(doc.fields[2])
+      expect(next.rows[0].cells.o).toBe('Doing')
+      expect(next.views[1].boardColumnOrder).toEqual(['Doing'])
+    }
+  })
+
+  it('changes nothing for an empty, unchanged or taken name', () => {
+    for (const name of ['', '  ', 'Doing', 'To do', 'Done', 'Shipped']) {
+      expect(renameSelectOption(doc, 's', 'Doing', name)).toBe(doc)
+    }
+  })
+
+  it('puts a hand-written label into the value, so one name is left', () => {
+    expect(status(renameSelectOption(doc, 's', 'Done', 'Released'))?.[2]).toEqual({ id: 'c', value: 'Released' })
+    expect(status(renameSelectOption(doc, 's', 'Done', 'Done'))?.[2]).toEqual({ id: 'c', value: 'Done' })
+  })
+
+  it('takes the comma out of a name, as a new option does', () => {
+    expect(status(renameSelectOption(doc, 's', 'Doing', 'Now,here'))?.[1].value).toBe('Now here')
+  })
+
+  it('deletes the option and keeps its records, with their cells emptied', () => {
+    const next = deleteSelectOption(doc, 's', 'Doing')
+    expect(status(next)?.map((o) => o.value)).toEqual(['To do', 'Done'])
+    expect(next.rows.map((r) => r.cells.s)).toEqual(['', 'To do'])
+    expect(next.views[0].filters).toEqual([{ fieldId: 'o', op: 'is', value: 'Doing' }])
+    expect(next.views[0].boardColumnOrder).toEqual(['To do', 'Done'])
   })
 })
 

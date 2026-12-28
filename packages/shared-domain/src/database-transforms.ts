@@ -204,6 +204,18 @@ export interface BoardColumn {
 }
 
 /**
+ * The option values a board draws columns for: the view's own order, then the
+ * options that order does not name, such as one added since it was saved (a
+ * Notion import saves one). EMPTY_GROUP is left out: `boardColumns` always
+ * appends that column itself, and naming it here drew it twice.
+ */
+export function boardOptionOrder(view: Pick<DbView, 'boardColumnOrder'>, groupField: DbField): string[] {
+  const values = groupField.options?.map((o) => o.value) ?? []
+  const saved = (view.boardColumnOrder ?? []).filter((value) => value !== EMPTY_GROUP)
+  return [...new Set([...saved, ...values])]
+}
+
+/**
  * Group rows by a `select` field's value. Columns follow `optionOrder` (option
  * values), with an EMPTY_GROUP column appended for rows whose cell is empty or
  * references a removed option.

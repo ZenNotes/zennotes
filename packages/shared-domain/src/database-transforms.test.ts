@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { DbField, DbRow } from './databases'
 import { EMPTY_GROUP } from './databases'
-import { boardColumns, joinNoteLinks, pickRows, splitNoteLinks, viewRows } from './database-transforms'
+import { boardColumns, boardOptionOrder, joinNoteLinks, pickRows, splitNoteLinks, viewRows } from './database-transforms'
 
 describe('splitNoteLinks / joinNoteLinks (#500)', () => {
   it('round-trips targets, including titles with commas', () => {
@@ -82,6 +82,27 @@ describe('pickRows / viewRows: picked rows', () => {
       ['done', ['r2']],
       [EMPTY_GROUP, []]
     ])
+  })
+})
+
+describe('boardOptionOrder', () => {
+  const status = {
+    id: 's', name: 'Status', type: 'select',
+    options: ['todo', 'doing', 'done'].map((value) => ({ id: value, value }))
+  } as DbField
+
+  it('follows the options when the view saves no order', () => {
+    expect(boardOptionOrder({}, status)).toEqual(['todo', 'doing', 'done'])
+  })
+
+  it('keeps a saved order, then adds the options it does not name', () => {
+    expect(boardOptionOrder({ boardColumnOrder: ['done', 'todo'] }, status)).toEqual(['done', 'todo', 'doing'])
+  })
+
+  it('draws the empty column once when a saved order names it', () => {
+    const order = boardOptionOrder({ boardColumnOrder: ['todo', EMPTY_GROUP] }, status)
+    const keys = boardColumns([{ id: 'r', cells: { s: '' } }], status, order).map((c) => c.key)
+    expect(keys).toEqual(['todo', 'doing', 'done', EMPTY_GROUP])
   })
 })
 

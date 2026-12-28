@@ -1546,6 +1546,24 @@ export function buildCommands(options?: { includeUnavailable?: boolean }): Comma
       run: () => runDatabaseViewCommand('column-color')
     },
     {
+      id: 'database.column-rename',
+      title: 'Rename Board Column',
+      category: 'Database',
+      shortcut: getState().vimMode ? 'R' : undefined,
+      keywords: 'database board kanban column rename name title status option',
+      when: () => activeDatabaseView()?.view.type === 'board',
+      run: () => runDatabaseViewCommand('column-rename')
+    },
+    {
+      id: 'database.column-delete',
+      title: 'Delete Board Column…',
+      category: 'Database',
+      shortcut: getState().vimMode ? 'D' : undefined,
+      keywords: 'database board kanban column delete remove status option',
+      when: () => activeDatabaseView()?.view.type === 'board',
+      run: () => runDatabaseViewCommand('column-delete')
+    },
+    {
       id: 'database.new-table-view',
       title: 'New Table View',
       category: 'Database',
