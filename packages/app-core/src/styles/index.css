@@ -3538,6 +3538,62 @@ html[data-completed-task-style="gray-strikethrough"] .prose-zen li.task-list-ite
     word-break: break-word;
   }
 }
+/* Buttons and players do nothing on paper. These rules follow the export page
+   instead of `@media print` because the export measures where its pages break
+   on screen, before it prints: a toolbar hidden only in print would still
+   count toward that. */
+.export-note-shell
+  .prose-zen
+  :is(
+    .zen-code-block-toolbar,
+    .zen-diagram-toolbar,
+    .zen-diagram-zoom-controls,
+    .JXG_navigation,
+    .local-asset-embed-open,
+    .local-asset-embed-audio,
+    .local-file-attachment-open
+  ) {
+  display: none;
+}
+.export-note-shell .prose-zen .local-asset-embed-header:has(+ .local-asset-embed-audio) {
+  border-bottom: 0;
+}
+.export-note-shell .prose-zen video::-webkit-media-controls {
+  display: none !important;
+}
+.export-note-shell .prose-zen details.callout > summary.callout-title::after {
+  content: none;
+}
+/* A card moves to the next page whole rather than leave part of its box
+   behind. */
+.export-note-shell
+  .prose-zen
+  :is(
+    .mermaid,
+    .zen-tikz,
+    .zen-d2,
+    .zen-jsxgraph,
+    .zen-function-plot,
+    .zen-embed,
+    .zen-bookmark,
+    .excalidraw-embed-host,
+    .local-asset-embed,
+    .local-file-attachment
+  ) {
+  break-inside: avoid;
+}
+/* A picture taller than a page cannot break: it ran on over whatever came after
+   it. Like a tall image it scales down to one page (9.6in high), less room for
+   its card and a heading above. */
+.export-note-shell .prose-zen :is(.mermaid, .zen-tikz, .zen-d2) svg,
+.export-note-shell .prose-zen .local-asset-embed-video {
+  max-height: 8.2in;
+}
+/* Room for a list's widest number, which the paper's margin would cut off
+   (see `fitExportListNumbers`). */
+.export-note-shell .prose-zen ol {
+  padding-left: max(1.4em, var(--z-export-number-chars, 3) * 1ch);
+}
 /* GFM column alignment (`:--`, `:-:`, `--:`) is emitted as the `align`
    attribute, a low-specificity presentational hint that the rule above
    would otherwise override. Honor it with matching attribute selectors. */

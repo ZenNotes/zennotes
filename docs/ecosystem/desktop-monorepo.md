@@ -66,7 +66,7 @@ Root scripts (verified against `package.json`):
 ## Toolchain
 
 Node 22.22 or later, npm 10.9, turbo 2, Vite 6 (forced to one copy by a root override),
-Vitest 3, TypeScript 5.7. Electron is pinned at 41.10.7 with electron-builder 26.18.0 and
+Vitest 3, TypeScript 5.7. Electron is pinned at 42.11.18 with electron-builder 26.18.0 and
 electron-updater 6. Go is only needed to run a server from source or the CI
 server-contract job.
 

@@ -22,12 +22,12 @@
     "node": ">=22.22"
   },
   "scripts": {
-    "dev": "electron-vite dev",
+    "dev": "install-electron && electron-vite dev",
     "build": "electron-vite build && node ../../tooling/scripts/verify-packaged-cli.mjs",
     "build:prod": "npm run typecheck && npm run test:run && npm run build",
-    "start": "electron-vite preview",
-    "test": "vitest",
-    "test:run": "vitest run",
+    "start": "install-electron && electron-vite preview",
+    "test": "install-electron && vitest",
+    "test:run": "install-electron && vitest run",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
@@ -102,7 +102,7 @@
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.7.1",
-    "electron": "41.10.7",
+    "electron": "42.11.18",
     "electron-builder": "26.18.0",
     "electron-vite": "^3.1.0",
     "fflate": "^0.8.4",
@@ -130,6 +130,7 @@
     "files": [
       "out/**/*",
       "!**/*.map",
+      "!**/.turbo{,/**}",
       "!**/node_modules/sass/**",
       "!**/node_modules/@parcel/watcher/**",
       "!**/node_modules/@parcel/watcher-*/**"
@@ -214,7 +215,7 @@
         "mimeType": "text/markdown"
       }
     ],
-    "electronVersion": "41.10.7",
+    "electronVersion": "42.11.18",
     "electronUpdaterCompatibility": ">=2.16",
     "toolsets": {
       "appimage": "1.0.3"

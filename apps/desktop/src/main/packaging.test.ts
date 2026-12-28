@@ -14,8 +14,8 @@ interface ExtraResource {
 
 describe('desktop packaging', () => {
   it('uses Electron and electron-builder releases with the current security fixes', () => {
-    expect(desktopPackage.devDependencies.electron).toBe('41.10.7')
-    expect(desktopPackage.build.electronVersion).toBe('41.10.7')
+    expect(desktopPackage.devDependencies.electron).toBe('42.11.18')
+    expect(desktopPackage.build.electronVersion).toBe('42.11.18')
     expect(desktopPackage.devDependencies['electron-builder']).toBe('26.18.0')
   })
 
@@ -79,5 +79,12 @@ describe('desktop packaging', () => {
     expect(raycastResource?.filter).toEqual(
       expect.arrayContaining(['package.json', 'package-lock.json', 'src/**', '!node_modules/**'])
     )
+  })
+
+  // electron-builder copies each workspace package whole, and turbo writes its
+  // logs inside them. A log that grew while the app was being packed shifted
+  // every file after it in the archive, and that app exited without a word.
+  it('keeps build logs out of the archive', () => {
+    expect(desktopPackage.build.files).toContain('!**/.turbo{,/**}')
   })
 })

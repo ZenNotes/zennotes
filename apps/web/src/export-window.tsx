@@ -3,7 +3,10 @@ import ReactDOM from 'react-dom/client'
 import type { AssetMeta, NoteContent, NoteMeta, VaultInfo } from '@shared/ipc'
 import { LazyPreview as Preview } from '@renderer/components/LazyPreview'
 import { useStore } from '@renderer/store'
+import { openExportCallouts } from '@renderer/lib/export-callouts'
 import { settleExportImages } from '@renderer/lib/export-images'
+import { fitExportListNumbers } from '@renderer/lib/export-lists'
+import { settleExportVideos } from '@renderer/lib/export-videos'
 import { withExportTitle } from '@shared/export-title'
 import { pdfExportFontSizePx } from '@shared/app-config'
 import '@renderer/styles/index.css'
@@ -167,10 +170,12 @@ function ExportNoteWindow({ notePath }: { notePath: string }): JSX.Element {
   const triggerPrint = async (): Promise<void> => {
     if (didTriggerPrint.current) return
     didTriggerPrint.current = true
+    openExportCallouts(document)
+    fitExportListNumbers(document)
     // The preview defers images below the viewport, and Excalidraw drawings
     // become images only after they render; print only once every drawing
     // and image has loaded or failed (#769, #1078).
-    await settleExportImages(document)
+    await Promise.all([settleExportImages(document), settleExportVideos(document)])
     try {
       if ('fonts' in document && document.fonts?.ready) {
         await document.fonts.ready

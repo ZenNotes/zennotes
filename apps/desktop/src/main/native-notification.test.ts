@@ -1,5 +1,12 @@
-import { describe, expect, it, vi } from 'vitest'
-import { createNotificationGate, probeNotificationService, type ProbeRunner } from './native-notification'
+import { EventEmitter } from 'node:events'
+import type { Notification } from 'electron'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  createNotificationGate,
+  probeNotificationService,
+  showClickableNotification,
+  type ProbeRunner
+} from './native-notification'
 
 describe('probeNotificationService (#1160)', () => {
   it('asks the service through gdbus with a short timeout', async () => {
@@ -67,5 +74,42 @@ describe('createNotificationGate (#1160)', () => {
     resolve(true)
     expect(await both).toEqual([true, true])
     expect(probe).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('showClickableNotification', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  const shown = (onClick?: () => void) => {
+    const emitter = Object.assign(new EventEmitter(), { show: vi.fn() })
+    const notification = emitter as unknown as Notification
+    const live = new Set<Notification>()
+    showClickableNotification(notification, live, onClick)
+    return { emitter, notification, live }
+  }
+
+  it('holds the notification until it is clicked, then runs the click', () => {
+    const onClick = vi.fn()
+    const { emitter, notification, live } = shown(onClick)
+    expect(live.has(notification)).toBe(true)
+    emitter.emit('click')
+    expect(live.size).toBe(0)
+    expect(onClick).toHaveBeenCalledTimes(1)
+  })
+
+  it('lets it go when it closes', () => {
+    const { emitter, live } = shown()
+    emitter.emit('close')
+    expect(live.size).toBe(0)
+  })
+
+  it('lets it go when the system reports it as failed, and says why', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const onClick = vi.fn()
+    const { emitter, live } = shown(onClick)
+    emitter.emit('failed', {}, 'not allowed')
+    expect(live.size).toBe(0)
+    expect(onClick).not.toHaveBeenCalled()
+    expect(warn).toHaveBeenCalledWith(expect.any(String), 'not allowed')
   })
 })

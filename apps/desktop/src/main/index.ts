@@ -372,7 +372,7 @@ import {
   installAppUpdate,
   scheduleBackgroundAppUpdateCheck,
 } from "./updater";
-import { showNativeNotification } from "./native-notification";
+import { showClickableNotification } from "./native-notification";
 import {
   createInstalledBundleGuard,
   replacedBundleDialog,
@@ -968,16 +968,7 @@ const liveClipNotifications = new Set<Notification>();
 function showClipNotification(body: string, onClick?: () => void): void {
   if (!Notification.isSupported()) return;
   const notification = new Notification({ title: "ZenNotes", body });
-  liveClipNotifications.add(notification);
-  const release = (): void => {
-    liveClipNotifications.delete(notification);
-  };
-  notification.on("click", () => {
-    release();
-    onClick?.();
-  });
-  notification.on("close", release);
-  showNativeNotification(notification, release);
+  showClickableNotification(notification, liveClipNotifications, onClick);
 }
 
 /** The workspace window a clip toast belongs in: the focused one, else the
@@ -1385,16 +1376,7 @@ function startTaskReminders(): void {
     notify: ({ title, body, target }) => {
       if (!Notification.isSupported()) return;
       const notification = new Notification({ title, body });
-      liveReminderNotifications.add(notification);
-      const release = (): void => {
-        liveReminderNotifications.delete(notification);
-      };
-      notification.on("click", () => {
-        release();
-        openTaskReminder(target);
-      });
-      notification.on("close", release);
-      showNativeNotification(notification, release);
+      showClickableNotification(notification, liveReminderNotifications, () => openTaskReminder(target));
     },
     readState: () => fsp.readFile(statePath, "utf8").catch(() => null),
     writeState: (text) => writeFileAtomic(statePath, text),

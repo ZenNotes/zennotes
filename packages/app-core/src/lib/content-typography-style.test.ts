@@ -51,6 +51,57 @@ describe('editor and preview typography rhythm', () => {
     )
   })
 
+  it('leaves on-screen controls out of an exported page', () => {
+    // Not in `@media print`: the export measures its pages on screen first, so
+    // the controls must be gone by then (see the comment on the rule).
+    const hidden = stylesSource.match(
+      /\n\.export-note-shell\s+\.prose-zen\s+:is\(([^)]*)\)\s*\{\s*display:\s*none;\s*\}/
+    )?.[1]
+    expect(hidden?.split(',').map((selector) => selector.trim())).toEqual([
+      '.zen-code-block-toolbar',
+      '.zen-diagram-toolbar',
+      '.zen-diagram-zoom-controls',
+      '.JXG_navigation',
+      '.local-asset-embed-open',
+      '.local-asset-embed-audio',
+      '.local-file-attachment-open'
+    ])
+    expect(stylesSource).toMatch(
+      /\.export-note-shell \.prose-zen video::-webkit-media-controls\s*\{\s*display:\s*none !important;/
+    )
+    expect(stylesSource).toMatch(
+      /\.export-note-shell \.prose-zen details\.callout > summary\.callout-title::after\s*\{\s*content:\s*none;/
+    )
+  })
+
+  it('keeps every card of an exported page whole', () => {
+    const whole = stylesSource.match(
+      /\n\.export-note-shell\s+\.prose-zen\s+:is\(([^)]*)\)\s*\{\s*break-inside:\s*avoid;\s*\}/
+    )?.[1]
+    expect(whole?.split(',').map((selector) => selector.trim())).toEqual([
+      '.mermaid',
+      '.zen-tikz',
+      '.zen-d2',
+      '.zen-jsxgraph',
+      '.zen-function-plot',
+      '.zen-embed',
+      '.zen-bookmark',
+      '.excalidraw-embed-host',
+      '.local-asset-embed',
+      '.local-file-attachment'
+    ])
+    // Taller than a page, they would print over the text that follows them.
+    expect(stylesSource).toMatch(
+      /\.export-note-shell \.prose-zen :is\(\.mermaid, \.zen-tikz, \.zen-d2\) svg,\s*\.export-note-shell \.prose-zen \.local-asset-embed-video\s*\{\s*max-height:/
+    )
+  })
+
+  it('indents an exported list by its widest number', () => {
+    expect(stylesSource).toMatch(
+      /\.export-note-shell \.prose-zen ol\s*\{\s*padding-left:\s*max\(1\.4em, var\(--z-export-number-chars, 3\) \* 1ch\);/
+    )
+  })
+
   it('keeps content letter spacing neutral', () => {
     expect(stylesSource).not.toMatch(/letter-spacing:\s*-/)
     expect(stylesSource).toMatch(

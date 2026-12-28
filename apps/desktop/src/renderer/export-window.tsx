@@ -21,7 +21,10 @@ import {
   applySectionIndent,
   normalizeSectionIndentWidth
 } from '@renderer/lib/section-indent-width'
+import { openExportCallouts } from '@renderer/lib/export-callouts'
 import { fitExportImageBoxes, settleExportImages } from '@renderer/lib/export-images'
+import { fitExportListNumbers } from '@renderer/lib/export-lists'
+import { settleExportVideos } from '@renderer/lib/export-videos'
 import { fitExportImagesToPages } from '@renderer/lib/export-pagination'
 import '@renderer/styles/index.css'
 
@@ -493,19 +496,17 @@ function ExportNoteWindow({ notePath }: { notePath: string }): JSX.Element {
           markdown={withExportTitle(note.body, note.title).markdown}
           notePath={note.path}
           onRendered={() => {
-            // A PDF cannot be clicked open: print collapsed callouts open,
-            // before the image wait below, since their images load only
-            // once they show (#853).
-            document
-              .querySelectorAll<HTMLDetailsElement>('[data-preview-content] details.callout')
-              .forEach((callout) => {
-                callout.open = true
-              })
+            openExportCallouts(document)
+            fitExportListNumbers(document)
             // Images load after the DOM is in place, and the preview defers
             // the ones below the viewport; Excalidraw drawings become images
             // only after they render. Print once all of them have settled
             // (#769, #1078).
-            void Promise.all([settleExportImages(document), document.fonts.ready]).then(() => {
+            void Promise.all([
+              settleExportImages(document),
+              settleExportVideos(document),
+              document.fonts.ready
+            ]).then(() => {
               fitExportImageBoxes(document, PDF_PRINTABLE_HEIGHT_PX)
               const article = document.querySelector<HTMLElement>('[data-preview-content]')
               if (article) {

@@ -135,3 +135,30 @@ export function showNativeNotification(notification: Notification, onSkipped?: (
     () => onSkipped?.()
   )
 }
+
+/**
+ * Show a notification that has to answer a click later. Nothing else refers to
+ * it by then, so `live` keeps it from being collected until it is clicked,
+ * closed or skipped, or the system reports that it could not show it (macOS and
+ * Windows; on macOS an unsigned build is enough).
+ */
+export function showClickableNotification(
+  notification: Notification,
+  live: Set<Notification>,
+  onClick?: () => void
+): void {
+  const release = (): void => {
+    live.delete(notification)
+  }
+  live.add(notification)
+  notification.on('click', () => {
+    release()
+    onClick?.()
+  })
+  notification.on('close', release)
+  notification.on('failed', (_event, error) => {
+    release()
+    console.warn('[zen:notify] the system did not show a notification:', error)
+  })
+  showNativeNotification(notification, release)
+}
