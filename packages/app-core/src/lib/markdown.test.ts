@@ -318,6 +318,53 @@ describe('math with raw pipes inside tables (#319)', () => {
   })
 })
 
+describe('an escaped pipe in table math is a plain bar', () => {
+  afterEach(() => setMarkdownMathRenderer('katex'))
+
+  // KaTeX draws a plain bar as U+2223 and LaTeX's `\|` as U+2225.
+  const SINGLE = '\u2223'
+  const DOUBLE = '\u2225'
+  const cell = (formula: string): string =>
+    renderMarkdown(`| Formula | Note |\n| --- | --- |\n| ${formula} | two |\n`)
+
+  it.each([
+    ['a raw pipe', '$P(A|B)$'],
+    ['the escaped pipe the table editor saves', '$P(A\\|B)$'],
+    ['display math', '$$P(A|B)$$'],
+    ['escaped display math', '$$P(A\\|B)$$'],
+    ['math inside bold', '**$P(A\\|B)$**']
+  ])('%s', (_name, formula) => {
+    const html = cell(formula)
+    expect(html).toContain('katex')
+    expect(html).toContain(SINGLE)
+    expect(html).not.toContain(DOUBLE)
+    expect(html).toMatch(/<td>two<\/td>/)
+  })
+
+  it('does the same in a header cell', () => {
+    const html = renderMarkdown('| $P(A|B)$ | Note |\n| --- | --- |\n| one | two |\n')
+    expect(html).toContain(SINGLE)
+    expect(html).not.toContain(DOUBLE)
+  })
+
+  it('leaves \\Vert as the double bar in a cell', () => {
+    expect(cell('$\\Vert x \\Vert$')).toContain(DOUBLE)
+  })
+
+  it('leaves \\| as the double bar outside a table', () => {
+    expect(renderMarkdown('Norm $\\|x\\|$ inline.')).toContain(DOUBLE)
+    expect(renderMarkdown('$$\n\\|x\\|\n$$')).toContain(DOUBLE)
+  })
+
+  it('hands Typst the plain bar too', () => {
+    setMarkdownMathRenderer('typst')
+    expect(cell('$P(A|B)$')).toContain('data-typst-source="P(A|B)"')
+    expect(cell('$P(A\\|B)$')).toContain('data-typst-source="P(A|B)"')
+    expect(cell('$$P(A|B)$$')).toContain('data-typst-source="P(A|B)"')
+    expect(renderMarkdown('Norm $\\|x\\|$ inline.')).toContain('data-typst-source="\\|x\\|"')
+  })
+})
+
 describe('currency vs inline math (reading view matches the editor)', () => {
   it('leaves a currency line literal instead of rendering it as math', () => {
     const html = renderMarkdown('I paid $5 and got $10 back.')

@@ -33,6 +33,19 @@ describe('mathRenderExtension', () => {
     view.destroy()
   })
 
+  it('reads an escaped pipe in a table row as a plain bar, and only there', () => {
+    // KaTeX draws a plain bar as U+2223 and LaTeX's `\\|` as U+2225.
+    const view = mount(
+      'start\n\n| F | N |\n| --- | --- |\n| $P(A\\|B)$ | two |\n\nNorm $\\|x\\|$ here.\n\nend'
+    )
+    const formulas = [...view.dom.querySelectorAll('.cm-math-inline')].map((el) => el.textContent)
+    expect(formulas).toHaveLength(2)
+    expect(formulas[0]).toContain('\u2223')
+    expect(formulas[0]).not.toContain('\u2225')
+    expect(formulas[1]).toContain('\u2225')
+    view.destroy()
+  })
+
   it('renders block $$…$$ formulas whose fences own their lines', () => {
     const view = mount('start\n\n$$\n\\int_0^1 x\\,dx\n$$\n\nend')
     expect(view.dom.querySelectorAll('.cm-math-block').length).toBe(1)

@@ -37,6 +37,7 @@ import {
 } from './markdown-settings'
 import { detectCodeLanguage } from './code-language-detect'
 import { numberLatexEquationEnvironments } from './latex-equation-numbering'
+import { unescapeCell } from './markdown-table'
 import { matchUnlessAfter } from './match-unless-after'
 
 /**
@@ -1048,6 +1049,30 @@ function remarkCurrencyGuard() {
   }
 }
 
+/**
+ * Remark plugin: in a table cell `\|` is how a row spells a plain `|`, so take
+ * the backslash off before the formula is typeset. The GFM parser does this for
+ * code spans but knows nothing of math, and to LaTeX `\|` is a double bar:
+ * `$P(A|B)$` came out as P(A‖B). An escape the author typed reads the same way,
+ * because the table editor saves every pipe as `\|` and the two look alike on
+ * disk. `\Vert` is the double bar in a cell, as it is on GitHub.
+ */
+function remarkTableMathPipes() {
+  return (tree: MdRoot): void => {
+    visit(tree, 'tableCell', (cell) => {
+      visit(cell, 'inlineMath', (node) => {
+        const mathNode = node as typeof node & {
+          value: string
+          data?: { hChildren?: Array<{ value?: string }> }
+        }
+        mathNode.value = unescapeCell(mathNode.value)
+        const hastText = mathNode.data?.hChildren?.[0]
+        if (hastText) hastText.value = mathNode.value
+      })
+    })
+  }
+}
+
 function remarkNumberLatexEquations() {
   return (tree: MdRoot): void => {
     let equationNumber = 0
@@ -1113,6 +1138,7 @@ function createProcessor(mathRenderer: 'katex' | 'typst') {
     .use(remarkGfm)
     .use(remarkMath)
     .use(remarkCurrencyGuard)
+    .use(remarkTableMathPipes)
 
   const withTypst =
     mathRenderer === 'typst'
@@ -1189,9 +1215,10 @@ function cacheRenderedMarkdown(src: string, html: string): void {
  * GFM splits table cells on every `|`, including pipes inside inline math, so
  * `| $P(A|B)$ |` is torn apart before remark-math ever sees it (#319). Escape a
  * raw `|` when it falls inside an inline `$...$` span on a table row: GFM then
- * treats it as a literal pipe and unescapes it back to `|` for the cell, so the
- * math renders. Currency like `| $5 | $10 |` is left alone, because the span
- * rule (no whitespace just inside the `$` delimiters) never matches it.
+ * keeps the cell whole, and `remarkTableMathPipes` takes the backslash off again
+ * before the math is typeset. Currency like `| $5 | $10 |` is left alone,
+ * because the span rule (no whitespace just inside the `$` delimiters) never
+ * matches it.
  */
 function escapeTableMathPipes(src: string): string {
   if (!src.includes('|') || !src.includes('$')) return src

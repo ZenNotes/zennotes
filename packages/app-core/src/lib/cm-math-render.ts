@@ -23,6 +23,7 @@ import katex from 'katex'
 import type { MathRenderer } from '@shared/app-config'
 import { peekTypstMathSvg, renderTypstMathToSvg } from './typst-math-render'
 import { calloutGroupFor } from './callout-types'
+import { unescapeCell } from './markdown-table'
 import { matchUnlessAfter } from './match-unless-after'
 import { numberLatexEquationEnvironments } from './latex-equation-numbering'
 
@@ -239,6 +240,13 @@ function isInsideCode(state: EditorState, pos: number): boolean {
   }
 }
 
+function isInsideTable(state: EditorState, pos: number): boolean {
+  for (let node = syntaxTree(state).resolveInner(pos, 1); ; node = node.parent) {
+    if (node.name === 'Table') return true
+    if (!node.parent) return false
+  }
+}
+
 /** 1-based doc line range of one block `$$…$$` (fence lines included). */
 export interface MathBlockLineRange {
   fromLine: number
@@ -323,7 +331,10 @@ function buildMathRender(state: EditorState): MathRenderValue {
       if (insideBlock(from, to)) continue
       if (isInsideCode(state, from + 1)) continue
       if (selectionTouches(state, from, to)) continue
-      pending.push({ from, to, deco: Decoration.replace({ widget: new InlineMathWidget(inner, renderer, preamble) }) })
+      // With tables left as source (the table widget turned off), a row's `\|`
+      // is still a plain pipe, as it is in the reading view.
+      const latex = isInsideTable(state, from + 1) ? unescapeCell(inner) : inner
+      pending.push({ from, to, deco: Decoration.replace({ widget: new InlineMathWidget(latex, renderer, preamble) }) })
     }
   }
 

@@ -106,7 +106,9 @@ function endsWithUnescapedPipe(text: string): boolean {
   return backslashes % 2 === 0
 }
 
-function unescapeCell(text: string): string {
+/** The text a source cell stands for. Exported so math in a cell reads an
+ *  escaped pipe the same way everywhere it is typeset. */
+export function unescapeCell(text: string): string {
   // Symmetric with escapeCell: only `\|` is an escaped pipe. Backslashes are
   // otherwise literal, so LaTeX like `\sum` and `\\` line breaks survive a
   // parse/serialize round-trip instead of losing a backslash. (#319)

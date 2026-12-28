@@ -1466,6 +1466,15 @@ describe('renderInlineCell', () => {
     expect(renderInlineCell('> q')).toBe('&gt; q')
   })
 
+  it('draws a pipe in math as a plain bar, not the double bar of LaTeX', () => {
+    // KaTeX draws a plain bar as U+2223 and a double one as U+2225.
+    for (const formula of ['$P(A|B)$', '$$P(A|B)$$']) {
+      expect(renderInlineCell(formula)).toContain('\u2223')
+      expect(renderInlineCell(formula)).not.toContain('\u2225')
+    }
+    expect(renderInlineCell('$\\Vert x \\Vert$')).toContain('\u2225')
+  })
+
   it('still renders inline markup', () => {
     expect(renderInlineCell('**b**')).toBe('<strong>b</strong>')
     expect(renderInlineCell('`c`')).toBe('<code>c</code>')
