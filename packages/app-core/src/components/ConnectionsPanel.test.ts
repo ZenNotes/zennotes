@@ -2,7 +2,7 @@
 
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { NoteContent, NoteMeta } from '@shared/ipc'
 import { useStore } from '../store'
 import { ConnectionsPanel } from './ConnectionsPanel'
@@ -40,8 +40,8 @@ describe('ConnectionsPanel: following a connection hands the keyboard to the edi
   let host: HTMLDivElement
   let root: Root
   let originalState: ReturnType<typeof useStore.getState>
-  let selectNote: ReturnType<typeof vi.fn>
-  let createAndOpen: ReturnType<typeof vi.fn>
+  let selectNote: Mock<ReturnType<typeof useStore.getState>['selectNote']>
+  let createAndOpen: Mock<ReturnType<typeof useStore.getState>['createAndOpen']>
 
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] })

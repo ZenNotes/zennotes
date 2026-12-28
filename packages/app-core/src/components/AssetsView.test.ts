@@ -2,7 +2,7 @@
 
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { AssetMeta, NoteMeta } from '@shared/ipc'
 import { useStore } from '../store'
 import { AssetsView } from './AssetsView'
@@ -37,7 +37,7 @@ describe('AssetsView: a note opened through the asset it uses takes the keyboard
   let host: HTMLDivElement
   let root: Root
   let originalState: ReturnType<typeof useStore.getState>
-  let openNoteInTab: ReturnType<typeof vi.fn>
+  let openNoteInTab: Mock<ReturnType<typeof useStore.getState>['openNoteInTab']>
 
   beforeEach(() => {
     originalState = useStore.getState()

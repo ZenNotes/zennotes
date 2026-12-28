@@ -2,7 +2,7 @@
 
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { NoteMeta } from '@shared/ipc'
 import { useStore } from '../store'
 import { SearchPalette } from './SearchPalette'
@@ -56,8 +56,8 @@ describe('SearchPalette: tagged blocks under a #tag query', () => {
   let originalState: ReturnType<typeof useStore.getState>
   let originalScrollIntoView: PropertyDescriptor | undefined
   let moveToTrash: ReturnType<typeof vi.fn>
-  let openNoteAtOffset: ReturnType<typeof vi.fn>
-  let openTagViewFor: ReturnType<typeof vi.fn>
+  let openNoteAtOffset: Mock<ReturnType<typeof useStore.getState>['openNoteAtOffset']>
+  let openTagViewFor: Mock<ReturnType<typeof useStore.getState>['openTagViewFor']>
 
   beforeEach(() => {
     originalState = useStore.getState()

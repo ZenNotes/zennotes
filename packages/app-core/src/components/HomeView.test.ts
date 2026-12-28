@@ -2,7 +2,7 @@
 
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { NoteMeta } from '@shared/ipc'
 import type { VaultTask } from '@shared/tasks'
 import { useStore } from '../store'
@@ -34,7 +34,7 @@ describe('HomeView: opening a note hands the keyboard to the editor (#863)', () 
   let host: HTMLDivElement
   let root: Root
   let originalState: ReturnType<typeof useStore.getState>
-  let selectNote: ReturnType<typeof vi.fn>
+  let selectNote: Mock<ReturnType<typeof useStore.getState>['selectNote']>
 
   beforeEach(() => {
     originalState = useStore.getState()

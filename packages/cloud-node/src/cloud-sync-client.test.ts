@@ -8,7 +8,12 @@ import { CloudServiceRequestError, createCloudSyncClient } from './cloud-sync-cl
 import { CloudSyncPathRefusedError, cloudSyncPathRefusal } from '@zennotes/shared-domain/cloud-sync-refusal'
 import { rememberCloudSyncUploadSource } from './cloud-sync-upload-source'
 
-vi.mock('node:fs', { spy: true })
+// Only this one: spying on the whole module also wraps the stream classes, and
+// a wrapped ReadStream never opens its file.
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof import('node:fs')>()
+  return { ...fs, createReadStream: vi.fn(fs.createReadStream) }
+})
 
 const INLINE_UPLOAD_LIMIT_BYTES = 5 * 1024 * 1024
 const temporaryDirectories: string[] = []
