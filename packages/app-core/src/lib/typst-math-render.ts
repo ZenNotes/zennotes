@@ -255,7 +255,8 @@ export function renderTypstMathToSvg(
 
 /**
  * Fill every `.zen-typst-math` placeholder inside `root` with its rendered SVG.
- * Called by the preview after each markdown render. Each placeholder carries the
+ * Called by the preview after each markdown render, and by the editor's table
+ * widget for each cell it draws. Each placeholder carries the
  * raw Typst source in `data-typst-source` and its display flag in
  * `data-typst-display`; a `data-zen-typst-rendered` stamp makes re-runs on
  * unchanged content a no-op.
@@ -282,6 +283,7 @@ export async function renderTypstMath(root: HTMLElement, preamble = ''): Promise
         if (result.ok) {
           el.innerHTML = result.svg
           el.classList.remove('zen-typst-error')
+          el.removeAttribute('title')
         } else {
           el.textContent = display ? `$$${source}$$` : `$${source}$`
           el.classList.add('zen-typst-error')

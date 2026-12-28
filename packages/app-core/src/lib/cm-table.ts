@@ -27,6 +27,7 @@ import {
   type DecorationSet,
   EditorView,
   ViewPlugin,
+  type ViewUpdate,
   WidgetType
 } from '@codemirror/view'
 import {
@@ -46,6 +47,9 @@ const MIN_COL_WIDTH = 48
 import { openTableContextMenu } from './cm-table-menu'
 import { convertTableToDatabase } from './table-to-database'
 import { renderMarkdown } from './markdown'
+import { setMarkdownMathRenderer } from './markdown-settings'
+import { mathRendererOf, typstPreambleOf } from './cm-math-render'
+import { renderTypstMath } from './typst-math-render'
 import { classifyLocalAssetHref, localAssetLabel, resolveLocalAssetUrl } from './local-assets'
 import { isExcalidrawPath, isObsidianExcalidrawPath } from '@shared/excalidraw'
 import { linkNoteEmbedsInCell } from './transclusion'
@@ -257,6 +261,32 @@ const VAULT_CELL_EMBEDS: CellEmbeds = {
 /** A cell's idle HTML, with its links and embeds decided against the vault. */
 function renderCellHtml(text: string): string {
   return renderInlineCell(text, wikilinkResolves, VAULT_CELL_EMBEDS)
+}
+
+/** The idle HTML each cell was last given. A cell's own `innerHTML` cannot say
+ *  whether that is still current: Typst formulas are drawn into it later. */
+const paintedCellHtml = new WeakMap<HTMLElement, string>()
+
+/** Show `text` rendered, the way a cell looks when it is not being edited. */
+function paintIdleCell(view: EditorView, cell: HTMLElement, text: string): void {
+  const html = renderCellHtml(text)
+  cell.innerHTML = html
+  cell.dataset.rendered = 'true'
+  paintedCellHtml.set(cell, html)
+  typesetCell(view, cell)
+}
+
+/**
+ * Draw the cell's Typst formulas. The markdown pipeline leaves a placeholder
+ * holding the source for each, as it does for the reading view, and none for
+ * KaTeX. The drawing arrives later, into the placeholder elements it was asked
+ * for: a cell that was edited, focused or rebuilt in between has let go of
+ * those, so a late formula never lands on top of newer text. The row has a new
+ * height by then, which CodeMirror does not see for itself.
+ */
+function typesetCell(view: EditorView, cell: HTMLElement): void {
+  if (!cell.querySelector('.zen-typst-math')) return
+  void renderTypstMath(cell, typstPreambleOf(view.state)).then(() => view.requestMeasure())
 }
 
 /** If a `<!-- zen:cols=… -->` width marker sits on the line right after the
@@ -1053,8 +1083,7 @@ class TableWidget extends WidgetType {
     editable.setAttribute('contenteditable', vimEnabled() ? 'false' : 'true')
     // Idle: show rendered inline markdown (code/bold/links). Editing: show the
     // raw source. `data-raw` stays authoritative for commits either way.
-    editable.innerHTML = renderCellHtml(text)
-    editable.dataset.rendered = 'true'
+    paintIdleCell(this.view, editable, text)
 
     editable.addEventListener('focus', () => {
       if (vimEnabled()) {
@@ -1116,8 +1145,7 @@ class TableWidget extends WidgetType {
       if (editable.dataset.rendered === 'false') {
         const raw = editable.dataset.raw ?? editable.textContent ?? ''
         editable.dataset.raw = raw
-        editable.innerHTML = renderCellHtml(raw)
-        editable.dataset.rendered = 'true'
+        paintIdleCell(this.view, editable, raw)
       }
     })
     editable.addEventListener('keydown', (event) => this.onCellKeydown(event, row, col, editable))
@@ -1888,14 +1916,12 @@ class TableWidget extends WidgetType {
         this.enterNormalCell(editable)
         return
       }
-      editable.innerHTML = renderCellHtml(raw)
-      editable.dataset.rendered = 'true'
+      paintIdleCell(this.view, editable, raw)
       this.pendingOffset = block
       editable.focus()
       return
     }
-    editable.innerHTML = renderCellHtml(raw)
-    editable.dataset.rendered = 'true'
+    paintIdleCell(this.view, editable, raw)
     editable.focus()
     placeCellSelection(editable, from, to)
   }
@@ -2216,8 +2242,7 @@ class TableWidget extends WidgetType {
       cell.querySelectorAll('.cm-table-cell-sel').forEach((overlay) => overlay.remove())
       cell.classList.remove('is-vim-visual')
       if (!selected.has(cell) && cell !== active && cell.dataset.rendered === 'false') {
-        cell.innerHTML = renderCellHtml(cell.dataset.raw ?? '')
-        cell.dataset.rendered = 'true'
+        paintIdleCell(this.view, cell, cell.dataset.raw ?? '')
       }
     })
 
@@ -2263,8 +2288,7 @@ class TableWidget extends WidgetType {
       cell.querySelectorAll('.cm-table-cell-sel').forEach((overlay) => overlay.remove())
       cell.classList.remove('is-vim-visual')
       if (cell !== active && cell.dataset.rendered === 'false') {
-        cell.innerHTML = renderCellHtml(cell.dataset.raw ?? '')
-        cell.dataset.rendered = 'true'
+        paintIdleCell(this.view, cell, cell.dataset.raw ?? '')
       }
     })
   }
@@ -3008,8 +3032,7 @@ const tableCellLinkStates = ViewPlugin.fromClass(
               // now exists, or the asset list arriving after the first paint.
               const raw = cell.dataset.raw ?? ''
               if (cell.dataset.rendered === 'true' && raw.includes('![')) {
-                const html = renderCellHtml(raw)
-                if (cell.innerHTML !== html) cell.innerHTML = html
+                if (paintedCellHtml.get(cell) !== renderCellHtml(raw)) paintIdleCell(view, cell, raw)
                 return
               }
               markUnresolvedCellLinks(cell, wikilinkResolves)
@@ -3019,6 +3042,32 @@ const tableCellLinkStates = ViewPlugin.fromClass(
     }
     destroy(): void {
       this.unsubscribe()
+    }
+  }
+)
+
+/**
+ * Keeps the cells' math current while the note stays open. Switching the math
+ * engine, retagging the note or editing its preamble note reconfigures the
+ * editor, not the table's source, so no widget is rebuilt; the idle cells are
+ * redrawn in place, as `tableCellLinkStates` does for links.
+ */
+const tableCellMath = ViewPlugin.fromClass(
+  class {
+    update({ view, state, startState }: ViewUpdate): void {
+      const renderer = mathRendererOf(state)
+      const switched = renderer !== mathRendererOf(startState)
+      if (!switched && typstPreambleOf(state) === typstPreambleOf(startState)) return
+      // This runs before App hands the pipeline the new engine.
+      if (switched) setMarkdownMathRenderer(renderer)
+      view.contentDOM
+        .querySelectorAll<HTMLElement>('.cm-table-widget .cm-table-cell')
+        .forEach((cell) => {
+          if (cell.dataset.rendered !== 'true') return
+          const raw = cell.dataset.raw ?? ''
+          if (!switched) typesetCell(view, cell)
+          else if (raw.includes('$')) paintIdleCell(view, cell, raw)
+        })
     }
   }
 )
@@ -3047,7 +3096,8 @@ export const tablePlugin = StateField.define<DecorationSet>({
   provide: (field) => [
     EditorView.decorations.from(field),
     EditorView.atomicRanges.of((view) => view.state.field(field, false) ?? Decoration.none),
-    tableCellLinkStates
+    tableCellLinkStates,
+    tableCellMath
   ]
 })
 

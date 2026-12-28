@@ -48,6 +48,12 @@ const typstPreambleFacet = Facet.define<string, string>({
   combine: (values) => (values.length ? values[values.length - 1] : '')
 })
 
+/** The Typst definitions this editor's formulas compile against, for the ones
+ *  drawn outside this file: a table's cells. */
+export function typstPreambleOf(state: EditorState): string {
+  return state.facet(typstPreambleFacet)
+}
+
 // Inline `$…$`: a single dollar (not `$$`), opening not escaped or space-led,
 // closing not space-trailed. Mirrors remark-math so currency like `$5` is left
 // alone (see the inline-math handling in markdown.ts). What stands before
