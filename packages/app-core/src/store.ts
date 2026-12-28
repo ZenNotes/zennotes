@@ -349,6 +349,7 @@ import { whatsNewAtLaunch, whatsNewOnDemand, type WhatsNewView } from './lib/wha
 
 import type { NoteSortOrder } from './lib/note-order'
 export type { NoteSortOrder } from './lib/note-order'
+import { commitPendingEdits } from './lib/pending-edits'
 
 /** Which column the Assets view sorts by, and in which direction. Stored as one
  *  `<column>-<dir>` string so it maps onto a single portable pref, the same
@@ -12647,6 +12648,7 @@ export const useStore = create<Store>((set, get) => {
     // (and the pinned-reference pane) may still reference the note via
     // its content cache — we only evict content when nothing else has
     // it open anymore.
+    commitPendingEdits()
     if (get().noteDirty[path]) {
       await get().persistNote(path)
     }
@@ -13792,6 +13794,9 @@ export const useStore = create<Store>((set, get) => {
   },
 
   flushDirtyNotes: async () => {
+    // Before anything is awaited: a table cell still being typed in is not in
+    // its note yet, so no sweep below would see it.
+    commitPendingEdits()
     // Started first and waited for last: a closing window does not wait, and the
     // notes below are written without a read.
     const lines = Object.keys(get().oneLineDrafts).length > 0 ? get().saveOneLines() : null

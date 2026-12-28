@@ -57,6 +57,7 @@ import {
 } from './lib/editor-focus'
 import { hostOpensNotesToRead } from './lib/editor-host'
 import { createFocusHealGate } from './lib/focus-heal'
+import { commitPendingEdits } from './lib/pending-edits'
 import { isAppOverlayOpen, isOverlayOrDialogOpen } from './lib/overlay-open'
 import { installMarkdownFileDropHandler } from './lib/markdown-file-drop'
 import {
@@ -677,7 +678,18 @@ function App(): JSX.Element {
       void flushDirtyNotes()
     }
     window.addEventListener('beforeunload', flush)
-    return () => window.removeEventListener('beforeunload', flush)
+    // A phone puts the app away without unloading it, and may end it there. The
+    // note's own save follows once the edit is in it.
+    const putAway = (): void => {
+      if (document.visibilityState === 'hidden') commitPendingEdits()
+    }
+    document.addEventListener('visibilitychange', putAway)
+    window.addEventListener('pagehide', commitPendingEdits)
+    return () => {
+      window.removeEventListener('beforeunload', flush)
+      document.removeEventListener('visibilitychange', putAway)
+      window.removeEventListener('pagehide', commitPendingEdits)
+    }
   }, [flushDirtyNotes])
 
   // Notes whose save failed hold the only copy of their edits (#1108). Main

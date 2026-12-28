@@ -54,6 +54,7 @@ import { classifyLocalAssetHref, localAssetLabel, resolveLocalAssetUrl } from '.
 import { isExcalidrawPath, isObsidianExcalidrawPath } from '@shared/excalidraw'
 import { linkNoteEmbedsInCell } from './transclusion'
 import { resolveWikilinkTarget } from './wikilinks'
+import { holdPendingEdits } from './pending-edits'
 import { getCM, Vim } from '@replit/codemirror-vim'
 import { undo, redo } from '@codemirror/commands'
 import { useStore } from '../store'
@@ -517,7 +518,8 @@ function commitTable(
   dom: HTMLElement | null,
   table: MarkdownTable,
   anchor?: number,
-  selection?: { anchor: number; head: number }
+  selection?: { anchor: number; head: number },
+  beforeWrite?: (source: string) => void
 ): void {
   let range: { from: number; to: number } | null = null
   if (dom && dom.isConnected) {
@@ -538,6 +540,7 @@ function commitTable(
   }
   const change = tableWrite(view.state.doc, range, serializeTable(table))
   if (change.insert === view.state.sliceDoc(change.from, change.to)) return
+  beforeWrite?.(change.insert.trimStart())
   if (!selection) {
     view.dispatch({ changes: change })
     return
@@ -577,6 +580,9 @@ function noteTextSelection(view: EditorView): { anchor: number; head: number } |
 /** How long a commit held for a tap waits for the tap to end (no click: a
  *  long press or a drag). */
 const TAP_COMMIT_WAIT_MS = 600
+
+/** How long typing in a cell pauses before it is written into the note. */
+const TYPING_COMMIT_WAIT_MS = 300
 
 /**
  * A rendered table cell a command acts on in place of the editor's caret.
@@ -686,11 +692,19 @@ type VisualCellRange = CellAddress & {
   fullCell: boolean
 }
 
+/** The widget whose handlers run each table on screen. CodeMirror keeps the DOM
+ *  of an unchanged table but holds the newest widget for it, which never drew
+ *  anything. */
+const liveTables = new WeakMap<HTMLElement, TableWidget>()
+
 class TableWidget extends WidgetType {
   /** Working copy edited in place by the cells; committed on focus-out. */
   private model: MarkdownTable
   private dom: HTMLElement | null = null
-  private dirty = false
+  private edited = false
+  private typingCommit: ReturnType<typeof setTimeout> | null = null
+  /** Takes this table back out of the edits a closing app asks for. */
+  private releasePendingEdits: (() => void) | null = null
   /** Live `<col>` elements (one per column) the resize handles drive. (#294) */
   private cols: HTMLTableColElement[] = []
   /** Vim cell mode: 'normal' is a block-cursor that moves over characters
@@ -736,7 +750,7 @@ class TableWidget extends WidgetType {
   constructor(
     /** Raw markdown of the table block — drives `eq` so unchanged tables keep
      *  their DOM (and any in-progress cell focus) across rebuilds. */
-    private readonly source: string,
+    private source: string,
     parsed: MarkdownTable,
     /** Editor columns in from the edge: its list item's text column (#1076). */
     private readonly indent = 0
@@ -747,6 +761,12 @@ class TableWidget extends WidgetType {
 
   eq(other: TableWidget): boolean {
     return other.source === this.source && other.indent === this.indent
+  }
+
+  /** Keeps a table whose own typing is what changed the source. */
+  updateDOM(dom: HTMLElement): boolean {
+    const live = liveTables.get(dom)
+    return !!live && this.eq(live)
   }
 
   /** Commit a concrete next-model: re-serialize and write it over the source.
@@ -828,6 +848,49 @@ class TableWidget extends WidgetType {
     })
   }
 
+  /** Whether a cell holds an edit its note does not have yet. */
+  private get dirty(): boolean {
+    return this.edited
+  }
+
+  private set dirty(edited: boolean) {
+    this.edited = edited
+    if (this.typingCommit) clearTimeout(this.typingCommit)
+    this.typingCommit = edited
+      ? setTimeout(() => this.commitWhileEditing(), TYPING_COMMIT_WAIT_MS)
+      : null
+  }
+
+  /**
+   * Write the cell being typed in into the note and leave the cell as it is:
+   * same element, focus, caret and Vim mode. Waiting for the cell to be left
+   * kept minutes of typing out of the note's autosave, so a crash lost it.
+   *
+   * The table on screen is told its new source before the write, so `updateDOM`
+   * finds it unchanged and CodeMirror keeps its DOM. Should the note read the text
+   * back another way, the table is rebuilt and the cell gets its caret back.
+   */
+  private commitWhileEditing(): void {
+    this.typingCommit = null
+    if (!this.dirty || !this.dom?.isConnected) return
+    if (this.composing || this.cancelTapCommit) {
+      // An input method is still composing, or a commit is held for a tap to
+      // land: look again after another pause.
+      this.dirty = true
+      return
+    }
+    const focused = this.dom.ownerDocument.activeElement
+    const spot = this.dom.contains(focused) ? tableCellSpot(focused) : null
+    this.syncFromDom()
+    this.dirty = false
+    commitTable(this.view, this.dom, this.model, undefined, undefined, (source) => {
+      this.source = source
+    })
+    if (spot && !spot.el.isConnected) focusTableCell(spot)
+  }
+
+  private composing = false
+
   private commitIfDirty(anchor?: number, selection?: { anchor: number; head: number } | null): void {
     this.cancelTapCommit?.()
     if (!this.dirty) return
@@ -899,6 +962,9 @@ class TableWidget extends WidgetType {
     root.setAttribute('contenteditable', 'false')
     if (this.indent > 0) root.style.setProperty('--z-table-indent', String(this.indent))
     this.dom = root
+    liveTables.set(root, this)
+    this.releasePendingEdits?.()
+    this.releasePendingEdits = holdPendingEdits(() => this.commitIfDirty(this.tapCommitAnchor))
 
     const wrapper = document.createElement('div')
     wrapper.className = 'cm-table-wrapper'
@@ -1130,6 +1196,14 @@ class TableWidget extends WidgetType {
       event.preventDefault()
       event.stopPropagation()
       followLinkTarget(link.target, { kind: link.kind })
+    })
+    editable.addEventListener('compositionstart', () => {
+      this.composing = true
+    })
+    editable.addEventListener('compositionend', () => {
+      this.composing = false
+      // Not every browser sends an input after this one.
+      if (this.dirty) this.dirty = true
     })
     editable.addEventListener('input', () => {
       this.dirty = true
@@ -2661,11 +2735,19 @@ class TableWidget extends WidgetType {
     return true
   }
 
-  destroy(): void {
+  destroy(dom?: HTMLElement): void {
+    const live = dom ? liveTables.get(dom) : undefined
+    if (live && live !== this) {
+      live.destroy()
+      return
+    }
     this.linkPicker?.close()
     // Flush any uncommitted edits if the widget is torn down while focused, or
     // while a commit waits for a tap to land.
     this.commitIfDirty(this.tapCommitAnchor)
+    this.dirty = false
+    this.releasePendingEdits?.()
+    this.releasePendingEdits = null
     this.dom = null
   }
 }

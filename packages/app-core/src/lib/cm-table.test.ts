@@ -848,7 +848,7 @@ describe('leaving an edited cell for the note text', () => {
     }
   })
 
-  it('holds the edit when focus comes back into the table, and commits on the next exit', () => {
+  it('holds the edit when focus comes back into the table, and commits without taking the cell away', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
       const view = mount(TABLE_DOC)
@@ -856,14 +856,11 @@ describe('leaving an edited cell for the note text', () => {
       pressOn(view, 'Outro')
       view.contentDOM.focus()
       cell.focus()
-      vi.advanceTimersByTime(1000)
       expect(view.state.doc.toString()).not.toContain('Alicex')
+      vi.advanceTimersByTime(1000)
 
-      const outside = document.createElement('button')
-      document.body.append(outside)
-      outside.focus()
       expect(view.state.doc.toString()).toContain('| Alicex |')
-      outside.remove()
+      expect(document.activeElement).toBe(cell)
       view.destroy()
     } finally {
       vi.useRealTimers()
