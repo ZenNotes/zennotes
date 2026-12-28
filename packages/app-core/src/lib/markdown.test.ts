@@ -240,6 +240,10 @@ describe('renderMarkdown', () => {
     expect(html).not.toContain('data-embed-height')
   })
 
+  it('keeps <kbd> through the sanitizer, which the keycap style needs (#1199)', () => {
+    expect(renderMarkdown('Press <kbd>Cmd</kbd>+<kbd>K</kbd>')).toContain('<kbd>Cmd</kbd>+<kbd>K</kbd>')
+  })
+
   it('renders ==text== as <mark> (and survives the sanitizer)', () => {
     expect(renderMarkdown('==highlighted==')).toContain('<mark>highlighted</mark>')
     const two = renderMarkdown('==a== and ==b==')

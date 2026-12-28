@@ -3334,6 +3334,31 @@ html[data-completed-task-style="gray-strikethrough"] .prose-zen li.task-list-ite
   border-radius: 4px;
   color: theme("colors.ink.800");
 }
+/* A key named with `<kbd>` reads as a keycap. Sized in em so it fits a heading
+   or a table cell, and low enough that a line holding one is no taller. */
+.prose-zen kbd {
+  display: inline-block;
+  font-family: var(
+    --z-mono-font,
+    "SF Mono",
+    "SFMono-Regular",
+    ui-monospace,
+    "JetBrains Mono",
+    Menlo,
+    Consolas,
+    monospace
+  );
+  font-size: 0.8em;
+  line-height: 1.4;
+  padding: 0 0.45em;
+  vertical-align: 0.1em;
+  white-space: nowrap;
+  color: theme("colors.ink.800");
+  background: theme("colors.paper.200");
+  border: 1px solid theme("colors.paper.400");
+  border-bottom-width: 2px;
+  border-radius: 4px;
+}
 .prose-zen pre {
   background: theme("colors.paper.200");
   border: 1px solid theme("colors.paper.300");
