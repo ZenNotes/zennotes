@@ -907,7 +907,10 @@ class TableWidget extends WidgetType {
     const tbody = document.createElement('tbody')
     this.model.rows.forEach((row, r) => {
       const tr = document.createElement('tr')
-      row.forEach((text, col) => tr.append(this.buildCell('td', r, col, text)))
+      // A row can hold cells past the last column; they stay in the source.
+      row
+        .slice(0, this.model.headers.length)
+        .forEach((text, col) => tr.append(this.buildCell('td', r, col, text)))
       tbody.append(tr)
     })
     table.append(tbody)

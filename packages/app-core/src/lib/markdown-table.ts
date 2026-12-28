@@ -10,12 +10,16 @@
  * keeps undo/redo, autosave, and multi-pane sync working for free.
  */
 
+import { matchUnlessAfter } from './match-unless-after'
+
 export type ColumnAlign = 'none' | 'left' | 'center' | 'right'
 
 export interface MarkdownTable {
   /** Header cell text, one per column. */
   headers: string[]
-  /** Body rows; each row has exactly `headers.length` cells (padded). */
+  /** Body rows, padded to `headers.length` cells. A row written with more
+   *  keeps the rest at its end: the table has no column to show them in, as in
+   *  the reading view, but an edit must not delete them from the note. */
   rows: string[][]
   /** Per-column alignment, length === headers.length. */
   aligns: ColumnAlign[]
@@ -68,9 +72,41 @@ export function cellWidth(text: string): number {
 // Parsing
 // ---------------------------------------------------------------------------
 
+// Math in a table row: opening `$` not followed by space, closing `$` not
+// preceded by one, as remark-math reads it. A digit after the closing `$` makes
+// it the start of an amount instead: `|$5|$10|` is two cells.
+const ROW_MATH_RE = /\$(?!\s)((?:\\.|[^$\\])*(?:\\\S|[^\s$\\]))\$(?!\d)/g
+
+/**
+ * Escape the raw pipes inside a table row's math, `$...$` or `$$...$$`. GFM
+ * splits a row on every `|` and knows nothing of math, so `| $P(A|B)$ |` came
+ * apart in the middle of the formula (#319). The reading view runs a table's
+ * rows through this before it parses them, and `splitRow` does the same, so
+ * the table editor sees the cells the reader sees.
+ */
+export function escapeRowMathPipes(line: string): string {
+  if (!line.includes('$') || !line.includes('|')) return line
+  let escaped = ''
+  let from = 0
+  for (const span of matchUnlessAfter(line, ROW_MATH_RE, /\\/)) {
+    if (!span[1].includes('|')) continue
+    // A backslash takes the character after it along: `\|` is escaped already,
+    // and in `\\|` the pipe follows a LaTeX line break.
+    const inner = span[1].replace(/\\.|\|/g, (m) => (m === '|' ? '\\|' : m))
+    escaped += `${line.slice(from, span.index)}$${inner}$`
+    from = span.index + span[0].length
+  }
+  return escaped + line.slice(from)
+}
+
 /** Split one `| a | b |` row into trimmed, unescaped cell strings. Honors
- *  `\|` (escaped pipe) and `\\` so cells can contain literal pipes. */
+ *  `\|` (escaped pipe) and `\\` so cells can contain literal pipes, and keeps
+ *  math whole. */
 function splitRow(line: string): string[] {
+  return splitCells(escapeRowMathPipes(line))
+}
+
+function splitCells(line: string): string[] {
   let trimmed = line.trim()
   // Drop a single leading / trailing unescaped pipe (the common form).
   if (trimmed.startsWith('|')) trimmed = trimmed.slice(1)
@@ -148,8 +184,14 @@ export function parseTable(block: string): MarkdownTable | null {
   if (lines.length < 2) return null
   if (!isDelimiterRow(lines[1])) return null
 
-  const headers = splitRow(lines[0])
   const alignCells = splitRow(lines[1])
+  let headers = splitRow(lines[0])
+  if (headers.length !== alignCells.length) {
+    // The delimiter row says how many columns there are. When only a plain
+    // split agrees with it, the columns were drawn through the formula.
+    const plain = splitCells(lines[0])
+    if (plain.length === alignCells.length) headers = plain
+  }
   const colCount = headers.length
   if (colCount === 0) return null
 
@@ -166,8 +208,9 @@ export function parseTable(block: string): MarkdownTable | null {
 }
 
 function normalizeRow(cells: string[], colCount: number): string[] {
-  const out = cells.slice(0, colCount)
+  const out = [...cells]
   while (out.length < colCount) out.push('')
+  while (out.length > colCount && out[out.length - 1] === '') out.pop()
   return out
 }
 
@@ -225,7 +268,7 @@ export function serializeTable(table: MarkdownTable): string {
 
   const renderRow = (cells: string[]): string => {
     const padded = cells.map((cell, c) =>
-      padCell(escapeCell(cell ?? ''), widths[c], table.aligns[c] ?? 'none')
+      padCell(escapeCell(cell ?? ''), widths[c] ?? 0, table.aligns[c] ?? 'none')
     )
     return `| ${padded.join(' | ')} |`
   }
@@ -394,7 +437,8 @@ export function moveColumn(
   const next = clone(table)
   const moveItem = <T>(arr: T[]): void => {
     const [item] = arr.splice(from, 1)
-    const at = Math.max(0, Math.min(to, arr.length))
+    // Not `arr.length`: a row can hold cells past the last column.
+    const at = Math.max(0, Math.min(to, columnCount(table) - 1))
     arr.splice(at, 0, item)
   }
   moveItem(next.headers)

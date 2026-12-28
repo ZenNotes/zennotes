@@ -188,6 +188,17 @@ describe('tableToSeed', () => {
       columnWidths: [100, null]
     })
   })
+
+  it('gives cells past the last column a column of their own', () => {
+    const table = parseTable('| A | B |\n| --- | --- |\n| 1 | 2 | 3 |\n| $P(A|B)$ | two |')!
+    expect(tableToSeed(table)).toEqual({
+      headers: ['A', 'B', ''],
+      rows: [
+        ['1', '2', '3'],
+        ['$P(A|B)$', 'two']
+      ]
+    })
+  })
 })
 
 describe('convertTableToDatabase', () => {

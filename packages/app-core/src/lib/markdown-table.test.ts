@@ -50,15 +50,11 @@ describe('parseTable', () => {
     expect(t.aligns).toEqual(['left', 'center', 'right'])
   })
 
-  it('pads short rows and truncates long rows to header width', () => {
+  it('pads short rows to header width', () => {
     const t = parse(`| a | b | c |
 | - | - | - |
-| 1 |
-| 1 | 2 | 3 | 4 |`)
-    expect(t.rows).toEqual([
-      ['1', '', ''],
-      ['1', '2', '3']
-    ])
+| 1 |`)
+    expect(t.rows).toEqual([['1', '', '']])
   })
 
   it('handles escaped pipes inside cells', () => {
@@ -79,6 +75,81 @@ describe('parseTable', () => {
   it('returns null when the second line is not a delimiter', () => {
     expect(parseTable(`| a | b |\n| 1 | 2 |`)).toBeNull()
     expect(parseTable(`just text`)).toBeNull()
+  })
+})
+
+describe('a raw pipe inside math stays in its cell', () => {
+  const row = (line: string): string[] => parse(`| A | B |\n| --- | --- |\n${line}`).rows[0]
+
+  it.each([
+    ['inline math', '| $P(A|B)$ | two |', ['$P(A|B)$', 'two']],
+    ['several pipes', '| $\\{x | x > 0\\}$ | $|x|$ |', ['$\\{x | x > 0\\}$', '$|x|$']],
+    ['display math', '| $$P(A|B)$$ | two |', ['$$P(A|B)$$', 'two']],
+    ['an escaped pipe', '| $P(A\\|B)$ | two |', ['$P(A|B)$', 'two']],
+    ['a line break before the pipe', '| $a \\\\| b$ | two |', ['$a \\\\| b$', 'two']],
+    ['no outer pipes', '$P(A|B)$ | two', ['$P(A|B)$', 'two']]
+  ])('%s', (_name, line, cells) => {
+    expect(row(line)).toEqual(cells)
+  })
+
+  it.each([
+    ['currency', '| Widget $5 | $10 |', ['Widget $5', '$10']],
+    ['currency with no spaces', '|$5|$10|', ['$5', '$10']],
+    ['an escaped dollar', '| \\$a | b$ |', ['\\$a', 'b$']],
+    ['two formulas', '|$a$|$b$|', ['$a$', '$b$']]
+  ])('%s still splits', (_name, line, cells) => {
+    expect(row(line)).toEqual(cells)
+  })
+
+  it('reads one in the header too', () => {
+    const t = parse('| $P(A|B)$ | Note |\n| --- | :-: |\n| one | two |')
+    expect(t.headers).toEqual(['$P(A|B)$', 'Note'])
+    expect(t.aligns).toEqual(['none', 'center'])
+  })
+
+  it('leaves a header split where its delimiter row says it is', () => {
+    const t = parse('| $P(A|B)$ | Note |\n| --- | --- | --- |\n| one | two | three |')
+    expect(t.headers).toEqual(['$P(A', 'B)$', 'Note'])
+    expect(t.rows).toEqual([['one', 'two', 'three']])
+  })
+
+  it('keeps the rest of the row when another cell is edited', () => {
+    const t = parse('| A | B |\n| --- | --- |\n| $P(A|B)$ | two |\n| x | y |')
+    const out = serializeTable(setCell(t, { row: 1, col: 0 }, 'edited'))
+    expect(out.split('\n')[2]).toBe('| $P(A\\|B)$ | two |')
+    expect(parse(out).rows).toEqual([
+      ['$P(A|B)$', 'two'],
+      ['edited', 'y']
+    ])
+  })
+})
+
+describe('cells past the last column', () => {
+  const LONG = `| a | b |
+| --- | --- |
+| 1 | 2 | x \\| y | z |
+| 3 | 4 |`
+
+  it('survive an edit elsewhere in the table', () => {
+    const out = serializeTable(setCell(parse(LONG), { row: 1, col: 0 }, 'edited'))
+    expect(out).toBe(`| a      | b   |
+| ------ | --- |
+| 1      | 2   | x \\| y | z |
+| edited | 4   |`)
+  })
+
+  it('stay with their row, past the last column, through every operation', () => {
+    const extra = ['x | y', 'z']
+    const t = parse(LONG)
+    expect(moveRow(t, 0, 1).rows[1]).toEqual(['1', '2', ...extra])
+    expect(sortByColumn(t, 0, 'desc').rows[1]).toEqual(['1', '2', ...extra])
+    expect(insertColumn(t, 2).rows[0]).toEqual(['1', '2', '', ...extra])
+    expect(moveColumn(t, 0, 9).rows[0]).toEqual(['2', '1', ...extra])
+    expect(deleteColumn(t, 1).rows[0]).toEqual(['1', ...extra])
+  })
+
+  it('are dropped only when they are empty', () => {
+    expect(parse('| a | b |\n| - | - |\n| 1 | 2 | | |').rows).toEqual([['1', '2']])
   })
 })
 

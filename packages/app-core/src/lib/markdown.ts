@@ -37,7 +37,7 @@ import {
 } from './markdown-settings'
 import { detectCodeLanguage } from './code-language-detect'
 import { numberLatexEquationEnvironments } from './latex-equation-numbering'
-import { unescapeCell } from './markdown-table'
+import { escapeRowMathPipes, unescapeCell } from './markdown-table'
 import { matchUnlessAfter } from './match-unless-after'
 
 /**
@@ -1214,11 +1214,10 @@ function cacheRenderedMarkdown(src: string, html: string): void {
 /**
  * GFM splits table cells on every `|`, including pipes inside inline math, so
  * `| $P(A|B)$ |` is torn apart before remark-math ever sees it (#319). Escape a
- * raw `|` when it falls inside an inline `$...$` span on a table row: GFM then
- * keeps the cell whole, and `remarkTableMathPipes` takes the backslash off again
- * before the math is typeset. Currency like `| $5 | $10 |` is left alone,
- * because the span rule (no whitespace just inside the `$` delimiters) never
- * matches it.
+ * raw `|` when it falls inside math on a table row (`escapeRowMathPipes`, the
+ * rule the table editor splits rows by): GFM then keeps the cell whole, and
+ * `remarkTableMathPipes` takes the backslash off again before the math is
+ * typeset.
  */
 function escapeTableMathPipes(src: string): string {
   if (!src.includes('|') || !src.includes('$')) return src
@@ -1240,23 +1239,7 @@ function escapeTableMathPipes(src: string): string {
       }
     }
   }
-  // Inline math: opening `$` not escaped and not followed by space; closing `$`
-  // not preceded by space. Mirrors remark-math so currency is not matched.
-  const mathSpan = /\$(?!\s)((?:\\.|[^$\\])*(?:\\\S|[^\s$\\]))\$/g
-  let changed = false
-  const out = lines.map((line, i) => {
-    if (!isTableRow[i] || !line.includes('$') || !line.includes('|')) return line
-    let escaped = ''
-    let from = 0
-    for (const span of matchUnlessAfter(line, mathSpan, /\\/)) {
-      if (!span[1].includes('|')) continue
-      changed = true
-      escaped += `${line.slice(from, span.index)}$${span[1].replace(/\\?\|/g, '\\|')}$`
-      from = span.index + span[0].length
-    }
-    return escaped + line.slice(from)
-  })
-  return changed ? out.join('\n') : src
+  return lines.map((line, i) => (isTableRow[i] ? escapeRowMathPipes(line) : line)).join('\n')
 }
 
 /** The blockquote markers that open a line (`> `, `> > `) and what follows

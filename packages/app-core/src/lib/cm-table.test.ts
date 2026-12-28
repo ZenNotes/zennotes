@@ -322,6 +322,19 @@ describe('tablePlugin', () => {
     view.destroy()
   })
 
+  it('an edit keeps what the rest of the table holds: pipes in math, cells past the last column', () => {
+    const view = mount('| A | B |\n| --- | --- |\n| $P(A|B)$ | two |\n| x | y | more |')
+    const cells = [...view.dom.querySelectorAll<HTMLElement>('.cm-table-widget td [data-row], .cm-table-widget td[data-row]')]
+    expect(cells.map((cell) => cell.dataset.raw)).toEqual(['$P(A|B)$', 'two', 'x', 'y'])
+    cells[2].focus()
+    cells[2].dispatchEvent(new KeyboardEvent('keydown', { key: 'D', bubbles: true, cancelable: true }))
+    cells[2].blur()
+    expect(view.state.doc.toString()).toBe(
+      '| A         | B   |\n| --------- | --- |\n| $P(A\\|B)$ | two |\n|           | y   | more |'
+    )
+    view.destroy()
+  })
+
   it('supports x / dd / D editing operators in a cell', () => {
     const view = mount(TABLE_DOC)
     const cell = view.dom.querySelector<HTMLElement>(

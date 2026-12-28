@@ -134,9 +134,12 @@ export function validateDatabaseTitle(value: string): string | null {
   return null
 }
 
+/** The link replaces the table, so cells past its last column get columns of
+ *  their own here (unnamed ones, which the database names) rather than be lost. */
 export function tableToSeed(table: MarkdownTable): DatabaseSeed {
+  const width = Math.max(table.headers.length, ...table.rows.map((row) => row.length))
   return {
-    headers: [...table.headers],
+    headers: Array.from({ length: width }, (_, c) => table.headers[c] ?? ''),
     rows: table.rows.map((row) => [...row]),
     ...(table.colWidths ? { columnWidths: [...table.colWidths] } : {})
   }
@@ -168,11 +171,12 @@ export async function convertTableToDatabase(view: EditorView, anchor?: number):
     toast('Put the cursor in a table to convert it.', 'info')
     return
   }
+  const seed = tableToSeed(found.table)
   const rowCount = found.table.rows.length
   const rowsLabel = rowCount === 1 ? '1 row' : `${rowCount} rows`
   const answer = await promptApp({
     title: 'Convert table to database',
-    description: `Creates a database from the table's ${found.table.headers.length} columns and ${rowsLabel}, and replaces the table with a [[link]] to it.`,
+    description: `Creates a database from the table's ${seed.headers.length} columns and ${rowsLabel}, and replaces the table with a [[link]] to it.`,
     initialValue: defaultDatabaseTitle(view.state, found.from, note.title),
     placeholder: 'Database name',
     okLabel: 'Convert',
@@ -185,7 +189,7 @@ export async function convertTableToDatabase(view: EditorView, anchor?: number):
   const settings = normalizeVaultSettings(state.vaultSettings)
   const { folder, subpath } = resolveCreateLocation(settings.databasesLocation, note, settings)
   const doc = await state.createDatabase(folder, subpath, title, undefined, {
-    seed: tableToSeed(found.table),
+    seed,
     open: false
   })
   if (!doc) return

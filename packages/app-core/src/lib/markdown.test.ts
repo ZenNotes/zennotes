@@ -311,6 +311,19 @@ describe('math with raw pipes inside tables (#319)', () => {
     expect(html).not.toContain('katex')
   })
 
+  it('splits currency cells written without spaces', () => {
+    const html = renderMarkdown('|Item|Price|\n|---|---|\n|$5|$10|\n')
+    expect(html).toMatch(/<td>\$5<\/td>\s*<td>\$10<\/td>/)
+    expect(html).not.toContain('katex')
+  })
+
+  it('keeps a pipe that follows a LaTeX line break', () => {
+    const html = cell('$\\begin{matrix}a\\\\|b|\\end{matrix}$')
+    expect(html).toContain('katex')
+    expect(html).not.toContain('katex-error')
+    expect(html).toMatch(/<td>x<\/td>/)
+  })
+
   it('does not touch math with a pipe OUTSIDE a table', () => {
     const html = renderMarkdown('Norm is $|x|$ inline.')
     expect(html).toContain('katex')
