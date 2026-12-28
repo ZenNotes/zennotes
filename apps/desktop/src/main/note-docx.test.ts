@@ -253,3 +253,72 @@ describe('noteMarkdownToIR: a lone dash under a line (#898)', () => {
     expect(ir('Some text\n--\n')[0]).toMatchObject({ kind: 'heading', level: 2 })
   })
 })
+
+describe('a pipe in table math', () => {
+  type TableIR = Extract<IRBlock, { kind: 'table' }>
+
+  function cells(row: TableIR['header']): string[] {
+    return row.map((runs) => runs.map((run) => run.text).join(''))
+  }
+
+  function tableOf(blocks: IRBlock[]): { header: string[]; rows: string[][] } {
+    const table = blocks.find((block): block is TableIR => block.kind === 'table')
+    if (!table) throw new Error(`no table in ${JSON.stringify(blocks)}`)
+    return { header: cells(table.header), rows: table.rows.map(cells) }
+  }
+
+  it.each([
+    ['raw', '$P(A|B)$'],
+    ['escaped, as the table editor saves it', '$P(A\\|B)$']
+  ])('keeps the formula in one cell: %s', (_name, formula) => {
+    const [table] = ir(`| A | B |\n| --- | --- |\n| ${formula} | two |\n`)
+    expect((table as TableIR).rows).toEqual([
+      [[{ text: '$P(A|B)$', code: true }], [{ text: 'two' }]]
+    ])
+  })
+
+  it('keeps it in a header cell', () => {
+    expect(tableOf(ir('| $P(A|B)$ | Note |\n| --- | --- |\n| one | two |\n'))).toEqual({
+      header: ['$P(A|B)$', 'Note'],
+      rows: [['one', 'two']]
+    })
+  })
+
+  it('keeps it in a table inside a callout', () => {
+    const [quote] = ir(
+      '> [!note] Bayes\n>\n> | A | B |\n> | --- | --- |\n> | $P(A|B)$ | two |\n'
+    )
+    expect(tableOf((quote as Extract<IRBlock, { kind: 'quote' }>).blocks)).toEqual({
+      header: ['A', 'B'],
+      rows: [['$P(A|B)$', 'two']]
+    })
+  })
+
+  it('leaves a table in a code fence as it was typed', () => {
+    const lines = ['| A | B |', '| --- | --- |', '| $P(A|B)$ | two |']
+    expect(ir(['```', ...lines, '```', ''].join('\n'))).toEqual([
+      { kind: 'code', lang: null, lines }
+    ])
+  })
+
+  it('still splits a row of prices', () => {
+    expect(tableOf(ir('| Old | New |\n| --- | --- |\n| $5 | $10 |\n|$5|$10|\n'))).toEqual({
+      header: ['Old', 'New'],
+      rows: [
+        ['$5', '$10'],
+        ['$5', '$10']
+      ]
+    })
+  })
+
+  it('writes the formula into one Word table cell', async () => {
+    const buffer = await renderNoteDocx(
+      '| A | B |\n| --- | --- |\n| $P(A|B)$ | two |\n',
+      'T',
+      async () => null
+    )
+    const xml = docxText(buffer, 'word/document.xml')
+    expect(xml.match(/<w:tc>/g)).toHaveLength(4)
+    expect(xml).toContain('>$P(A|B)$</w:t>')
+  })
+})

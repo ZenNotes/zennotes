@@ -10,7 +10,7 @@
  * keeps undo/redo, autosave, and multi-pane sync working for free.
  */
 
-import { matchUnlessAfter } from './match-unless-after'
+import { escapeRowMathPipes, unescapeCell } from '@shared/table-math-pipes'
 
 export type ColumnAlign = 'none' | 'left' | 'center' | 'right'
 
@@ -72,36 +72,6 @@ export function cellWidth(text: string): number {
 // Parsing
 // ---------------------------------------------------------------------------
 
-// Math in a table row: opening `$` not followed by space, closing `$` not
-// preceded by one, as remark-math reads it. A digit after the closing `$` makes
-// it the start of an amount instead: `|$5|$10|` is two cells.
-const ROW_MATH_RE = /\$(?!\s)((?:\\.|[^$\\])*(?:\\\S|[^\s$\\]))\$(?!\d)/g
-
-/**
- * Escape the raw pipes inside a table row's math, `$...$` or `$$...$$`. GFM
- * splits a row on every `|` and knows nothing of math, so `| $P(A|B)$ |` came
- * apart in the middle of the formula (#319). The reading view runs a table's
- * rows through this before it parses them, and `splitRow` does the same, so
- * the table editor sees the cells the reader sees.
- *
- * `standIn` is what each pipe becomes. The note grammar passes a single
- * character, so offsets in the result are offsets in the row.
- */
-export function escapeRowMathPipes(line: string, standIn = '\\|'): string {
-  if (!line.includes('$') || !line.includes('|')) return line
-  let escaped = ''
-  let from = 0
-  for (const span of matchUnlessAfter(line, ROW_MATH_RE, /\\/)) {
-    if (!span[1].includes('|')) continue
-    // A backslash takes the character after it along: `\|` is escaped already,
-    // and in `\\|` the pipe follows a LaTeX line break.
-    const inner = span[1].replace(/\\.|\|/g, (m) => (m === '|' ? standIn : m))
-    escaped += `${line.slice(from, span.index)}$${inner}$`
-    from = span.index + span[0].length
-  }
-  return escaped + line.slice(from)
-}
-
 /** Split one `| a | b |` row into trimmed, unescaped cell strings. Honors
  *  `\|` (escaped pipe) and `\\` so cells can contain literal pipes, and keeps
  *  math whole. */
@@ -143,15 +113,6 @@ function endsWithUnescapedPipe(text: string): boolean {
   let backslashes = 0
   for (let i = text.length - 2; i >= 0 && text[i] === '\\'; i--) backslashes++
   return backslashes % 2 === 0
-}
-
-/** The text a source cell stands for. Exported so math in a cell reads an
- *  escaped pipe the same way everywhere it is typeset. */
-export function unescapeCell(text: string): string {
-  // Symmetric with escapeCell: only `\|` is an escaped pipe. Backslashes are
-  // otherwise literal, so LaTeX like `\sum` and `\\` line breaks survive a
-  // parse/serialize round-trip instead of losing a backslash. (#319)
-  return text.replace(/\\\|/g, '|')
 }
 
 /** Escape a cell's text for the source row. Exported so the live-preview widget

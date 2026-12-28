@@ -78,7 +78,7 @@ import { styleTags, tags as t } from '@lezer/highlight'
 import { isFrontmatterFence } from '@shared/markdown-lines'
 import { resolveCodeLanguage } from './cm-code-languages'
 import { headingIndentGuard } from './cm-heading-indent-guard'
-import { escapeRowMathPipes } from './markdown-table'
+import { escapeRowMathPipes } from '@shared/table-math-pipes'
 
 type ParseRange = { from: number; to: number }
 

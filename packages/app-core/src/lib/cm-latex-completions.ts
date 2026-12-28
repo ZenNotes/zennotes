@@ -14,7 +14,7 @@ import { syntaxTree } from '@codemirror/language'
 import type { EditorState } from '@codemirror/state'
 import katex from 'katex'
 import { mathRendererOf } from './cm-math-render'
-import { matchUnlessAfter } from './match-unless-after'
+import { matchUnlessAfter } from '@shared/match-unless-after'
 
 interface LatexCommand {
   /** Command as typed, with the backslash: `\sum`. */

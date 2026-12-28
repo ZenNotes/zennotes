@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { matchUnlessAfter } from './match-unless-after'
+import { matchUnlessAfter } from '@shared/match-unless-after'
 
 const PACKAGES = resolve(__dirname, '../../..')
 const SHIPPED = ['app-core', 'bridge-contract', 'portable-vault', 'shared-domain', 'shared-ui']

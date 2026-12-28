@@ -3,7 +3,7 @@ import DOMPurify from 'dompurify'
 import { sectionDepthsFromHeadings, type SectionHeading } from './section-depth'
 import { MAX_SECTION_DEPTH } from './cm-section-indent'
 import { classifyApplicationLink } from '@shared/application-links'
-import { FENCE_CLOSE_RE, FENCE_OPEN_RE } from '@shared/markdown-lines'
+import { escapeTableMathPipes, remarkTableMathPipes } from '@shared/table-math-pipes'
 import { remarkSingleDashParagraph } from '@shared/single-dash-underline'
 import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
@@ -38,8 +38,7 @@ import {
 } from './markdown-settings'
 import { detectCodeLanguage } from './code-language-detect'
 import { numberLatexEquationEnvironments } from './latex-equation-numbering'
-import { escapeRowMathPipes, unescapeCell } from './markdown-table'
-import { matchUnlessAfter } from './match-unless-after'
+import { matchUnlessAfter } from '@shared/match-unless-after'
 
 /**
  * Remark plugin: `[[target]]` and `[[target|label]]` → link nodes
@@ -1050,30 +1049,6 @@ function remarkCurrencyGuard() {
   }
 }
 
-/**
- * Remark plugin: in a table cell `\|` is how a row spells a plain `|`, so take
- * the backslash off before the formula is typeset. The GFM parser does this for
- * code spans but knows nothing of math, and to LaTeX `\|` is a double bar:
- * `$P(A|B)$` came out as P(A‖B). An escape the author typed reads the same way,
- * because the table editor saves every pipe as `\|` and the two look alike on
- * disk. `\Vert` is the double bar in a cell, as it is on GitHub.
- */
-function remarkTableMathPipes() {
-  return (tree: MdRoot): void => {
-    visit(tree, 'tableCell', (cell) => {
-      visit(cell, 'inlineMath', (node) => {
-        const mathNode = node as typeof node & {
-          value: string
-          data?: { hChildren?: Array<{ value?: string }> }
-        }
-        mathNode.value = unescapeCell(mathNode.value)
-        const hastText = mathNode.data?.hChildren?.[0]
-        if (hastText) hastText.value = mathNode.value
-      })
-    })
-  }
-}
-
 function remarkNumberLatexEquations() {
   return (tree: MdRoot): void => {
     let equationNumber = 0
@@ -1210,74 +1185,6 @@ function cacheRenderedMarkdown(src: string, html: string): void {
     if (!oldest) break
     markdownRenderCache.delete(oldest)
   }
-}
-
-/** What a line opens inside: blockquote markers and list bullets, at any
- *  indent (a callout can sit deep in a list). */
-const CONTAINER_PREFIX_RE = /^(?:\s*(?:>|(?:[-*+]|\d{1,9}[.)])\s))*/
-
-/**
- * GFM splits table cells on every `|`, including pipes inside inline math, so
- * `| $P(A|B)$ |` is torn apart before remark-math ever sees it (#319). Escape a
- * raw `|` when it falls inside math on a table row (`escapeRowMathPipes`, the
- * rule the table editor splits rows by): GFM then keeps the cell whole, and
- * `remarkTableMathPipes` takes the backslash off again before the math is
- * typeset.
- *
- * A table in a callout or blockquote carries the quote markers on every row,
- * so they are looked past, and the table ends where the quote depth changes. A
- * table inside a code fence is text, not a table: nothing would take the
- * backslash off again there.
- */
-function escapeTableMathPipes(src: string): string {
-  if (!src.includes('|') || !src.includes('$')) return src
-  const lines = src.split('\n')
-  const contents: string[] = []
-  const depths: number[] = []
-  for (const line of lines) {
-    const prefix = line.match(CONTAINER_PREFIX_RE)?.[0] ?? ''
-    contents.push(line.slice(prefix.length))
-    depths.push(prefix.split('>').length - 1)
-  }
-  // A GFM delimiter row: only spaces, pipes, colons, dashes, with a pipe and a
-  // dash. The line above it (the header) must also look like a table row.
-  const delimiter = /^[\s|:-]*-[\s|:-]*$/
-  const isTableRow = new Array<boolean>(lines.length).fill(false)
-  let fence: { marker: string; depth: number } | null = null
-  for (let i = 0; i < lines.length; i++) {
-    // A fence ends with its quote, closed or not. A bullet inside one is code,
-    // so only the quote markers are looked past for the closing line.
-    if (fence && depths[i] >= fence.depth) {
-      const close = lines[i].replace(/^[\s>]*/, '').match(FENCE_CLOSE_RE)
-      if (depths[i] === fence.depth && close?.[1].startsWith(fence.marker)) fence = null
-      continue
-    }
-    fence = null
-    const open = contents[i].match(FENCE_OPEN_RE)
-    // Backticks after the opening run make it inline code, not a fence.
-    if (open && !(open[1][0] === '`' && open[2].includes('`'))) {
-      fence = { marker: open[1], depth: depths[i] }
-      continue
-    }
-    if (
-      i > 0 &&
-      depths[i - 1] === depths[i] &&
-      lines[i].includes('|') &&
-      delimiter.test(contents[i]) &&
-      lines[i - 1].includes('|')
-    ) {
-      isTableRow[i - 1] = true
-      isTableRow[i] = true
-      for (
-        let j = i + 1;
-        j < lines.length && depths[j] === depths[i] && lines[j].includes('|');
-        j++
-      ) {
-        isTableRow[j] = true
-      }
-    }
-  }
-  return lines.map((line, i) => (isTableRow[i] ? escapeRowMathPipes(line) : line)).join('\n')
 }
 
 /** The blockquote markers that open a line (`> `, `> > `) and what follows

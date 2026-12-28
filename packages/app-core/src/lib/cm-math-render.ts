@@ -23,8 +23,8 @@ import katex from 'katex'
 import type { MathRenderer } from '@shared/app-config'
 import { peekTypstMathSvg, renderTypstMathToSvg } from './typst-math-render'
 import { calloutGroupFor } from './callout-types'
-import { unescapeCell } from './markdown-table'
-import { matchUnlessAfter } from './match-unless-after'
+import { unescapeCell } from '@shared/table-math-pipes'
+import { matchUnlessAfter } from '@shared/match-unless-after'
 import { numberLatexEquationEnvironments } from './latex-equation-numbering'
 
 /** Which typesetter the live-preview widgets use. Supplied by

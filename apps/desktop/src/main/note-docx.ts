@@ -60,6 +60,7 @@ import {
 import type { HeadingLevel as HeadingLevelNumber, PrintHeadingLook } from '@shared/heading-styles'
 import { withExportTitle } from '@shared/export-title'
 import { stripBlockAnchorMarkers } from '@shared/block-anchors'
+import { escapeTableMathPipes, remarkTableMathPipes } from '@shared/table-math-pipes'
 import { rewriteWikilinkImageEmbeds, splitEmbedLabel, type EmbedSize } from '@shared/embed-size'
 
 /* -------------------------------------------------------------------------- */
@@ -279,8 +280,10 @@ export function noteMarkdownToIR(markdown: string): IRBlock[] {
     .use(remarkGfm)
     .use(remarkFrontmatter, ['yaml', 'toml'])
     .use(remarkMath)
-  // runSync applies the single-dash rule, the only transformer here; parse alone skips it.
-  const tree = processor.runSync(processor.parse(stripBlockAnchorMarkers(markdown))) as Root
+    .use(remarkTableMathPipes)
+  // runSync applies the transformers: the single-dash rule and the table math pipes.
+  const source = escapeTableMathPipes(stripBlockAnchorMarkers(markdown))
+  const tree = processor.runSync(processor.parse(source)) as Root
   return tree.children.flatMap((node) => blockOf(node) ?? [])
 }
 
