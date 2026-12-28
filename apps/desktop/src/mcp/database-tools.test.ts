@@ -382,8 +382,11 @@ describe('finding a database', () => {
     )
   })
 
-  it('writes no schema for a database whose schema does not parse, or is empty', async () => {
-    for (const schema of ['{not json', '{}']) {
+  it('writes no schema for a database whose schema is damaged, or is empty', async () => {
+    const damaged =
+      'Broken was not opened, because its schema.json is damaged. Repair the file, or delete it to start with a new one.'
+    const none = 'Broken has no schema yet. Open it in ZenNotes once, then try again.'
+    for (const [schema, message] of [['{not json', damaged], ['{}', damaged], ['', none]]) {
       await write({ 'Projects/Broken.base/data.csv': 'Name\na\n', 'Projects/Broken.base/schema.json': schema })
       const client = await connect()
       for (const [tool, args] of [
@@ -393,9 +396,7 @@ describe('finding a database', () => {
         ['create_record', { values: { Name: 'b' } }],
         ['delete_record', { id: 'a' }]
       ] as const) {
-        expect(await refused(client, tool, { database: 'Broken', ...args })).toBe(
-          'Broken has no schema yet. Open it in ZenNotes once, then try again.'
-        )
+        expect(await refused(client, tool, { database: 'Broken', ...args })).toBe(message)
       }
       expect(await read('Projects/Broken.base/schema.json')).toBe(schema)
       expect(await read('Projects/Broken.base/data.csv')).toBe('Name\na\n')

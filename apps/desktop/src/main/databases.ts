@@ -17,6 +17,7 @@ import {
   serializeRows
 } from '@shared/database-csv'
 import { recalcRows } from '@shared/database-formulas'
+import { parseDatabaseSchema } from '@shared/database-ops'
 import {
   csvPathForFormDir,
   DATABASE_SIDECAR_SUFFIX,
@@ -122,12 +123,11 @@ function normalizeSidecar(raw: unknown): DatabaseSidecar | null {
 async function readSidecar(root: string, rel: string): Promise<DatabaseSidecar | null> {
   try {
     const raw = await fs.readFile(databaseSidecarPath(root, rel), 'utf8')
-    const sidecar = normalizeSidecar(JSON.parse(raw))
+    const sidecar = parseDatabaseSchema(raw, rel)
     if (sidecar?.pages) sidecar.pages = pagesToFull(toPosix(rel), sidecar.pages)
     return sidecar
   } catch (err) {
     if (isMissing(err)) return null
-    if (err instanceof SyntaxError) return null
     throw err
   }
 }

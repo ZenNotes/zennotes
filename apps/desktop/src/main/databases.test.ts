@@ -131,6 +131,15 @@ describe('formats and formulas on disk', () => {
     return { root, rel: 'inbox/Budget.base/data.csv', at: (name) => path.join(dir, name) }
   }
 
+  it('does not replace a damaged schema.json with a guessed one', async () => {
+    const { root, rel, at } = await budget()
+    const damaged = (await readFile(at('schema.json'), 'utf8')).replace(',', '')
+    await writeFile(at('schema.json'), damaged)
+    await expect(readDatabase(root, rel)).rejects.toThrow(/^Budget was not opened, because its schema\.json is damaged/)
+    expect(await readFile(at('schema.json'), 'utf8')).toBe(damaged)
+    expect(await readFile(at('data.csv'), 'utf8')).toBe(CSV)
+  })
+
   it('saves a base that uses neither exactly as before', async () => {
     const { root, rel, at } = await budget()
     const schema = await readFile(at('schema.json'), 'utf8')

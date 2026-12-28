@@ -176,6 +176,34 @@ describe('createDatabaseOps', () => {
     ).rejects.toThrow(/Invalid database schema/)
   })
 
+  it.each([
+    ['a missing comma', '{ "version": 1 "fields": [] }'],
+    ['a half-written file', '{ "version": 1, "fields": [{ "id": "a", "na'],
+    ['no usable fields', '{ "version": 1, "fields": [] }']
+  ])('leaves a damaged schema.json alone: %s', async (_name, damaged) => {
+    const vault = memVault()
+    const ops = createDatabaseOps(vault.io)
+    const doc = await ops.createDatabase('inbox', '', 'House')
+    const csv = vault.files.get(doc.path)
+    vault.files.set('inbox/House.base/schema.json', damaged)
+    await expect(ops.openDatabase(doc.path)).rejects.toThrow(/^House was not opened, because its schema\.json is damaged/)
+    await expect(ops.writeDatabaseRows(doc.path, [])).rejects.toThrow(/damaged/)
+    await expect(ops.readDatabaseSchema(doc.path)).rejects.toThrow(/damaged/)
+    expect(vault.files.get('inbox/House.base/schema.json')).toBe(damaged)
+    expect(vault.files.get(doc.path)).toBe(csv)
+  })
+
+  it('still starts a schema for an empty schema.json, and reads one with a byte order mark', async () => {
+    const vault = memVault()
+    const ops = createDatabaseOps(vault.io)
+    const doc = await ops.createDatabase('inbox', '', 'House')
+    const good = vault.files.get('inbox/House.base/schema.json')!
+    vault.files.set('inbox/House.base/schema.json', `\uFEFF${good}`)
+    expect((await ops.openDatabase(doc.path)).fields).toEqual(doc.fields)
+    vault.files.set('inbox/House.base/schema.json', '\n')
+    expect((await ops.openDatabase(doc.path)).fields.map((f) => f.name)).toContain('Name')
+  })
+
   it('creates record pages with collision suffixes and reports their content flags', async () => {
     const vault = memVault()
     const ops = createDatabaseOps(vault.io)

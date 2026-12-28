@@ -78,7 +78,7 @@ export interface DatabaseFileOps {
 
 export interface DatabaseOps {
   openDatabase(csvPath: string): Promise<DatabaseDoc>
-  /** The schema as stored, or null when there is none or it does not parse:
+  /** The schema as stored, or null when there is none:
    *  the case openDatabase infers one for and writes it. A caller that must not
    *  write on a read (the MCP database tools) asks this first. */
   readDatabaseSchema(csvPath: string): Promise<DatabaseSidecar | null>
@@ -158,6 +158,31 @@ export function dbNormalizeSidecar(raw: unknown): DatabaseSidecar | null {
   return { version: 1, idFieldId, fields, views, activeViewId, ...(pages ? { pages } : {}) }
 }
 
+/**
+ * A schema.json as read from the disk: the schema, or null when the file holds
+ * nothing. Anything else throws. Null means "no schema yet", which openDatabase
+ * answers by guessing one and writing it, so a stray comma or a half-synced
+ * file must not read as null: the guess would replace every view, select
+ * option, color and formula the person had.
+ */
+export function parseDatabaseSchema(raw: string, csvPath: string): DatabaseSidecar | null {
+  // Notepad saves a byte order mark, which JSON.parse refuses.
+  const text = raw.replace(/^\uFEFF/, '')
+  if (text.trim() === '') return null
+  let sidecar: DatabaseSidecar | null = null
+  try {
+    sidecar = dbNormalizeSidecar(JSON.parse(text))
+  } catch {
+    sidecar = null
+  }
+  if (!sidecar) {
+    throw new Error(
+      `${dbTitleFromPath(csvPath)} was not opened, because its schema.json is damaged. Repair the file, or delete it to start with a new one.`
+    )
+  }
+  return sidecar
+}
+
 function dbPagesToFull(csvRel: string, pages: Record<string, string>): Record<string, string> {
   const formDir = formDirFromCsvPath(dbToPosix(csvRel))
   if (!formDir) return pages
@@ -219,12 +244,7 @@ export function createDatabaseOps(io: DatabaseFileOps): DatabaseOps {
     if (!schemaPath) return null
     const raw = await io.readFileTextOrNull(schemaPath)
     if (raw === null) return null
-    let sidecar: DatabaseSidecar | null
-    try {
-      sidecar = dbNormalizeSidecar(JSON.parse(raw))
-    } catch {
-      return null
-    }
+    const sidecar = parseDatabaseSchema(raw, csvPath)
     if (sidecar?.pages) sidecar.pages = dbPagesToFull(dbToPosix(csvPath), sidecar.pages)
     return sidecar
   }
