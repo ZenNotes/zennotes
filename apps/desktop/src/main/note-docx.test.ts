@@ -301,6 +301,18 @@ describe('a pipe in table math', () => {
     ])
   })
 
+  it('leaves a table in an indented code block as it was typed', () => {
+    const lines = ['| A | B |', '| --- | --- |', '| $P(A|B)$ | two |']
+    const [, code] = ir(['Text', '', ...lines.map((line) => `    ${line}`), ''].join('\n'))
+    expect(code).toEqual({ kind: 'code', lang: null, lines })
+  })
+
+  it('keeps it in a table in a nested list', () => {
+    const lines = ['| A | B |', '| --- | --- |', '| $P(A|B)$ | two |']
+    const blocks = ir(['- a', '  - b', '', ...lines.map((line) => `    ${line}`), ''].join('\n'))
+    expect(JSON.stringify(blocks)).toContain('$P(A|B)$')
+  })
+
   it('still splits a row of prices', () => {
     expect(tableOf(ir('| Old | New |\n| --- | --- |\n| $5 | $10 |\n|$5|$10|\n'))).toEqual({
       header: ['Old', 'New'],

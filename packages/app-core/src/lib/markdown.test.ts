@@ -362,6 +362,7 @@ describe('math with raw pipes in a table inside a container', () => {
 
 describe('a table with math shown as code', () => {
   const TABLE = ['| A | B |', '| --- | --- |', '| $P(A|B)$ | two |']
+  const indented = (indent: string): string[] => TABLE.map((line) => indent + line)
   const text = (src: string): string => {
     const host = document.createElement('div')
     host.innerHTML = renderMarkdown(src)
@@ -373,7 +374,13 @@ describe('a table with math shown as code', () => {
     ['a tilde fence', ['~~~md', ...TABLE, '~~~']],
     ['a quoted fence', ['```', ...TABLE, '```'].map((line) => `> ${line}`)],
     ['a fence on a list bullet', ['- ```', ...TABLE.map((line) => `  ${line}`), '  ```']],
-    ['a fence that shows another on a bullet', ['```', '- ```', ...TABLE, '```']]
+    ['a fence that shows another on a bullet', ['```', '- ```', ...TABLE, '```']],
+    ['an indented block', ['Text', '', ...indented('    ')]],
+    ['a block indented with a tab', ['Text', '', ...indented('\t')]],
+    ['an indented block in a callout', ['> [!note] Odds', '>', ...indented('>     ')]],
+    ['an indented block in a list item', ['- a', '', ...indented('      ')]],
+    ['an indented block after a list has ended', ['- a', '', 'Text', '', ...indented('    ')]],
+    ['an indented block that shows a quote', ['Text', '', ...indented('    > ')]]
   ])('gets no backslashes in %s', (_name, lines) => {
     expect(text(lines.join('\n'))).toContain('| $P(A|B)$ | two |')
   })
@@ -387,6 +394,29 @@ describe('a table with math shown as code', () => {
     const html = renderMarkdown([...before, ...TABLE].join('\n'))
     expect(html).toContain('P(A|B)</math>')
     expect(html).toMatch(/<td>two<\/td>/)
+  })
+
+  // Four spaces or more, and still a table: they are its container's.
+  it.each([
+    ['a nested list', ['- a', '  - b', '', ...indented('    ')]],
+    ['a list three deep', ['1. a', '   - b', '     - c', '', ...indented('       ')]],
+    ['a list item with a second paragraph', ['- a', '  - b', '', '    more', '', ...indented('    ')]],
+    ['a list item that runs on at the margin', ['- a', '  - b', 'more', '', ...indented('    ')]],
+    ['a nested list in a quote', ['> - a', '>   - b', '>', ...indented('>     ')]],
+    ['a callout in a nested list', ['- a', '  - b', '', '    > [!note] Odds', ...indented('    > ')]],
+    ['a list after a quote in it', ['- a', '  - b', '', '    > q', '', ...indented('    ')]],
+    ['a footnote', ['Text[^1]', '', '[^1]: Note', '', ...indented('    ')]]
+  ])('and a real table in %s still renders', (_name, lines) => {
+    const html = renderMarkdown(lines.join('\n'))
+    expect(html).toContain('P(A|B)</math>')
+    expect(html).toMatch(/<td>two<\/td>/)
+  })
+
+  it('leaves an indented table that continues a paragraph as text', () => {
+    const html = renderMarkdown(['Text', ...indented('    ')].join('\n'))
+    expect(html).not.toContain('<table')
+    expect(html).not.toContain('<pre')
+    expect(html).toContain('P(A|B)</math>')
   })
 })
 

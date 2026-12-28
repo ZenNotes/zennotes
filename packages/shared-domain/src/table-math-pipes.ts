@@ -57,6 +57,55 @@ export function unescapeCell(text: string): string {
 /** What a line opens inside: blockquote markers and list bullets, at any
  *  indent (a callout can sit deep in a list). */
 const CONTAINER_PREFIX_RE = /^(?:\s*(?:>|(?:[-*+]|\d{1,9}[.)])\s))*/
+const LIST_BULLET_RE = /[-*+.)]\s/
+/** A footnote's text is indented four columns, like code outside one. */
+const FOOTNOTE_RE = /^\s*\[\^[^\]\s]+\]:/
+
+/** The column the first character after `text`'s leading `from` characters and
+ *  the space behind them stands in. A tab runs to the next multiple of four. */
+function textColumn(text: string, from = 0): number {
+  let column = 0
+  for (let i = 0; i < text.length && (i < from || /\s/.test(text[i])); i++) {
+    column += text[i] === '\t' ? 4 - (column % 4) : 1
+  }
+  return column
+}
+
+/**
+ * Which lines are indented too far to be part of a table: four columns past
+ * what they sit in. After a blank line that is a code block, after text it is
+ * more of the paragraph. Inside a list the same indent is the item's content,
+ * so the count starts at the furthest item that can still be open. When that is
+ * not certain the line is left as a table row: a backslash in a code block is a
+ * smaller fault than a table torn apart.
+ */
+function tooDeepForTable(lines: string[], prefixes: string[]): boolean[] {
+  let itemColumn = 0
+  return lines.map((line, i) => {
+    const prefix = prefixes[i]
+    const content = line.slice(prefix.length)
+    if (!content.trim()) return false
+    const quoteEnd = prefix.lastIndexOf('>') + 1
+    // One space after a quote marker belongs to the marker.
+    const quoteColumn = textColumn(line.slice(0, quoteEnd), quoteEnd)
+    const inQuote = quoteEnd ? textColumn(line, quoteEnd) - quoteColumn - 1 : 0
+    if (LIST_BULLET_RE.test(prefix)) {
+      itemColumn = Math.max(itemColumn, textColumn(line, prefix.length))
+    } else if (FOOTNOTE_RE.test(content)) {
+      itemColumn = Math.max(itemColumn, textColumn(line, prefix.length) + 4)
+    } else if (
+      i > 0 &&
+      !lines[i - 1].slice(prefixes[i - 1].length).trim() &&
+      textColumn(line) === 0 &&
+      inQuote <= 0
+    ) {
+      // Text at the margin after a blank line closes every list above it.
+      // Without the blank line it can still be the item's own paragraph.
+      itemColumn = 0
+    }
+    return Math.max(textColumn(line), inQuote) >= itemColumn + 4
+  })
+}
 
 /**
  * GFM splits table cells on every `|`, including pipes inside inline math, so
@@ -68,19 +117,16 @@ const CONTAINER_PREFIX_RE = /^(?:\s*(?:>|(?:[-*+]|\d{1,9}[.)])\s))*/
  *
  * A table in a callout or blockquote carries the quote markers on every row,
  * so they are looked past, and the table ends where the quote depth changes. A
- * table inside a code fence is text, not a table: nothing would take the
- * backslash off again there.
+ * table inside a code block, fenced or indented, is text, not a table: nothing
+ * would take the backslash off again there.
  */
 export function escapeTableMathPipes(src: string): string {
   if (!src.includes('|') || !src.includes('$')) return src
   const lines = src.split('\n')
-  const contents: string[] = []
-  const depths: number[] = []
-  for (const line of lines) {
-    const prefix = line.match(CONTAINER_PREFIX_RE)?.[0] ?? ''
-    contents.push(line.slice(prefix.length))
-    depths.push(prefix.split('>').length - 1)
-  }
+  const prefixes = lines.map((line) => line.match(CONTAINER_PREFIX_RE)?.[0] ?? '')
+  const contents = lines.map((line, i) => line.slice(prefixes[i].length))
+  const depths = prefixes.map((prefix) => prefix.split('>').length - 1)
+  const tooDeep = tooDeepForTable(lines, prefixes)
   // A GFM delimiter row: only spaces, pipes, colons, dashes, with a pipe and a
   // dash. The line above it (the header) must also look like a table row.
   const delimiter = /^[\s|:-]*-[\s|:-]*$/
@@ -104,6 +150,8 @@ export function escapeTableMathPipes(src: string): string {
     if (
       i > 0 &&
       depths[i - 1] === depths[i] &&
+      !tooDeep[i - 1] &&
+      !tooDeep[i] &&
       lines[i].includes('|') &&
       delimiter.test(contents[i]) &&
       lines[i - 1].includes('|')
@@ -112,7 +160,7 @@ export function escapeTableMathPipes(src: string): string {
       isTableRow[i] = true
       for (
         let j = i + 1;
-        j < lines.length && depths[j] === depths[i] && lines[j].includes('|');
+        j < lines.length && depths[j] === depths[i] && !tooDeep[j] && lines[j].includes('|');
         j++
       ) {
         isTableRow[j] = true

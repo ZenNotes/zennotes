@@ -139,4 +139,23 @@ describe('renderNoteEmailHtml: a pipe in table math', () => {
       ['$5', '$10']
     ])
   })
+
+  const TABLE = ['| A | B |', '| --- | --- |', '| $P(A|B)$ | two |']
+
+  it('leaves a table in an indented code block as it was typed', () => {
+    const markdown = ['Text', '', ...TABLE.map((line) => `    ${line}`)].join('\n')
+    const { html } = renderNoteEmailHtml(markdown, 'T')
+    expect(html).toContain('<pre')
+    expect(html).toContain(TABLE.join('\n'))
+  })
+
+  it.each([
+    ['a nested list', ['- a', '  - b', '', ...TABLE.map((line) => `    ${line}`)]],
+    ['a callout in a nested list', ['- a', '  - b', '', '    > [!note] Odds', ...TABLE.map((line) => `    > ${line}`)]]
+  ])('keeps it in a table in %s', (_name, lines) => {
+    expect(rows(lines.join('\n'))).toEqual([
+      ['A', 'B'],
+      ['$P(A|B)$', 'two']
+    ])
+  })
 })
