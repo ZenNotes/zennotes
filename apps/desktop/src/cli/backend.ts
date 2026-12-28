@@ -198,6 +198,16 @@ export interface VaultBackend {
   appendToNote(rel: string, text: string): Promise<NoteMeta>
   prependToNote(rel: string, text: string): Promise<NoteMeta>
   renameNote(rel: string, nextTitle: string): Promise<NoteMeta>
+  /** A server's rename for a client that sees part of the vault: refused unless the
+   *  note ends at `nextPath`, with links followed only in the notes named. Null from
+   *  a server that cannot hold to that, which was then not asked to rename. Absent on
+   *  a local vault, whose rename writes into no other note (ZenNotes/znserver#123). */
+  renameNoteWithin?(
+    rel: string,
+    nextTitle: string,
+    nextPath: string,
+    rewriteLinksIn: string[]
+  ): Promise<NoteMeta | null>
   moveNote(rel: string, folder: NoteFolder, subpath: string): Promise<NoteMeta>
   archiveNote(rel: string): Promise<NoteMeta>
   unarchiveNote(rel: string): Promise<NoteMeta>
@@ -552,6 +562,16 @@ class RemoteBackend implements VaultBackend {
   prependToNote = async (rel: string, text: string): Promise<NoteMeta> =>
     (await this.rewrite(rel, (body) => prependToBody(body, text)))!
 
+  renameNoteWithin = async (
+    rel: string,
+    nextTitle: string,
+    nextPath: string,
+    rewriteLinksIn: string[]
+  ): Promise<NoteMeta | null> => {
+    // An older server ignores the limit and writes into every note that links here.
+    if ((await this.client.getCapabilities())?.supportsScopedNoteRename !== true) return null
+    return await this.client.renameNote(rel, nextTitle, { path: nextPath, rewriteLinksIn })
+  }
   renameNote = async (rel: string, nextTitle: string): Promise<NoteMeta> => {
     const meta = await this.client.renameNote(rel, nextTitle)
     await followRecordPageRename(this.databaseOps(), rel, meta)

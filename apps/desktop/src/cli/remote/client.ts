@@ -86,7 +86,10 @@ export class CliRemoteClient {
 
   /* --- reads --- */
 
-  getCapabilities(): Promise<{ supportsSymlinkMarks?: boolean } | null> {
+  getCapabilities(): Promise<{
+    supportsSymlinkMarks?: boolean
+    supportsScopedNoteRename?: boolean
+  } | null> {
     return this.get('/api/capabilities')
   }
 
@@ -226,8 +229,18 @@ export class CliRemoteClient {
     return this.post<NoteMeta>('/api/notes/create', { folder, title, subpath })
   }
 
-  renameNote(relPath: string, nextTitle: string): Promise<NoteMeta> {
-    return this.post<NoteMeta>('/api/notes/rename', { path: relPath, title: nextTitle })
+  /** `scope` holds the rename to one destination and to links in the notes it names.
+   *  Only a server with `supportsScopedNoteRename` reads it. */
+  renameNote(
+    relPath: string,
+    nextTitle: string,
+    scope?: { path: string; rewriteLinksIn: string[] }
+  ): Promise<NoteMeta> {
+    return this.post<NoteMeta>('/api/notes/rename', {
+      path: relPath,
+      title: nextTitle,
+      ...(scope ? { scope } : {})
+    })
   }
 
   moveNote(relPath: string, targetFolder: NoteFolder, targetSubpath: string): Promise<NoteMeta> {

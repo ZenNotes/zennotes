@@ -80,7 +80,7 @@ const UNMARKED_LINKS =
   'This ZenNotes server cannot share part of a vault: its listings do not mark links, so nothing is shared until the server is updated.'
 
 const REMOTE_RENAME =
-  'Renaming notes on a ZenNotes server is not available to an assistant that sees only part of the vault: the server rewrites links in every note, including ones this assistant cannot see.'
+  'Renaming notes is not available to an assistant that sees only part of the vault until this ZenNotes server is updated: the server rewrites links in every note, including ones this assistant cannot see.'
 
 const REMOTE_ASSET_LINKS =
   'Renaming or moving attachments on a ZenNotes server is not available to an assistant that sees only part of the vault: the server rewrites links in every note, including ones this assistant cannot see.'
@@ -939,17 +939,32 @@ export class ScopedBackend implements VaultBackend {
    * The new name must be one the client can see. This engine's rename does
    * not rewrite inbound links at all, so it never writes into a note the
    * client cannot see; zn rewrites links in the notes it can see only. A
-   * server rewrites inbound links in every note itself, so on a remote vault
-   * a client that sees part of it cannot rename.
+   * server rewrites inbound links itself, so it is given the notes this client
+   * sees, and one too old to hold to them is not asked.
    */
   renameNote = async (rel: string, nextTitle: string): Promise<NoteMeta> => {
     const meta = await this.noteFor(rel, 'write')
     this.keepRecordPage(meta)
     const v = await this.load()
-    const next = path.posix.join(path.posix.dirname(meta.path), `${sanitizeTitle(nextTitle)}.md`)
+    const title = sanitizeTitle(nextTitle)
+    // A server lists drawings as notes.
+    const ext = /\.excalidraw$/i.test(meta.path) ? '.excalidraw' : '.md'
+    const next = path.posix.join(path.posix.dirname(meta.path), `${title}${ext}`)
     if (!v.visible(next)) throw new Error('This assistant cannot give the note that name.')
     if (isMcpScopeRestricted(this.scope) && this.inner.kind === 'remote') {
-      throw new Error(REMOTE_RENAME)
+      // The view holds no note that is a link: a write to one lands in what it names.
+      const linking = v.notes.filter((note) => note.wikilinks.length > 0).map((note) => note.path)
+      let renamed: NoteMeta | null | undefined
+      try {
+        renamed = await this.inner.renameNoteWithin?.(meta.path, title, next, linking)
+      } catch (err) {
+        if (err instanceof RemoteRequestError && err.status === 409) {
+          throw new Error(`A note named "${title}" already exists in ${meta.folder}`)
+        }
+        throw err
+      }
+      if (!renamed) throw new Error(REMOTE_RENAME)
+      return renamed
     }
     return await this.inner.renameNote(meta.path, nextTitle)
   }

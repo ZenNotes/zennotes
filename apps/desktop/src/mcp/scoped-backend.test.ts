@@ -69,7 +69,7 @@ describe('every MCP tool has an access class', () => {
 })
 
 describe('a scoped client on a ZenNotes server', () => {
-  it('cannot rename, since the server would rewrite links in notes it cannot see', async () => {
+  it('cannot rename where the server would rewrite links in notes it cannot see', async () => {
     const backend = serverBacked()
     const rename = vi.spyOn(backend, 'renameNote')
     await expect(

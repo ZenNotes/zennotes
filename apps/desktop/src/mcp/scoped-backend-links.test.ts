@@ -128,6 +128,7 @@ describe('a scoped client on a server that answers like znserver', () => {
   /** What a read of a path no listing knows answers, by path. */
   let reads: Record<string, number>
   let posts: string[]
+  let renames: unknown[]
   /** What `/api/capabilities` answers, or the status it fails with. */
   let capabilities: Record<string, unknown> | number | null
 
@@ -141,6 +142,7 @@ describe('a scoped client on a server that answers like znserver', () => {
       'Projects/out/Made': 400
     }
     posts = []
+    renames = []
     capabilities = { supportsSymlinkMarks: true }
     server = createServer((req, res) => {
       const url = new URL(req.url ?? '/', 'http://x')
@@ -153,7 +155,19 @@ describe('a scoped client on a server that answers like znserver', () => {
         req.on('data', (chunk) => (raw += chunk))
         req.on('end', () => {
           posts.push(url.pathname)
-          const body = JSON.parse(raw || '{}') as { title?: string; subpath?: string }
+          const body = JSON.parse(raw || '{}') as {
+            title?: string
+            subpath?: string
+            scope?: { path: string }
+          }
+          if (url.pathname === '/api/notes/rename') {
+            renames.push(body)
+            if (body.title === 'Taken') {
+              res.writeHead(409)
+              return res.end('a note cannot take that name here')
+            }
+            return json(200, meta(body.scope?.path ?? `Projects/${body.title}.md`, ''))
+          }
           const rel = `${body.subpath}/${body.title}.md`
           json(200, meta(rel, ''))
         })
@@ -243,6 +257,41 @@ describe('a scoped client on a server that answers like znserver', () => {
       callTool('create_note', { folder: 'inbox', subpath: 'Projects/Fresh/Deeper', title: 'New' }, backend, SCOPE)
     ).resolves.toMatchObject({ path: 'Projects/Fresh/Deeper/New.md' })
     expect(posts).toEqual(['/api/notes/create'])
+  })
+
+  // ZenNotes/znserver#123
+  describe('renaming a note', () => {
+    const rename = (newTitle: string): Promise<unknown> =>
+      callTool('rename_note', { path: 'Projects/Plan.md', newTitle }, remote(baseUrl), SCOPE)
+
+    it('names the notes it sees with links, never a hidden one or a link', async () => {
+      capabilities = { supportsSymlinkMarks: true, supportsScopedNoteRename: true }
+      NOTES['Projects/Run.md'] = 'see [[Plan]]'
+      try {
+        await expect(rename('Plan a/b')).resolves.toMatchObject({ path: 'Projects/Plan a-b.md' })
+      } finally {
+        delete NOTES['Projects/Run.md']
+      }
+      expect(renames).toEqual([
+        {
+          path: 'Projects/Plan.md',
+          title: 'Plan a-b',
+          scope: { path: 'Projects/Plan a-b.md', rewriteLinksIn: ['Projects/Run.md'] }
+        }
+      ])
+    })
+
+    it('says a taken name is taken', async () => {
+      capabilities = { supportsSymlinkMarks: true, supportsScopedNoteRename: true }
+      await expect(rename('Taken')).rejects.toThrow(
+        new Error('A note named "Taken" already exists in inbox')
+      )
+    })
+
+    it('does not ask a server that would write into every note', async () => {
+      await expect(rename('Plan B')).rejects.toThrow('until this ZenNotes server is updated')
+      expect(renames).toEqual([])
+    })
   })
 
   // Only "nothing there" makes a path free, so a check that could not tell
