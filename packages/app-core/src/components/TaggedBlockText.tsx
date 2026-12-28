@@ -2,8 +2,8 @@ import { Fragment } from 'react'
 import type { TagBlock } from '@shared/tag-blocks'
 
 // A `#tag` token where the tag scanner would read one: at the start of the
-// text or after whitespace. The capture keeps the token in `split` output.
-const TAG_TOKEN_SPLIT_RE = /((?<=^|\s)#\p{L}[\p{L}\d_/-]*)/u
+// text or after whitespace. The captures keep both in `split` output.
+const TAG_TOKEN_SPLIT_RE = /(^|\s)(#\p{L}[\p{L}\d_/-]*)/u
 
 /** Split `text` around every case-insensitive occurrence of `needle`. */
 function splitOnMatch(text: string, needle: string): { text: string; match: boolean }[] {

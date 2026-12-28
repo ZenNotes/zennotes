@@ -14,6 +14,7 @@ import { syntaxTree } from '@codemirror/language'
 import type { EditorState } from '@codemirror/state'
 import katex from 'katex'
 import { mathRendererOf } from './cm-math-render'
+import { matchUnlessAfter } from './match-unless-after'
 
 interface LatexCommand {
   /** Command as typed, with the backslash: `\sum`. */
@@ -188,8 +189,7 @@ function codeContext(state: EditorState, pos: number): CodeContext {
  *  otherwise flip the parity and make the rest of the note read as math. */
 function countDelimiters(state: EditorState, from: number, text: string, re: RegExp): number {
   let count = 0
-  for (const match of text.matchAll(re)) {
-    if (match.index === undefined) continue
+  for (const match of matchUnlessAfter(text, re, /\\/)) {
     if (codeContext(state, from + match.index + 1)) continue
     count++
   }
@@ -205,15 +205,15 @@ export function isInMathContext(state: EditorState, pos: number): boolean {
     state,
     0,
     state.doc.sliceString(0, pos),
-    /(?<!\\)\$\$/g
+    /\$\$/g
   )
   if (blockFences % 2 === 1) return true
   const line = state.doc.lineAt(pos)
   const lineBefore = state.doc.sliceString(line.from, pos)
   // `$$` pairs on this line are block fences, already counted above.
   const singles =
-    countDelimiters(state, line.from, lineBefore, /(?<!\\)\$/g) -
-    2 * countDelimiters(state, line.from, lineBefore, /(?<!\\)\$\$/g)
+    countDelimiters(state, line.from, lineBefore, /\$/g) -
+    2 * countDelimiters(state, line.from, lineBefore, /\$\$/g)
   return singles % 2 === 1
 }
 
@@ -225,9 +225,9 @@ export function latexTokenBefore(
   const line = state.doc.lineAt(pos)
   const textBefore = state.doc.sliceString(line.from, pos)
   // `\left(` aside, commands are letters only; `\\` (row break) never matches.
-  const match = textBefore.match(/(?<!\\)\\([a-zA-Z]*)$/)
+  const match = textBefore.match(/(?:^|[^\\])(\\([a-zA-Z]*))$/)
   if (!match) return null
-  return { from: pos - match[0].length, query: match[1] }
+  return { from: pos - match[1].length, query: match[2] }
 }
 
 let cachedOptions: Completion[] | null = null

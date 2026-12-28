@@ -55,7 +55,7 @@ interface Marks {
 const INLINE_TAG = /^<(b|i|s|u|span)((?:\s+[\w-]+="[^"]*")*)\s*>/
 
 function closingIndex(text: string, from: number, tag: string): number {
-  const open = new RegExp(`<${tag}(?:\\s[^>]*)?(?<!/)>`, 'g')
+  const open = new RegExp(`<${tag}(?:\\s(?:[^>]*[^>/])?)?>`, 'g')
   const close = `</${tag}>`
   let depth = 1
   let at = from

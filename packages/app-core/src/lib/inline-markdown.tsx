@@ -37,6 +37,8 @@ const MAX_DEPTH = 12
 
 interface Matcher {
   re: RegExp
+  /** The first group is the character before the token, not part of it. */
+  lead?: true
   build: (m: RegExpExecArray, depth: number) => InlineToken
 }
 
@@ -78,8 +80,9 @@ const MATCHERS: Matcher[] = [
     build: (m, depth) => ({ type: 'strong', children: parseInline(m[1], depth + 1) })
   },
   {
-    re: /(?<![\w])__([^\s_](?:[^_]*?[^\s_])?)__(?![\w])/g,
-    build: (m, depth) => ({ type: 'strong', children: parseInline(m[1], depth + 1) })
+    re: /(^|\W)__([^\s_](?:[^_]*?[^\s_])?)__(?!\w)/g,
+    lead: true,
+    build: (m, depth) => ({ type: 'strong', children: parseInline(m[2], depth + 1) })
   },
   {
     re: /~~([^\s~](?:[^~]*?[^\s~])?)~~/g,
@@ -90,8 +93,9 @@ const MATCHERS: Matcher[] = [
     build: (m, depth) => ({ type: 'em', children: parseInline(m[1], depth + 1) })
   },
   {
-    re: /(?<![\w])_([^\s_](?:[^_]*?[^\s_])?)_(?![\w])/g,
-    build: (m, depth) => ({ type: 'em', children: parseInline(m[1], depth + 1) })
+    re: /(^|\W)_([^\s_](?:[^_]*?[^\s_])?)_(?!\w)/g,
+    lead: true,
+    build: (m, depth) => ({ type: 'em', children: parseInline(m[2], depth + 1) })
   }
 ]
 
@@ -127,7 +131,8 @@ function parseInline(input: string, depth: number): InlineToken[] {
       matcher.re.lastIndex = 0
       const m = matcher.re.exec(rest)
       if (!m) continue
-      if (!best || m.index < best.index) best = { index: m.index, matcher, m }
+      const index = m.index + (matcher.lead ? m[1].length : 0)
+      if (!best || index < best.index) best = { index, matcher, m }
       if (best.index === 0) break // nothing can start earlier than the start
     }
 
@@ -137,7 +142,7 @@ function parseInline(input: string, depth: number): InlineToken[] {
     }
     if (best.index > 0) pushText(tokens, rest.slice(0, best.index))
     tokens.push(best.matcher.build(best.m, depth))
-    rest = rest.slice(best.index + best.m[0].length)
+    rest = rest.slice(best.m.index + best.m[0].length)
   }
 
   return tokens

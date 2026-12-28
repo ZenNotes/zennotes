@@ -21,7 +21,9 @@ export function escapeMarkdownText(text: string): string {
   const paired = (out: string, mark: RegExp): string =>
     (out.match(mark) ?? []).length >= 2 ? out.replace(mark, '\\$&') : out
   return paired(paired(text.replace(/\\(?=[!-/:-@[-`{-~])/g, '\\\\'), /`/g), /\$/g)
-    .replace(/\*(?=\S)|(?<=\S)\*/g, '\\*')
+    .replace(/\*/g, (star, at: number, all: string) =>
+      /\S/.test(all.slice(Math.max(0, at - 1), at) + all.slice(at + 1, at + 2)) ? '\\*' : star
+    )
     .replace(/\[\[/g, '\\[\\[')
     .replace(/\[(?=[!^])/g, '\\[')
     .replace(/\](?=[([:])/g, '\\]')

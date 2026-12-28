@@ -23,6 +23,7 @@ import katex from 'katex'
 import type { MathRenderer } from '@shared/app-config'
 import { peekTypstMathSvg, renderTypstMathToSvg } from './typst-math-render'
 import { calloutGroupFor } from './callout-types'
+import { matchUnlessAfter } from './match-unless-after'
 import { numberLatexEquationEnvironments } from './latex-equation-numbering'
 
 /** Which typesetter the live-preview widgets use. Supplied by
@@ -48,8 +49,9 @@ const typstPreambleFacet = Facet.define<string, string>({
 
 // Inline `$…$`: a single dollar (not `$$`), opening not escaped or space-led,
 // closing not space-trailed. Mirrors remark-math so currency like `$5` is left
-// alone (see the inline-math handling in markdown.ts).
-const INLINE_MATH_RE = /(?<![\\$])\$(?!\s)(?!\$)((?:\\.|[^$\\])+?)(?<!\s)\$(?!\$)/g
+// alone (see the inline-math handling in markdown.ts). What stands before
+// the opening dollar is matchUnlessAfter's to check.
+const INLINE_MATH_RE = /\$(?!\s)(?!\$)((?:\\.|[^$\\])*(?:\\\S|[^\s$\\]))\$(?!\$)/g
 // Block `$$…$$`, shortest match, may span lines.
 const BLOCK_MATH_RE = /\$\$(?!\$)([\s\S]+?)\$\$/g
 /** Blockquote markers at the start of a line: `> `, `> > `, ` >`. */
@@ -313,9 +315,7 @@ function buildMathRender(state: EditorState): MathRenderValue {
   for (let n = 1; n <= doc.lines; n++) {
     const line = doc.line(n)
     if (!line.text.includes('$')) continue
-    INLINE_MATH_RE.lastIndex = 0
-    let im: RegExpExecArray | null
-    while ((im = INLINE_MATH_RE.exec(line.text)) !== null) {
+    for (const im of matchUnlessAfter(line.text, INLINE_MATH_RE, /[\\$]/)) {
       const inner = im[1]
       if (!inner.trim()) continue
       const from = line.from + im.index

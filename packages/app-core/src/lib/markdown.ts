@@ -37,6 +37,7 @@ import {
 } from './markdown-settings'
 import { detectCodeLanguage } from './code-language-detect'
 import { numberLatexEquationEnvironments } from './latex-equation-numbering'
+import { matchUnlessAfter } from './match-unless-after'
 
 /**
  * Remark plugin: `[[target]]` and `[[target|label]]` → link nodes
@@ -985,7 +986,7 @@ function remarkSourceLines() {
  * on each side with no whitespace immediately inside either delimiter. The
  * anchored form is tested against the raw `$…$` source token.
  */
-const STRICT_INLINE_MATH_RE = /^\$(?!\s)(?:\\.|[^$\\])*(?<!\s)\$$/
+const STRICT_INLINE_MATH_RE = /^\$(?!\s)(?:(?:\\.|[^$\\])*(?:\\\S|[^\s$\\]))?\$$/
 
 /**
  * Mid-line `$$…$$` with non-empty content, the shape remark-math parses as an
@@ -1214,15 +1215,19 @@ function escapeTableMathPipes(src: string): string {
   }
   // Inline math: opening `$` not escaped and not followed by space; closing `$`
   // not preceded by space. Mirrors remark-math so currency is not matched.
-  const mathSpan = /(?<!\\)\$(?!\s)((?:\\.|[^$\\])+?)(?<!\s)\$/g
+  const mathSpan = /\$(?!\s)((?:\\.|[^$\\])*(?:\\\S|[^\s$\\]))\$/g
   let changed = false
   const out = lines.map((line, i) => {
     if (!isTableRow[i] || !line.includes('$') || !line.includes('|')) return line
-    return line.replace(mathSpan, (whole, inner: string) => {
-      if (!inner.includes('|')) return whole
+    let escaped = ''
+    let from = 0
+    for (const span of matchUnlessAfter(line, mathSpan, /\\/)) {
+      if (!span[1].includes('|')) continue
       changed = true
-      return `$${inner.replace(/(?<!\\)\|/g, '\\|')}$`
-    })
+      escaped += `${line.slice(from, span.index)}$${span[1].replace(/\\?\|/g, '\\|')}$`
+      from = span.index + span[0].length
+    }
+    return escaped + line.slice(from)
   })
   return changed ? out.join('\n') : src
 }
