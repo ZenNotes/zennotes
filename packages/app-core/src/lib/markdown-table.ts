@@ -83,8 +83,11 @@ const ROW_MATH_RE = /\$(?!\s)((?:\\.|[^$\\])*(?:\\\S|[^\s$\\]))\$(?!\d)/g
  * apart in the middle of the formula (#319). The reading view runs a table's
  * rows through this before it parses them, and `splitRow` does the same, so
  * the table editor sees the cells the reader sees.
+ *
+ * `standIn` is what each pipe becomes. The note grammar passes a single
+ * character, so offsets in the result are offsets in the row.
  */
-export function escapeRowMathPipes(line: string): string {
+export function escapeRowMathPipes(line: string, standIn = '\\|'): string {
   if (!line.includes('$') || !line.includes('|')) return line
   let escaped = ''
   let from = 0
@@ -92,7 +95,7 @@ export function escapeRowMathPipes(line: string): string {
     if (!span[1].includes('|')) continue
     // A backslash takes the character after it along: `\|` is escaped already,
     // and in `\\|` the pipe follows a LaTeX line break.
-    const inner = span[1].replace(/\\.|\|/g, (m) => (m === '|' ? '\\|' : m))
+    const inner = span[1].replace(/\\.|\|/g, (m) => (m === '|' ? standIn : m))
     escaped += `${line.slice(from, span.index)}$${inner}$`
     from = span.index + span[0].length
   }

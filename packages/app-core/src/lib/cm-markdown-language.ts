@@ -78,6 +78,7 @@ import { styleTags, tags as t } from '@lezer/highlight'
 import { isFrontmatterFence } from '@shared/markdown-lines'
 import { resolveCodeLanguage } from './cm-code-languages'
 import { headingIndentGuard } from './cm-heading-indent-guard'
+import { escapeRowMathPipes } from './markdown-table'
 
 type ParseRange = { from: number; to: number }
 
@@ -313,6 +314,122 @@ export const singleDashParagraphs: MarkdownExtension = {
   ]
 }
 
+type BlockSpec = NonNullable<Exclude<MarkdownExtension, readonly unknown[]>['parseBlock']>[number]
+type LeafParser = NonNullable<ReturnType<NonNullable<BlockSpec['leaf']>>>
+type BlockContext = Parameters<NonNullable<BlockSpec['leaf']>>[0]
+type BlockElement = ReturnType<BlockContext['elt']>
+
+/** Lezer's own test for a table's delimiter row. */
+const TABLE_DELIMITER_RE = /^\|?(\s*:?-+:?\s*\|)+(\s*:?-+:?\s*)?$/
+
+/** Where the cells and the pipes of a table row are, with a pipe inside math
+ *  left in its cell. Otherwise it counts as Lezer does: the pipes at the two
+ *  ends of the row add no cell. */
+function tableRowParts(row: string): { cells: Array<[number, number]>; pipes: number[]; count: number } {
+  const text = escapeRowMathPipes(row, ' ')
+  const cells: Array<[number, number]> = []
+  const pipes: number[] = []
+  let count = 0
+  let from = 0
+  const endCell = (to: number, closed: boolean): void => {
+    const cell = text.slice(from, to)
+    if (cell.trim() !== '') {
+      const start = from + cell.length - cell.trimStart().length
+      cells.push([start, from + cell.trimEnd().length])
+      count++
+    } else if (closed && pipes.length > 0) {
+      count++
+    }
+  }
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '\\') i++
+    else if (text[i] === '|') {
+      endCell(i, true)
+      pipes.push(i)
+      from = i + 1
+    }
+  }
+  endCell(text.length, false)
+  return { cells, pipes, count }
+}
+
+function isMathHeader(header: string, delimiterRow: string): boolean {
+  return (
+    TABLE_DELIMITER_RE.test(delimiterRow) &&
+    tableRowParts(header).count === tableRowParts(delimiterRow).count
+  )
+}
+
+class MathHeaderTable implements LeafParser {
+  /** Null until the second line is seen, false when it makes this no table. */
+  private rows: BlockElement[] | false | null = null
+
+  nextLine(...[cx, line, leaf]: Parameters<LeafParser['nextLine']>): boolean {
+    const text = line.text.slice(line.pos)
+    const from = cx.lineStart + line.pos
+    if (this.rows === null) {
+      this.rows = isMathHeader(leaf.content, text) && [
+        this.row(cx, 'TableHeader', leaf.content, leaf.start),
+        cx.elt('TableDelimiter', from, from + text.length)
+      ]
+    } else if (this.rows) {
+      this.rows.push(this.row(cx, 'TableRow', text, from))
+    }
+    return false
+  }
+
+  finish(...[cx, leaf]: Parameters<LeafParser['finish']>): boolean {
+    if (!this.rows) return false
+    cx.addLeafElement(
+      leaf,
+      cx.elt('Table', leaf.start, leaf.start + leaf.content.length, this.rows)
+    )
+    return true
+  }
+
+  private row(cx: BlockContext, type: string, text: string, offset: number): BlockElement {
+    const { cells, pipes } = tableRowParts(text)
+    const parts = [
+      ...pipes.map((at) => cx.elt('TableDelimiter', offset + at, offset + at + 1)),
+      ...cells.map(([from, to]) =>
+        cx.elt(
+          'TableCell',
+          offset + from,
+          offset + to,
+          cx.parser.parseInline(text.slice(from, to), offset + from)
+        )
+      )
+    ].sort((a, b) => a.from - b.from)
+    return cx.elt(type, offset, offset + text.length, parts)
+  }
+}
+
+/**
+ * `| $P(A|B)$ | Note |` over a delimiter row of two columns is a table in the
+ * reading view, which keeps a pipe inside math in its cell. Lezer counts three
+ * header cells there, so the editor left the whole table as source. This runs
+ * after Lezer's table parser and takes only the headers that one turned down;
+ * the cells follow the rule the reading view and the table editor share
+ * (`escapeRowMathPipes`).
+ */
+export const mathHeaderTables: MarkdownExtension = {
+  parseBlock: [
+    {
+      name: 'MathHeaderTable',
+      after: 'Table',
+      leaf: (_cx, leaf) =>
+        leaf.content.includes('$') && leaf.content.includes('|') ? new MathHeaderTable() : null,
+      // A table ends the paragraph above it, unless that paragraph's first
+      // line could be a table's header itself (Lezer's own condition).
+      endLeaf: (cx, line, leaf) =>
+        line.text.includes('$') &&
+        line.text.includes('|') &&
+        !leaf.parsers.some((parser) => parser instanceof MathHeaderTable) &&
+        isMathHeader(line.text.slice(line.basePos), cx.peekLine())
+    }
+  ]
+}
+
 /** The markdown language the body is parsed with: GFM plus the vault's code
  *  fence languages. Its keymap is left off; `vimAwareMarkdownKeymap` adds
  *  the same bindings with Vim deference. */
@@ -320,7 +437,7 @@ const noteBody = markdown({
   base: markdownLanguage,
   codeLanguages: resolveCodeLanguage,
   addKeymap: false,
-  extensions: singleDashParagraphs
+  extensions: [singleDashParagraphs, mathHeaderTables]
 })
 
 export const noteLanguage = new Language(

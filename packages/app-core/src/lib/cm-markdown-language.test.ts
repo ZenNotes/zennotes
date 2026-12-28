@@ -363,3 +363,77 @@ describe('a lone dash under a line of text (#898)', () => {
     expect(nodes(list)).toContain('Paragraph[0,9]')
   })
 })
+
+describe('a raw pipe inside math in a table header', () => {
+  const HEADER = '| $P(A|B)$ | Note |'
+  const TABLE = `${HEADER}\n| --- | --- |\n| $|x|$ | two |`
+
+  /** The text of every table cell, in order. */
+  const cells = (doc: string): string[] => {
+    const out: string[] = []
+    parse(doc).tree.iterate({
+      enter: (node) => {
+        if (node.name === 'TableCell') out.push(doc.slice(node.from, node.to))
+      }
+    })
+    return out
+  }
+
+  it('is a table, with the formula in one cell', () => {
+    const all = nodes(parse(TABLE).tree)
+    expect(all).toContain(`Table[0,${TABLE.length}]`)
+    expect(all).toContain(`TableHeader[0,${HEADER.length}]`)
+    expect(cells(TABLE)).toEqual(['$P(A|B)$', 'Note', '$|x|$', 'two'])
+  })
+
+  it('ends a paragraph above it, as any table does', () => {
+    const all = nodes(parse(`Some text\n${TABLE}`).tree)
+    expect(all).toContain('Paragraph[0,9]')
+    expect(all).toContain(`Table[10,${10 + TABLE.length}]`)
+  })
+
+  it('works in a blockquote and in a list', () => {
+    const quoted = TABLE.replace(/^/gm, '> ')
+    expect(nodes(parse(quoted).tree)).toContain(`Table[2,${quoted.length}]`)
+    expect(cells(quoted)).toEqual(['$P(A|B)$', 'Note', '$|x|$', 'two'])
+    const listed = `- ${TABLE.replace(/\n/g, '\n  ')}`
+    expect(nodes(parse(listed).tree)).toContain(`Table[2,${listed.length}]`)
+  })
+
+  it('leaves every other table to the parser it had', () => {
+    const plain = (doc: string): string[] => {
+      const out: string[] = []
+      markdownLanguage.parser.parse(doc).iterate({
+        enter: (node) => {
+          if (node.name.startsWith('Table')) out.push(`${node.name}[${node.from},${node.to}]`)
+        }
+      })
+      return out
+    }
+    for (const doc of [
+      '| A | B |\n| --- | --- |\n| $P(A|B)$ | two |',
+      '| $P(A|B)$ | Note |\n| --- | --- | --- |\n| one | two | three |',
+      '| Widget $5 | $10 |\n| --- | --- |\n| 1 | 2 |',
+      '$P(A|B)$ and $x|y$\n\n| A | B |\n| --- | --- |'
+    ]) {
+      const tables = nodes(parse(doc).tree).filter((entry) => entry.startsWith('Table'))
+      expect(tables).toEqual(plain(doc))
+      expect(tables).not.toEqual([])
+    }
+  })
+
+  it('is not a table when the columns do not agree with the delimiter row', () => {
+    expect(names(parse(`${HEADER}\n| --- |\n| x |`).tree)).not.toContain('Table')
+    expect(names(parse(`${HEADER}\nplain text`).tree)).not.toContain('Table')
+  })
+
+  it('becomes one, and stops being one, as the delimiter row is typed and broken', () => {
+    let state = parse(`${HEADER}\n| --- | --- \n| x | y |`).state
+    expect(names(syntaxTree(state))).toContain('Table')
+    const at = state.doc.line(2).from
+    state = state.update({ changes: { from: at + 2, to: at + 5, insert: 'abc' } }).state
+    expect(names(ensureSyntaxTree(state, state.doc.length, 5000)!)).not.toContain('Table')
+    state = state.update({ changes: { from: at + 2, to: at + 5, insert: '---' } }).state
+    expect(names(ensureSyntaxTree(state, state.doc.length, 5000)!)).toContain('Table')
+  })
+})
