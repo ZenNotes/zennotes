@@ -18,7 +18,7 @@ cask "zennotes" do
   # The app ships its own electron auto-updater, so let it update in place
   # rather than having Homebrew flag it as outdated on every release.
   auto_updates true
-  depends_on macos: :monterey
+  depends_on macos: :ventura
 
   app "ZenNotes.app"
 

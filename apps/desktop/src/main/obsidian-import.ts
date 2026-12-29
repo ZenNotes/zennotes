@@ -6,7 +6,7 @@
  */
 import path from 'node:path'
 import { createHash } from 'node:crypto'
-import { app, BrowserWindow, dialog } from 'electron'
+import { app, BrowserWindow } from 'electron'
 import { NotionAbortError } from '@shared/notion-import/client'
 import { IPC } from '@shared/ipc'
 import type {
@@ -14,6 +14,7 @@ import type {
   ObsidianImportScan
 } from '@zennotes/bridge-contract/notion-import'
 import { isInside, runObsidianImport, scanObsidianVault } from './obsidian-import-run'
+import { showOpenDialog } from './open-dialog'
 import { folderRoot, listAssets, listNotes } from './vault'
 
 let source: string | null = null
@@ -44,7 +45,7 @@ export const obsidianImport = {
       properties: ['openDirectory'],
       buttonLabel: 'Choose Vault'
     }
-    const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options)
+    const result = await showOpenDialog(window, options)
     if (result.canceled || result.filePaths.length === 0) return null
     const picked = result.filePaths[0]
     if (root && (isInside(picked, root) || isInside(root, picked))) {

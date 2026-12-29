@@ -24,6 +24,7 @@ import { randomUUID } from "node:crypto";
 import { openAsBlob, promises as fsp, watch as watchPath } from "node:fs";
 import { homedir, hostname } from "node:os";
 import path from "node:path";
+import { showOpenDialog } from "./open-dialog";
 import {
   createTaskReminderScheduler,
   type TaskReminderScheduler,
@@ -1634,10 +1635,7 @@ async function openMarkdownFileViaDialog(
       { name: "All Files", extensions: ["*"] },
     ],
   };
-  const result =
-    parentWindow && !parentWindow.isDestroyed()
-      ? await dialog.showOpenDialog(parentWindow, options)
-      : await dialog.showOpenDialog(options);
+  const result = await showOpenDialog(parentWindow, options);
   if (result.canceled || result.filePaths.length === 0) return false;
   return await openMarkdownFileFromOS(path.resolve(result.filePaths[0]), false);
 }
@@ -2539,10 +2537,7 @@ async function openVaultInNewWindow(
       properties: ["openDirectory", "createDirectory"],
       buttonLabel: "Open Vault",
     };
-    const result =
-      parentWindow && !parentWindow.isDestroyed()
-        ? await dialog.showOpenDialog(parentWindow, options)
-        : await dialog.showOpenDialog(options);
+    const result = await showOpenDialog(parentWindow, options);
     if (result.canceled || result.filePaths.length === 0) return null;
     target = result.filePaths[0];
   }
@@ -4970,9 +4965,7 @@ function registerIpc(): void {
       properties: ["openDirectory", "createDirectory"],
       buttonLabel: "Open Vault",
     };
-    const result = win
-      ? await dialog.showOpenDialog(win, options)
-      : await dialog.showOpenDialog(options);
+    const result = await showOpenDialog(win, options);
     if (result.canceled || result.filePaths.length === 0) return null;
     return await setVault(result.filePaths[0]);
   });
@@ -5291,9 +5284,7 @@ function registerIpc(): void {
           { name: "All Files", extensions: ["*"] },
         ],
       };
-      const result = win
-        ? await dialog.showOpenDialog(win, options)
-        : await dialog.showOpenDialog(options);
+      const result = await showOpenDialog(win, options);
       if (result.canceled || result.filePaths.length === 0) return null;
       return await readWorkflowImportFile(result.filePaths[0]);
     },
@@ -6555,9 +6546,7 @@ function registerIpc(): void {
       properties: ["openDirectory", "createDirectory"],
       buttonLabel: "Save Skills Here",
     };
-    const result = win
-      ? await dialog.showOpenDialog(win, options)
-      : await dialog.showOpenDialog(options);
+    const result = await showOpenDialog(win, options);
     if (result.canceled || result.filePaths.length === 0) return null;
     return await exportAgentSkills(result.filePaths[0], AGENT_SKILLS_BUNDLE);
   });
@@ -6627,6 +6616,25 @@ function registerIpc(): void {
       event.returnValue = describeInstall();
     } catch {
       event.returnValue = null;
+    }
+  });
+  // The preload waits on these with sendSync. returnValue may be set after an
+  // await, but has to be set on every path or the page stays frozen.
+  ipcMain.on(IPC.CLIPBOARD_WRITE_TEXT_SYNC, async (event, text: unknown) => {
+    try {
+      assertTrustedIpcEvent(event);
+      await clipboard.writeText(String(text));
+      event.returnValue = true;
+    } catch {
+      event.returnValue = false;
+    }
+  });
+  ipcMain.on(IPC.CLIPBOARD_READ_TEXT_SYNC, async (event) => {
+    try {
+      assertTrustedIpcEvent(event);
+      event.returnValue = await clipboard.readText();
+    } catch {
+      event.returnValue = "";
     }
   });
   handle(IPC.CONFIG_SET, async (_event, next: AppConfigPortable) => {

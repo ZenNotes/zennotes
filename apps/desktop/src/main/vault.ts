@@ -346,6 +346,8 @@ export interface PersistedConfig {
    *  not in the portable config.toml: main needs it before any renderer runs,
    *  and whether a tray exists at all depends on this machine's desktop. */
   keepRunningInTray: boolean
+  /** Where the last Open dialog ended, the next one's starting point. */
+  lastOpenFolder?: string | null
 }
 
 export const DEFAULT_QUICK_CAPTURE_HOTKEY = 'CommandOrControl+Shift+Space'
@@ -514,7 +516,8 @@ function normalizePersistedConfig(value: unknown): PersistedConfig {
     quickCaptureHotkey,
     quickCapturePinned,
     cliAutoUpdate,
-    keepRunningInTray
+    keepRunningInTray,
+    lastOpenFolder: typeof candidate.lastOpenFolder === 'string' ? candidate.lastOpenFolder : null
   }
 }
 

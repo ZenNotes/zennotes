@@ -1,4 +1,4 @@
-import { clipboard, contextBridge, ipcRenderer, webUtils } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import path from 'node:path'
 import appPackage from '../../package.json'
 import type {
@@ -944,8 +944,14 @@ const api: ZenBridge = {
     ipcRenderer.invoke(IPC.RAYCAST_GET_STATUS),
   raycastInstall: (): Promise<RaycastExtensionStatus> =>
     ipcRenderer.invoke(IPC.RAYCAST_INSTALL),
-  clipboardWriteText: (text: string): void => clipboard.writeText(text),
-  clipboardReadText: (): string => clipboard.readText(),
+  // Electron 44 took the clipboard module out of preloads. These stay
+  // synchronous, as they were: a paste right after a copy sees the new text.
+  clipboardWriteText: (text: string): void => {
+    if (ipcRenderer.sendSync(IPC.CLIPBOARD_WRITE_TEXT_SYNC, text) !== true) {
+      throw new Error('Could not write to the clipboard.')
+    }
+  },
+  clipboardReadText: (): string => ipcRenderer.sendSync(IPC.CLIPBOARD_READ_TEXT_SYNC) as string,
   readPdfViewLocation: (frameName: string): Promise<PdfViewLocation | null> =>
     ipcRenderer.invoke(IPC.APP_PDF_VIEW_LOCATION, frameName),
   flashPdfLocation: (frameName: string, target: PdfFlashTarget): Promise<boolean> =>

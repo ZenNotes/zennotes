@@ -1,10 +1,14 @@
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { describe, expect, it } from 'vitest'
+import { parseUpdateInfo } from 'electron-updater/out/providers/Provider'
 import { PACKAGED_CLI_RUNTIME_PACKAGES } from '../../electron.vite.config'
 import desktopPackage from '../../package.json'
 
 const require = createRequire(import.meta.url)
+const { stampFeed } = require('../../scripts/stamp-mac-feed.cjs') as {
+  stampFeed: (feed: string) => string
+}
 
 interface ExtraResource {
   from: string
@@ -14,8 +18,8 @@ interface ExtraResource {
 
 describe('desktop packaging', () => {
   it('uses Electron and electron-builder releases with the current security fixes', () => {
-    expect(desktopPackage.devDependencies.electron).toBe('42.11.18')
-    expect(desktopPackage.build.electronVersion).toBe('42.11.18')
+    expect(desktopPackage.devDependencies.electron).toBe('44.13.3')
+    expect(desktopPackage.build.electronVersion).toBe('44.13.3')
     expect(desktopPackage.devDependencies['electron-builder']).toBe('26.18.0')
   })
 
@@ -30,6 +34,16 @@ describe('desktop packaging', () => {
     )
     expect(collector).toContain('if (child !== node)')
     expect(collector).toContain('if (ancestors.has(d))')
+  })
+
+  it('keeps Macs on macOS 12 from updating into an app that cannot open', () => {
+    // Electron 44 needs macOS 13, which is Darwin 22. This reads the feed the
+    // way the installed app's updater does.
+    const feed = stampFeed('version: 9.9.9\nfiles: []\nreleaseDate: 2026-12-29T00:00:00.000Z\n')
+    const info = parseUpdateInfo(feed, 'latest-mac.yml', new URL('https://example.com/latest-mac.yml'))
+    expect(info).toMatchObject({ version: '9.9.9', minimumSystemVersion: '22.0.0' })
+    expect(stampFeed(feed)).toBe(feed)
+    expect(desktopPackage.scripts['dist:mac']).toMatch(/electron-builder .* && node scripts\/stamp-mac-feed\.cjs$/)
   })
 
   it('starts the AppImage without FUSE 2', () => {

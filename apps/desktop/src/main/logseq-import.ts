@@ -5,7 +5,7 @@
  */
 import path from 'node:path'
 import { createHash } from 'node:crypto'
-import { app, BrowserWindow, dialog } from 'electron'
+import { app, BrowserWindow } from 'electron'
 import { NotionAbortError } from '@shared/notion-import/client'
 import { IPC } from '@shared/ipc'
 import type {
@@ -15,6 +15,7 @@ import type {
 } from '@zennotes/bridge-contract/notion-import'
 import { isInside } from './obsidian-import-run'
 import { LOGSEQ_IMPORT_FOLDER, runLogseqImport, scanLogseqGraph } from './logseq-import-run'
+import { showOpenDialog } from './open-dialog'
 import { folderRoot, listNotes } from './vault'
 
 let source: string | null = null
@@ -59,7 +60,7 @@ export const logseqImport = {
       properties: ['openDirectory'],
       buttonLabel: 'Choose Graph'
     }
-    const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options)
+    const result = await showOpenDialog(window, options)
     if (result.canceled || result.filePaths.length === 0) return null
     const picked = result.filePaths[0]
     if (root && (isInside(picked, root) || isInside(root, picked))) {

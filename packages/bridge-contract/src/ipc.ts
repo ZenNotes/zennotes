@@ -259,6 +259,8 @@ export const IPC = {
   RAYCAST_INSTALL: 'raycast:install',
   CONFIG_GET_SYNC: 'config:get-sync',
   APP_INSTALL_INFO_SYNC: 'app:install-info-sync',
+  CLIPBOARD_READ_TEXT_SYNC: 'clipboard:read-text-sync',
+  CLIPBOARD_WRITE_TEXT_SYNC: 'clipboard:write-text-sync',
   CONFIG_SET: 'config:set',
   CONFIG_GET_PATH: 'config:get-path',
   CONFIG_REVEAL: 'config:reveal',

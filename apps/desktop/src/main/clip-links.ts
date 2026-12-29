@@ -62,7 +62,7 @@ export interface ClipVaultIo {
 
 export interface ClipLinkDeps {
   loadConfig: () => Promise<ShareConfig>
-  readClipboard: () => string
+  readClipboard: () => string | Promise<string>
   /** The window that shows this vault, waiting for windows still opening to
    *  learn theirs; null when none does. */
   windowFor: (target: ShareTarget) => Promise<ClipWindow | null>
@@ -128,13 +128,13 @@ export function matchClipVaults(name: string, cfg: ShareConfig): ShareTarget[] {
 /** The text a request carries, or a sentence saying why there is none. */
 async function clipText(
   request: ClipLinkRequest,
-  readClipboard: () => string
+  readClipboard: ClipLinkDeps['readClipboard']
 ): Promise<{ text: string | null } | { problem: string }> {
   if (!request.body) return { text: null }
   if ('content' in request.body) return { text: request.body.content }
   let text: string
   try {
-    text = readClipboard()
+    text = await readClipboard()
   } catch {
     return { problem: NOT_ARRIVED }
   }

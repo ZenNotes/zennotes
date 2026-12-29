@@ -32,7 +32,7 @@
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "pack": "npm run build:prod && electron-builder --dir",
-    "dist:mac": "npm run build:prod && electron-builder --mac --publish never",
+    "dist:mac": "npm run build:prod && electron-builder --mac --publish never && node scripts/stamp-mac-feed.cjs",
     "dist:win": "npm run build:prod && electron-builder --win --publish never",
     "dist:win:arm64": "npm run build:prod && electron-builder --win --arm64 --publish never",
     "dist:linux": "npm run build:prod && node scripts/build-linux.cjs"
@@ -102,7 +102,7 @@
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.7.1",
-    "electron": "42.11.18",
+    "electron": "44.13.3",
     "electron-builder": "26.18.0",
     "electron-vite": "^3.1.0",
     "fflate": "^0.8.4",
@@ -215,7 +215,7 @@
         "mimeType": "text/markdown"
       }
     ],
-    "electronVersion": "42.11.18",
+    "electronVersion": "44.13.3",
     "electronUpdaterCompatibility": ">=2.16",
     "toolsets": {
       "appimage": "1.0.3"
