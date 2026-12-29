@@ -1,7 +1,7 @@
 {
   "name": "@zennotes/cloud-node",
   "private": true,
-  "version": "2.102.1",
+  "version": "2.103.0",
   "type": "module",
   "exports": {
     "./*": "./src/*.ts"
