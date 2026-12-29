@@ -96,6 +96,18 @@ describe('editor and preview typography rhythm', () => {
     )
   })
 
+  it('keeps a heading with its text and a picture at its own size in both exports', () => {
+    expect(stylesSource).toMatch(
+      /\.export-note-shell \.prose-zen :is\(h1, h2, h3, h4, h5, h6\)\s*\{[^}]*break-after:\s*avoid;/
+    )
+    expect(stylesSource).toMatch(
+      /\.export-note-shell img\s*\{[^}]*max-height:\s*9in;[^}]*object-fit:\s*contain;/
+    )
+    expect(stylesSource).toMatch(
+      /\.export-note-shell \.prose-zen \.local-image-embed-image\s*\{\s*width:\s*auto;\s*height:\s*auto;/
+    )
+  })
+
   it('indents an exported list by its widest number', () => {
     expect(stylesSource).toMatch(
       /\.export-note-shell \.prose-zen ol\s*\{\s*padding-left:\s*max\(1\.4em, var\(--z-export-number-chars, 3\) \* 1ch\);/

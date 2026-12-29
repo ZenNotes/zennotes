@@ -54,6 +54,25 @@ export function fitExportImageBoxes(root: ParentNode, pageHeight = Infinity): vo
 }
 
 /**
+ * `fitExportImageBoxes` for a page the browser prints itself: its window can
+ * have any width, so lay the note out at the paper's column while measuring.
+ */
+export function fitExportImageBoxesToPaper(
+  article: HTMLElement,
+  paper: { width: number; height: number }
+): void {
+  const { width, maxWidth, padding, boxSizing } = article.style
+  Object.assign(article.style, {
+    width: `${paper.width}px`,
+    maxWidth: 'none',
+    padding: '0px',
+    boxSizing: 'border-box'
+  })
+  fitExportImageBoxes(article, paper.height)
+  Object.assign(article.style, { width, maxWidth, padding, boxSizing })
+}
+
+/**
  * The Excalidraw embeds still drawing. A drawing is not an <img> when the
  * preview reports it has rendered: the preview mounts a React root in each
  * `[data-excalidraw-embed]` host, which loads the drawing bundle, reads the

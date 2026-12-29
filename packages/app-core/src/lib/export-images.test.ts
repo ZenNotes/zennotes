@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fitExportImageBoxes, settleExportImages } from './export-images'
+import { fitExportImageBoxes, fitExportImageBoxesToPaper, settleExportImages } from './export-images'
 
 // #769: the preview lazy-loads local images, so in the hidden export window an
 // image below the viewport never loaded and printed as an empty frame. The
@@ -229,5 +229,28 @@ describe('fitExportImageBoxes', () => {
     fitExportImageBoxes(document)
     expect(failed.style.height).toBe('0px')
     expect(hidden.style.height).toBe('400px')
+  })
+})
+
+describe('fitExportImageBoxesToPaper', () => {
+  it('measures at the paper column whatever the window width, then restores the layout', () => {
+    const article = document.createElement('article')
+    article.style.padding = '32px'
+    const img = document.createElement('img')
+    Object.defineProperties(img, { naturalWidth: { value: 700 }, naturalHeight: { value: 2200 } })
+    // As the browser lays it out: as wide as the article, with its height to match.
+    img.getBoundingClientRect = () => {
+      const width = parseFloat(article.style.width) || 300
+      return { width, height: (width * 2200) / 700 } as DOMRect
+    }
+    article.append(img)
+    document.body.append(article)
+
+    fitExportImageBoxesToPaper(article, { width: 682, height: 922 })
+
+    expect(parseFloat(img.style.width)).toBeCloseTo((922 * 700) / 2200)
+    expect(article.style.padding).toBe('32px')
+    expect(article.style.width).toBe('')
+    expect(article.style.maxWidth).toBe('')
   })
 })

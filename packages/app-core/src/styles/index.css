@@ -3589,6 +3589,49 @@ html[data-completed-task-style="gray-strikethrough"] .prose-zen li.task-list-ite
 .export-note-shell .prose-zen .local-asset-embed-video {
   max-height: 8.2in;
 }
+.export-note-shell .prose-zen :is(h1, h2, h3, h4, h5, h6) {
+  break-inside: avoid;
+  break-after: avoid;
+}
+.export-note-shell .local-image-embed,
+.export-note-shell img {
+  break-inside: avoid;
+}
+/* Keep tall (portrait) images within the printable page height so they
+   scale down proportionally instead of overflowing the page and being
+   clipped at the page boundary, since a single <img> can't paginate (#231).
+   Letter page height is 11in - 2 * 0.7in margins = 9.6in; cap a touch
+   under that to leave space for the image frame and caption. */
+.export-note-shell img {
+  max-width: 100%;
+  height: auto;
+  max-height: 9in;
+  object-fit: contain;
+}
+/* A standalone local image is rendered as a .local-image-embed figure
+   whose <img> carries width:100% (great on screen, fills the frame).
+   In export that stretches even a tiny image to the full content width,
+   and the max-height above then blows it up to a full page (#256, a
+   regression surfaced by #231). Here, size embeds to the image's
+   intrinsic dimensions instead (only ever scaling DOWN to fit the
+   content width or the page height) and shrink the frame/caption to
+   hug it. The .prose-zen prefix beats the shared (.prose-zen img-embed)
+   rule on specificity, though that one comes later in this file. */
+.export-note-shell .prose-zen .local-image-embed {
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+}
+.export-note-shell .prose-zen .local-image-embed-frame {
+  width: fit-content;
+  max-width: 100%;
+}
+.export-note-shell .prose-zen .local-image-embed-image {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 9in;
+}
 /* Room for a list's widest number, which the paper's margin would cut off
    (see `fitExportListNumbers`). */
 .export-note-shell .prose-zen ol {

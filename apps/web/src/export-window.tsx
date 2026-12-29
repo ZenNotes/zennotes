@@ -4,7 +4,8 @@ import type { AssetMeta, NoteContent, NoteMeta, VaultInfo } from '@shared/ipc'
 import { LazyPreview as Preview } from '@renderer/components/LazyPreview'
 import { useStore } from '@renderer/store'
 import { openExportCallouts } from '@renderer/lib/export-callouts'
-import { settleExportImages } from '@renderer/lib/export-images'
+import { fitExportGraphs } from '@renderer/lib/export-graphs'
+import { fitExportImageBoxesToPaper, settleExportImages } from '@renderer/lib/export-images'
 import { fitExportListNumbers } from '@renderer/lib/export-lists'
 import { settleExportVideos } from '@renderer/lib/export-videos'
 import { withExportTitle } from '@shared/export-title'
@@ -119,6 +120,10 @@ function applyExportPrefs(prefs: ExportPrefs): void {
   )
 }
 
+// The room inside the 0.7in page margins below, on Letter: the reader picks the
+// paper when printing, and A4 is taller and only slightly narrower.
+const PAPER_COLUMN_PX = { width: 7.1 * 96, height: 9.6 * 96 }
+
 function ExportNoteWindow({ notePath }: { notePath: string }): JSX.Element {
   const [note, setNote] = useState<NoteContent | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -172,6 +177,7 @@ function ExportNoteWindow({ notePath }: { notePath: string }): JSX.Element {
     didTriggerPrint.current = true
     openExportCallouts(document)
     fitExportListNumbers(document)
+    fitExportGraphs(document)
     // The preview defers images below the viewport, and Excalidraw drawings
     // become images only after they render; print only once every drawing
     // and image has loaded or failed (#769, #1078).
@@ -183,6 +189,8 @@ function ExportNoteWindow({ notePath }: { notePath: string }): JSX.Element {
     } catch {
       // Ignore font readiness failures and continue to print.
     }
+    const article = document.querySelector<HTMLElement>('[data-preview-content]')
+    if (article) fitExportImageBoxesToPaper(article, PAPER_COLUMN_PX)
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         window.print()
