@@ -55,11 +55,15 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
       },
       {
         title: 'Tables keep your text',
-        body: 'Editing a cell no longer removes text from other rows when a formula in the table contains a vertical bar, or when a row has more cells than the header.'
+        body: 'Editing a cell no longer removes text from other rows when a formula in the table contains a vertical bar, or when a row has more cells than the header. What you type is saved while you type.'
       },
       {
         title: 'Keys that look like keys',
         body: 'Write <kbd>Ctrl</kbd> in a note and the preview shows it as a keycap.'
+      },
+      {
+        title: 'PDFs that print whole',
+        body: 'Numbered lists keep their numbers, diagrams and cards are no longer cut by a page break, and buttons stay off the page.'
       }
     ]
   },
