@@ -47,6 +47,19 @@ export const CLOUD_ANNOUNCEMENT = {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: '2.104.0',
+    highlights: [
+      {
+        title: 'Assistants know when there is more',
+        body: 'When an AI assistant searches your notes and a limit leaves some out, ZenNotes now tells it so, and it can ask for the rest.'
+      },
+      {
+        title: 'A newer engine',
+        body: 'ZenNotes runs on Electron 44, which gets current security updates. On a Mac it needs macOS 13 or newer.'
+      }
+    ]
+  },
+  {
     version: '2.103.0',
     highlights: [
       {

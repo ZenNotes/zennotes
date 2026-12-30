@@ -34,7 +34,7 @@ All desktop installers are attached to each [GitHub Release](https://github.com/
 brew install --cask zennotes/tap/zennotes
 ```
 
-Or download the `.dmg` for your chip, open it, and drag **ZenNotes** to Applications. Builds are signed and notarized.
+Or download the `.dmg` for your chip, open it, and drag **ZenNotes** to Applications. Builds are signed and notarized. ZenNotes needs macOS 13 or newer; 2.103.0 is the last version for macOS 12.
 
 - Apple Silicon: `ZenNotes-<version>-mac-arm64.dmg`
 - Intel: `ZenNotes-<version>-mac-x64.dmg`
