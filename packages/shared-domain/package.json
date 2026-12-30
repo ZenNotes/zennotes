@@ -13,7 +13,7 @@
     "test:run": "vitest run"
   },
   "dependencies": {
-    "@scure/bip39": "2.4.0",
+    "@scure/bip39": "2.5.0",
     "@zennotes/bridge-contract": "*",
     "hash-wasm": "4.13.0",
     "lz-string": "^1.5.0"
