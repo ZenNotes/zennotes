@@ -274,6 +274,7 @@ import type {
 } from "@shared/databases";
 import { VaultWatcher } from "./watcher";
 import { WindowVaultRegistry } from "./window-vaults";
+import { windowFrameOptions } from "./window-frame";
 import { resolveKnownVaultRoot } from "./known-vault-root";
 import { registerEphemeralRoot, isEphemeralRoot } from "./ephemeral-vaults";
 import {
@@ -1733,6 +1734,7 @@ function openExternalFileWindow(absPath: string): void {
     minHeight: MIN_WINDOW_HEIGHT,
     show: false,
     autoHideMenuBar: true,
+    ...windowFrameOptions(),
     titleBarStyle: mac ? "hiddenInset" : "hidden",
     trafficLightPosition: { x: 16, y: 16 },
     ...(mac
@@ -2327,6 +2329,7 @@ async function createWindow(
     minHeight: MIN_WINDOW_HEIGHT,
     show: false,
     autoHideMenuBar: true,
+    ...windowFrameOptions(),
     titleBarStyle: mac ? "hiddenInset" : "hidden",
     trafficLightPosition: { x: 16, y: 16 },
     ...(mac
@@ -3393,6 +3396,7 @@ async function withExportWindow<T>(
     height: 1400,
     show: false,
     autoHideMenuBar: true,
+    ...windowFrameOptions(),
     titleBarStyle: mac ? "hiddenInset" : "hidden",
     trafficLightPosition: { x: 12, y: 12 },
     ...(mac
@@ -6767,6 +6771,7 @@ function openFloatingNoteWindow(relPath: string): void {
     minHeight: 320,
     show: false,
     autoHideMenuBar: true,
+    ...windowFrameOptions(),
     titleBarStyle: mac ? "hiddenInset" : "hidden",
     trafficLightPosition: { x: 12, y: 12 },
     ...(mac
@@ -6855,6 +6860,7 @@ async function ensureQuickCaptureWindow(): Promise<BrowserWindow> {
     ...(mac ? { type: "panel" } : {}),
     show: false,
     frame: false,
+    ...windowFrameOptions(),
     titleBarStyle: mac ? "hiddenInset" : "hidden",
     trafficLightPosition: { x: 12, y: 12 },
     autoHideMenuBar: true,
