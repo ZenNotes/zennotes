@@ -144,7 +144,8 @@ beforeAll(async () => {
             }
           })
         }
-        return send(matches)
+        // As the server does: 200 unless the client asks for more.
+        return send(matches.slice(0, Number(url.searchParams.get('limit') ?? 200)))
       }
       case 'POST /api/notes/write': {
         const payload = await readJsonBody(req) as { path: string; body: string }
@@ -254,7 +255,13 @@ describe('RemoteBackend — reads', () => {
     expect(vault.requests.at(-1)?.auth).toBeNull()
   })
 
-  it('applies --limit itself, since the search route has no limit parameter', async () => {
+  it('asks the server for more than its default when the limit is higher', async () => {
+    vault.notes.set('inbox/Long.md', 'heron\n'.repeat(250))
+    expect(await remote().searchText('heron', 240)).toHaveLength(240)
+    expect(await remote().searchText('heron', Number.MAX_SAFE_INTEGER)).toHaveLength(250)
+  })
+
+  it('applies a lower --limit itself', async () => {
     const matches = await remote().searchText('a', 1)
     expect(matches).toHaveLength(1)
     expect(vault.requests.at(-1)?.url).toBe('/api/search/text')

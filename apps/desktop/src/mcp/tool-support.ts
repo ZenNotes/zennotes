@@ -32,6 +32,28 @@ export class RawToolResult {
 }
 
 /**
+ * A list a limit stopped early. The list is sent as it always was, and the note after
+ * it, in a text of its own: without one, twenty results of thirty read as all there
+ * are (#1208). Mirrors `cutShort` in ZenNotes/tui's internal/mcp.
+ */
+export class CutShortList {
+  constructor(
+    readonly list: unknown[],
+    readonly note: string
+  ) {}
+}
+
+/** The first `limit` items, with a note when that left something out. */
+export function limited<T>(items: T[], limit: number, what: string): T[] | CutShortList {
+  const kept = items.slice(0, limit)
+  if (kept.length === items.length) return kept
+  return new CutShortList(
+    kept,
+    `Only ${kept.length} of ${items.length} ${what} are listed. Pass a higher limit for the rest.`
+  )
+}
+
+/**
  * Arguments as they will be stored. JSON can carry half a surrogate pair, which a
  * file name turns into U+FFFD on the way to disk, while `encodeURIComponent` refuses
  * it outright: the note was written and the answer, which links to it, was

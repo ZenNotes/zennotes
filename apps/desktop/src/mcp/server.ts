@@ -48,6 +48,8 @@ import {
   optionalNumber,
   optionalString,
   optionalStringArray,
+  CutShortList,
+  limited,
   RawToolResult,
   requireFolder,
   requireString,
@@ -244,7 +246,7 @@ const TOOLS: ToolDef[] = [
       }
       if (since != null) notes = notes.filter((n) => n.updatedAt >= since)
       notes.sort((a, b) => b.updatedAt - a.updatedAt)
-      return notes.slice(0, limit)
+      return limited(notes, limit, 'matching notes')
     }
   },
   {
@@ -561,15 +563,26 @@ const TOOLS: ToolDef[] = [
         type: 'object',
         properties: {
           query: { type: 'string' },
-          limit: { type: 'number' }
+          limit: {
+            type: 'number',
+            description: 'Cap the number of matching lines returned. Default: 80.'
+          }
         },
         required: ['query']
       }
     },
     handler: async (args, backend) => {
       const query = requireString(args, 'query')
-      const limit = optionalNumber(args, 'limit') ?? 80
-      return await backend.searchText(query, limit)
+      const asked = optionalNumber(args, 'limit') ?? 80
+      const limit = asked <= 0 ? 80 : asked
+      // One match past the limit tells that there are more, without reading the
+      // rest of the vault.
+      const matches = await backend.searchText(query, limit + 1)
+      if (matches.length <= limit) return matches
+      return new CutShortList(
+        matches.slice(0, limit),
+        `Only the first ${limit} matching lines are listed, and there are more. Pass a higher limit for the rest.`
+      )
     }
   },
   {
@@ -581,7 +594,10 @@ const TOOLS: ToolDef[] = [
         type: 'object',
         properties: {
           query: { type: 'string' },
-          limit: { type: 'number' }
+          limit: {
+            type: 'number',
+            description: 'Cap the number of notes returned, the last updated first. Default: 20.'
+          }
         },
         required: ['query']
       }
@@ -590,10 +606,10 @@ const TOOLS: ToolDef[] = [
       const needle = requireString(args, 'query').toLowerCase()
       const limit = optionalNumber(args, 'limit') ?? 20
       const all = await backend.listNotes()
-      return all
+      const matches = all
         .filter((n) => n.folder !== 'trash' && n.title.toLowerCase().includes(needle))
         .sort((a, b) => b.updatedAt - a.updatedAt)
-        .slice(0, limit)
+      return limited(matches, limit, 'matching notes')
     }
   },
   {
@@ -605,7 +621,10 @@ const TOOLS: ToolDef[] = [
         type: 'object',
         properties: {
           tag: { type: 'string' },
-          limit: { type: 'number' }
+          limit: {
+            type: 'number',
+            description: 'Cap the number of notes returned, the last updated first. Default: 200.'
+          }
         },
         required: ['tag']
       }
@@ -614,12 +633,12 @@ const TOOLS: ToolDef[] = [
       const raw = requireString(args, 'tag').replace(/^#/, '').toLowerCase()
       const limit = optionalNumber(args, 'limit') ?? 200
       const all = outsideTemplateFolder(await backend.listNotes(), await backend.templateFolder())
-      return all
+      const matches = all
         .filter(
           (n) => n.folder !== 'trash' && n.tags.map((t) => t.toLowerCase()).includes(raw)
         )
         .sort((a, b) => b.updatedAt - a.updatedAt)
-        .slice(0, limit)
+      return limited(matches, limit, 'matching notes')
     }
   },
   {
@@ -1301,11 +1320,14 @@ export async function runMcpServer(options: McpServerOptions = {}): Promise<void
       )
       // A tool that answers with more than text (read_asset) builds its own.
       if (result instanceof RawToolResult) return { content: result.content }
+      const cut = result instanceof CutShortList ? result : null
       const payload =
-        typeof result === 'string' ? result : JSON.stringify(result, null, 2)
+        typeof result === 'string' ? result : JSON.stringify(cut ? cut.list : result, null, 2)
       // Only now can the assistant be told, so only now does the session move.
       if (move) await vaults.finishMove(move)
-      return { content: [{ type: 'text', text: payload }] }
+      const content = [{ type: 'text' as const, text: payload }]
+      if (cut) content.push({ type: 'text', text: cut.note })
+      return { content }
     } catch (err) {
       // No vault resolved: what failed names its location, which a scoped client
       // is not told. The same message went to stderr when the server started.

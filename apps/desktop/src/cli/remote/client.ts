@@ -120,8 +120,11 @@ export class CliRemoteClient {
     return this.get<NoteContent>(`/api/notes/read?path=${encodeURIComponent(relPath)}`)
   }
 
-  searchText(query: string): Promise<VaultTextSearchMatch[]> {
+  /** Without a limit a server answers with its default; one older than 2.83
+   *  ignores the limit. */
+  searchText(query: string, limit?: number): Promise<VaultTextSearchMatch[]> {
     const params = new URLSearchParams({ q: query, backend: 'auto' })
+    if (limit) params.set('limit', String(limit))
     return this.get<VaultTextSearchMatch[]>(`/api/search/text?${params.toString()}`)
   }
 

@@ -620,11 +620,13 @@ class RemoteBackend implements VaultBackend {
   deleteFolder = (folder: NoteFolder, subpath: string): Promise<void> =>
     this.client.deleteFolder(folder, subpath)
 
-  /** The server's search route has no limit parameter, so the cap is applied
-   *  here. It also runs the server's own engine (ripgrep when available)
-   *  rather than the CLI's scan, so ordering can differ from a local vault. */
+  /** The server stops at 200 matches unless told otherwise, and refuses to go
+   *  past 50000, so more is asked for only when wanted. It runs its own engine
+   *  (ripgrep when available) rather than the CLI's scan, so ordering can
+   *  differ from a local vault. */
   searchText = async (query: string, limit: number): Promise<VaultTextSearchMatch[]> => {
-    const matches = await this.client.searchText(query)
+    const ask = limit > 200 ? Math.min(Math.trunc(limit), 50000) : undefined
+    const matches = await this.client.searchText(query, ask)
     return matches.slice(0, limit)
   }
 
