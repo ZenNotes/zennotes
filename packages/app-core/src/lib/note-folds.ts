@@ -1,4 +1,4 @@
-import { ensureSyntaxTree, foldEffect, foldState, foldedRanges, unfoldEffect } from '@codemirror/language'
+import { foldEffect, foldState, foldedRanges, forceParsing, unfoldEffect } from '@codemirror/language'
 import { Annotation, type EditorState, type Transaction } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
 import { foldRangeAtLine } from './cm-heading-fold'
@@ -85,9 +85,6 @@ export function locateSavedFold(state: EditorState, saved: SavedFold): number | 
  *  already has. Lines that moved are found by their text. */
 export function foldRangesFor(state: EditorState, saved: readonly SavedFold[]): FoldRange[] {
   if (saved.length === 0) return []
-  // List items, callouts and code blocks are found in the syntax tree, which
-  // a note that just arrived has not finished parsing.
-  ensureSyntaxTree(state, state.doc.length, 200)
   const out = new Map<string, FoldRange>()
   const taken = new Set<number>()
   for (const fold of saved) {
@@ -104,6 +101,12 @@ export function foldRangesFor(state: EditorState, saved: readonly SavedFold[]): 
 /** Fold `saved` back onto the note `view` shows. True when anything folded. */
 export function restoreNoteFolds(view: EditorView, saved: readonly SavedFold[] | null): boolean {
   if (!saved || saved.length === 0) return false
+  // List items, callouts and code blocks are found in the syntax tree, and a
+  // note that just arrived is parsed only for its first few thousand
+  // characters. `ensureSyntaxTree` is not enough: it finishes the parse, but
+  // `syntaxTree(state)` keeps the tree the state was made with until the next
+  // transaction.
+  forceParsing(view, view.state.doc.length, 200)
   const ranges = foldRangesFor(view.state, saved)
   if (ranges.length === 0) return false
   view.dispatch({

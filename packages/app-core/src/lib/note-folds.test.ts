@@ -108,6 +108,24 @@ describe('restoreNoteFolds', () => {
     expect(foldedSpans(grown.state)).toEqual(['3-8'])
   })
 
+  // An editor opens with the first 3,000 characters parsed, and lists, callouts
+  // and code blocks are found in the syntax tree.
+  it.each([
+    ['a list item', '- parent\n  - child'],
+    ['a callout', '> [!note]- Title\n> body'],
+    ['a code block', '```js\nlet a = 1\nlet b = 2\n```']
+  ])('folds %s far down a long note', (_name, block) => {
+    const filler = Array.from({ length: 300 }, (_, i) => `Paragraph ${i} with some *text*.\n`).join('\n')
+    const doc = `${filler}\n${block}\n\nlast line`
+    const line = filler.split('\n').length + 1
+    const second = makeView(doc)
+    expect(second.state.doc.line(line).from).toBeGreaterThan(3000)
+
+    expect(restoreNoteFolds(second, [{ line, text: block.split('\n')[0] }])).toBe(true)
+    const last = line + block.split('\n').length - 1
+    expect(foldedSpans(second.state)).toEqual([`${line}-${last}`])
+  })
+
   it('drops a fold whose line is gone', () => {
     const view = makeView(NOTE)
     foldLine(view, 3)

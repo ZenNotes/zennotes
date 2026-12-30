@@ -54,6 +54,10 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
         body: 'When an AI assistant searches your notes and a limit leaves some out, ZenNotes now tells it so, and it can ask for the rest.'
       },
       {
+        title: 'Folds stay folded',
+        body: 'A list, callout or code block you folded in a longer note stays folded after you restart ZenNotes.'
+      },
+      {
         title: 'A newer engine',
         body: 'ZenNotes runs on Electron 44, which gets current security updates. On a Mac it needs macOS 13 or newer.'
       }
