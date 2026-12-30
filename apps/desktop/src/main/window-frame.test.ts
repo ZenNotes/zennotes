@@ -14,6 +14,6 @@ describe('windowFrameOptions', () => {
     const source = readFileSync(path.join(__dirname, 'index.ts'), 'utf8')
     const frameless = source.match(/titleBarStyle:/g) ?? []
     expect(frameless.length).toBeGreaterThan(0)
-    expect(source.match(/\.\.\.windowFrameOptions\(\),\n\s+titleBarStyle:/g)).toHaveLength(frameless.length)
+    expect(source.match(/\.\.\.windowFrameOptions\(\),\r?\n\s+titleBarStyle:/g)).toHaveLength(frameless.length)
   })
 })
