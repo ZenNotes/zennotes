@@ -65,3 +65,13 @@ describe('the table in the editor, where nothing can hover', () => {
     )
   })
 })
+
+describe('the fold arrow beside a list, where nothing can hover', () => {
+  it('folds on the first tap, in the editor and the reading view', () => {
+    // Same trap as the table: the first tap only brought the arrow into view.
+    const reveals = /[^{}]*-list-fold[^{}]*:hover[^{}]*\{[^}]*opacity:\s*1[^}]*\}/g
+    const { inside, outside } = splitMedia(CAN_HOVER)
+    expect(inside.match(reveals)).toHaveLength(2)
+    expect(outside.match(reveals)).toBeNull()
+  })
+})

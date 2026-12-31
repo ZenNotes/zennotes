@@ -5800,7 +5800,9 @@ html[data-completed-task-style="gray-strikethrough"] .prose-zen li.task-list-ite
  * checkbox at any nesting depth and never shifts the text. The anchor is
  * boxed and aligned like .cm-task-checkbox, so the arrow centres on the
  * checkbox it sits beside. Revealed like the heading arrow: on line hover,
- * on the caret line, and while folded. */
+ * on the caret line, and while folded. The hover rules apply only where
+ * something can hover: iOS spends the first tap on whatever :hover brings
+ * into view, so a list took two taps to fold. */
 .cm-list-fold-anchor {
   position: relative;
   display: inline-block;
@@ -5836,15 +5838,19 @@ html[data-completed-task-style="gray-strikethrough"] .prose-zen li.task-list-ite
     color 120ms ease,
     background-color 120ms ease;
 }
-.cm-editor .cm-line:hover .cm-list-fold-arrow,
 .cm-editor .cm-activeLine .cm-list-fold-arrow,
-.cm-list-fold-arrow:hover,
 .cm-list-fold-arrow.is-folded {
   opacity: 1;
 }
-.cm-list-fold-arrow:hover {
-  color: theme("colors.ink.900");
-  background: rgb(var(--z-bg-2));
+@media (hover: hover) and (pointer: fine) {
+  .cm-editor .cm-line:hover .cm-list-fold-arrow,
+  .cm-list-fold-arrow:hover {
+    opacity: 1;
+  }
+  .cm-list-fold-arrow:hover {
+    color: theme("colors.ink.900");
+    background: rgb(var(--z-bg-2));
+  }
 }
 .cm-list-fold-arrow.is-folded {
   color: rgb(var(--z-accent));
@@ -5979,14 +5985,19 @@ html[data-completed-task-style="gray-strikethrough"] .prose-zen li.task-list-ite
 .prose-zen li.task-list-item > .prose-list-fold-arrow {
   left: -20px;
 }
-.prose-zen li.prose-list-foldable:hover:not(:has(li:hover)) > .prose-list-fold-arrow,
-.prose-zen .prose-list-fold-arrow:hover,
 .prose-zen .prose-list-fold-arrow.is-folded {
   opacity: 1;
 }
-.prose-zen .prose-list-fold-arrow:hover {
-  color: theme("colors.ink.900");
-  background: rgb(var(--z-bg-2));
+/* Hover only where something can hover, as in the editor above. */
+@media (hover: hover) and (pointer: fine) {
+  .prose-zen li.prose-list-foldable:hover:not(:has(li:hover)) > .prose-list-fold-arrow,
+  .prose-zen .prose-list-fold-arrow:hover {
+    opacity: 1;
+  }
+  .prose-zen .prose-list-fold-arrow:hover {
+    color: theme("colors.ink.900");
+    background: rgb(var(--z-bg-2));
+  }
 }
 .prose-zen .prose-list-fold-arrow.is-folded {
   color: rgb(var(--z-accent));
