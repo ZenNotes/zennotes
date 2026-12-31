@@ -851,7 +851,7 @@ function extractTags(body: string): string[] {
 
   const markdownBody = body.replace(FRONTMATTER_RE, '')
   const stripped = stripCodeContent(markdownBody)
-  const matches = stripped.match(/(?:^|\s)#(\p{L}[\p{L}\d_/-]*)/gu) || []
+  const matches = stripped.match(/(?:^|\s)#(\p{L}[\p{L}\p{M}\p{Join_C}\d_/-]*)/gu) || []
   for (const m of matches) seen.add(m.trim().slice(1))
   return [...seen]
 }
@@ -2318,7 +2318,7 @@ const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/
 const INLINE_DUE_RE = /(?:^|\s)due:\s*(\S+)/i
 const INLINE_PRIORITY_RE = /(?:^|\s)!(high|med|medium|low|h|m|l)\b/i
 const INLINE_WAITING_RE = /(?:^|\s)@waiting\b/i
-const INLINE_TAG_RE = /(?:^|\s)#([\p{L}\d][\p{L}\d/_-]*)/gu
+const INLINE_TAG_RE = /(?:^|\s)#([\p{L}\d][\p{L}\p{M}\p{Join_C}\d/_-]*)/gu
 
 function unquote(v: string): string {
   const trimmed = v.trim()

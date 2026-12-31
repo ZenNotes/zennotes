@@ -396,10 +396,10 @@ function setFrontmatterField(before: string, field: string, value: string): stri
 
 /** Same shape the vault's extractor recognizes: a letter in any script (#205)
  *  then letters, digits, `_`, `-` or `/`. */
-const INLINE_TAG_RE = /^\p{L}[\p{L}\d_/-]*$/u
+const INLINE_TAG_RE = /^\p{L}[\p{L}\p{M}\p{Join_C}\d_/-]*$/u
 
 /** `(^|whitespace)#tag`, capturing the boundary so we know where the tag starts. */
-const TAG_PATTERN = '(^|\\s)#(\\p{L}[\\p{L}\\d_/-]*)'
+const TAG_PATTERN = '(^|\\s)#(\\p{L}[\\p{L}\\p{M}\\p{Join_C}\\d_/-]*)'
 
 interface TagHit {
   line: number

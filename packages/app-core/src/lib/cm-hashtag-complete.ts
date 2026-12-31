@@ -32,7 +32,7 @@ function hashtagMatch(context: CompletionContext): { from: number; query: string
   const { state, pos } = context
   const line = state.doc.lineAt(pos)
   const before = state.doc.sliceString(line.from, pos)
-  const m = before.match(/(?:^|\s)(#[\p{L}\d_/-]*)$/u)
+  const m = before.match(/(?:^|\s)(#[\p{L}\p{M}\p{Join_C}\d_/-]*)$/u)
   if (!m) return null
   const token = m[1] // includes the leading '#'
   return { from: pos - token.length, query: token.slice(1) }

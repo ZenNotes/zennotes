@@ -753,6 +753,57 @@ it("rejects rename during a closed-note tag rewrite and blocks a new tag rewrite
   expect(await renaming).toBe("completed");
 });
 
+it("renames a tag without cutting a longer word at its vowel sign", async () => {
+  const s = await publicSetup();
+  s.files.set("inbox/Other.md", "#क plan #काम today\n");
+  s.useStore.setState({
+    notes: s.useStore
+      .getState()
+      .notes.map((note) =>
+        note.path === "inbox/Other.md" ? { ...note, tags: ["क", "काम"] } : note,
+      ),
+    noteContents: {},
+    noteDirty: {},
+    activeNote: null,
+  });
+  await s.useStore.getState().renameTag("क", "work");
+  expect(s.files.get("inbox/Other.md")).toBe("#work plan #काम today\n");
+});
+
+it("leaves a ~~~ code block alone when renaming a tag", async () => {
+  const s = await publicSetup();
+  s.files.set("inbox/Other.md", "#old\n\n~~~sh\necho #old\n~~~\n");
+  s.useStore.setState({
+    notes: s.useStore
+      .getState()
+      .notes.map((note) =>
+        note.path === "inbox/Other.md" ? { ...note, tags: ["old"] } : note,
+      ),
+    noteContents: {},
+    noteDirty: {},
+    activeNote: null,
+  });
+  await s.useStore.getState().renameTag("old", "new");
+  expect(s.files.get("inbox/Other.md")).toBe("#new\n\n~~~sh\necho #old\n~~~\n");
+});
+
+it("renames a frontmatter tag along with the inline ones", async () => {
+  const s = await publicSetup();
+  s.files.set("inbox/Other.md", "---\ntags: [old]\n---\ntext #old\n");
+  s.useStore.setState({
+    notes: s.useStore
+      .getState()
+      .notes.map((note) =>
+        note.path === "inbox/Other.md" ? { ...note, tags: ["old"] } : note,
+      ),
+    noteContents: {},
+    noteDirty: {},
+    activeNote: null,
+  });
+  await s.useStore.getState().renameTag("old", "new");
+  expect(s.files.get("inbox/Other.md")).toBe("---\ntags: [new]\n---\ntext #new\n");
+});
+
 it("keeps the rename registered until final backlink saves finish", async () => {
   const s = await publicSetup(),
     gate = deferred();

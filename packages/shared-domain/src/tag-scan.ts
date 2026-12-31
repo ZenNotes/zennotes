@@ -22,7 +22,7 @@
 import { FRONTMATTER_BLOCK_RE, frontmatterTags } from './frontmatter'
 
 /** An inline `#tag`. Global, so callers reset `lastIndex` or use `matchAll`. */
-export const INLINE_TAG_RE = /(?:^|\s)#(\p{L}[\p{L}\d_/-]*)/gu
+export const INLINE_TAG_RE = /(?:^|\s)#(\p{L}[\p{L}\p{M}\p{Join_C}\d_/-]*)/gu
 
 export function extractTags(body: string): string[] {
   const seen = new Set<string>()
@@ -49,11 +49,19 @@ export function extractTags(body: string): string[] {
 export function stripCodeContent(body: string): string {
   if (!body.includes('`') && !body.includes('~')) return body
   const lines = body.split('\n')
+  const fenced = fencedLines(lines)
+  return lines
+    .map((line, i) => (fenced[i] ? ' ' : line))
+    .join('\n')
+    .replace(/`[^`\n]*`/g, ' ')
+}
+
+/** Which lines belong to a fenced code block, the fence lines included. */
+export function fencedLines(lines: readonly string[]): boolean[] {
   let inFence = false
   let fenceChar = ''
   let fenceLen = 0
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i] as string
+  return lines.map((line) => {
     // `.` never matches `\r`, so the `\r?` is what lets a CRLF-saved fence line match.
     const m = /^[ \t]*(`{3,}|~{3,})(.*)\r?$/.exec(line)
     if (m) {
@@ -66,16 +74,13 @@ export function stripCodeContent(body: string): string {
           inFence = true
           fenceChar = char
           fenceLen = marker.length
-          lines[i] = ' '
-          continue
+          return true
         }
       } else if (char === fenceChar && marker.length >= fenceLen && rest.trim() === '') {
         inFence = false
-        lines[i] = ' '
-        continue
+        return true
       }
     }
-    if (inFence) lines[i] = ' '
-  }
-  return lines.join('\n').replace(/`[^`\n]*`/g, ' ')
+    return inFence
+  })
 }
