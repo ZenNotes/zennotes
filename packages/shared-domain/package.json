@@ -1,7 +1,7 @@
 {
   "name": "@zennotes/shared-domain",
   "private": true,
-  "version": "2.104.0",
+  "version": "2.105.0",
   "type": "module",
   "exports": {
     "./*": "./src/*.ts"
