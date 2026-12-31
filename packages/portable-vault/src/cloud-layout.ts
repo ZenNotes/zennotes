@@ -124,13 +124,13 @@ export async function reconcileLayoutForCloudJoin(
       await vault.fs.rmdir(inboxDir).catch(() => {})
     }
   } else {
-    await vault.fs.mkdir(inboxDir).catch(() => {})
     const entries = await vault.fs.readdir('').catch(() => [])
     for (const entry of entries) {
       const lower = entry.name.toLowerCase()
       if (lower.startsWith('.') || blocked.has(lower)) continue
       if (entry.type === 'file' && !isMarkdownPath(entry.name)) continue
       if ((await vault.fs.statOrNull(`${inboxDir}/${entry.name}`)) !== null) continue
+      await vault.fs.mkdir(inboxDir).catch(() => {})
       await vault.fs
         .rename(entry.name, `${inboxDir}/${entry.name}`)
         .then(() => {

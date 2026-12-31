@@ -6,7 +6,7 @@ import {
   getVaultSettings,
   listNotes,
   migrateLegacyDatabases,
-  migrateLooseAssets,
+  migrateLegacyAttachments,
   readNote,
   setVaultSettings,
   writeNote
@@ -155,7 +155,7 @@ describe('#202 — note content/path integrity (root-mode Obsidian vault, spaces
     await writeFile(path.join(root, 'photo.png'), 'PNGDATA', 'utf8')
 
     await migrateLegacyDatabases(root)
-    const assetResult = await migrateLooseAssets(root)
+    const assetResult = await migrateLegacyAttachments(root)
 
     // Every note's body is exactly as authored — migrations must not touch .md.
     for (const [rel, original] of Object.entries(FILES)) {
@@ -169,21 +169,16 @@ describe('#202 — note content/path integrity (root-mode Obsidian vault, spaces
     expect(await readDiskBody(root, 'photo.png')).toBe('PNGDATA')
   })
 
-  it('still migrates loose attachments for a non-Obsidian vault (upgrade path intact)', async () => {
+  it('leaves loose files at the root of any other vault too (#1204)', async () => {
     const root = await makeTempVault()
-    // Same shape but NOT an Obsidian vault (no `.obsidian/`): a former ZenNotes
-    // vault whose pasted image sits loose at the root.
     for (const [rel, body] of Object.entries(FILES)) {
       const abs = path.join(root, ...rel.split('/'))
       await mkdir(path.dirname(abs), { recursive: true })
       await writeFile(abs, body, 'utf8')
     }
-    const base = await getVaultSettings(root)
-    await setVaultSettings(root, { ...base, primaryNotesLocation: 'root' })
     await writeFile(path.join(root, 'pasted.png'), 'PNGDATA', 'utf8')
 
-    const assetResult = await migrateLooseAssets(root)
-    expect(assetResult.moved).toContain('assets/pasted.png')
-    expect(await readDiskBody(root, 'assets/pasted.png')).toBe('PNGDATA')
+    expect((await migrateLegacyAttachments(root)).moved).toEqual([])
+    expect(await readDiskBody(root, 'pasted.png')).toBe('PNGDATA')
   })
 })

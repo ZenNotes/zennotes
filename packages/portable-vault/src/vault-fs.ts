@@ -257,7 +257,8 @@ export class PortableVault<F extends PortableVaultFiles = PortableVaultFiles> {
     // an iCloud vault, materializing evicted items so nothing reads as
     // missing (bounded wait; stragglers land via later rescans).
     await this.fs.init()
-    await this.ensureVaultLayout()
+    // No system folder is made here: the first note that goes into one makes it,
+    // and a missing folder lists as empty (ZenNotes #1204).
     await this.settleSeededInbox()
     await this.loadMetaCache()
     await this.sweepWriteArtifacts()
@@ -297,26 +298,6 @@ export class PortableVault<F extends PortableVaultFiles = PortableVaultFiles> {
   // -------------------------------------------------------------------
   // Layout / settings
   // -------------------------------------------------------------------
-
-  async ensureVaultLayout(): Promise<void> {
-    const settings = await this.getVaultSettings()
-    // The inbox waits for a vault that states its layout, or for its first note
-    // (every write makes its folder). A folder opened before its notes arrived
-    // infers its layout from what lands in it (#1023), and an inbox made here
-    // then sat among the notes as an empty folder once that said root mode.
-    const stated = (await this.fs.readTextOrNull(`${INTERNAL_VAULT_DIR}/vault.json`)) !== null
-    // The RESOLVED directory of each system folder (vault.json
-    // `systemFolderPaths`), not the default name, creating `inbox/` while
-    // the settings point the inbox at `01 - Entry/` would leave a stray
-    // directory every classifier then reads as the system inbox.
-    const folders: NoteFolder[] =
-      settings.primaryNotesLocation === 'root' || !stated
-        ? ['quick', 'archive', 'trash']
-        : ['inbox', 'quick', 'archive', 'trash']
-    for (const f of folders) {
-      await this.fs.mkdir(resolveFolderPath(f, settings.systemFolderPaths))
-    }
-  }
 
   private async inferPrimaryNotesLocation(
     systemFolderPaths?: SystemFolderPaths | null
@@ -535,10 +516,7 @@ export class PortableVault<F extends PortableVaultFiles = PortableVaultFiles> {
     before: VaultSettings,
     normalized: VaultSettings
   ): Promise<VaultSettings> {
-    if (normalized.primaryNotesLocation === 'inbox') {
-      // The RESOLVED inbox, not the literal one (see ensureVaultLayout).
-      await this.fs.mkdir(resolveFolderPath('inbox', normalized.systemFolderPaths))
-    } else if (before.primaryNotesLocation === 'inbox') {
+    if (before.primaryNotesLocation === 'inbox' && normalized.primaryNotesLocation === 'root') {
       await this.removeSeedOnlyInbox(normalized.systemFolderPaths, { explicit: true })
     }
     emitVaultChange({ kind: 'change', path: '.zennotes/vault.json', folder: 'inbox', scope: 'vault-settings' })
@@ -1739,7 +1717,6 @@ export class PortableVault<F extends PortableVaultFiles = PortableVaultFiles> {
   /** First-boot seed for brand-new vaults: one phone-focused welcome note
    *  (the desktop demo tour stays available via its command). */
   async seedWelcomeNote(body: string = WELCOME_NOTE_BODY): Promise<void> {
-    await this.ensureVaultLayout()
     await this.fs.writeText(WELCOME_NOTE_PATH, body)
     this.invalidateMeta(WELCOME_NOTE_PATH)
     emitVaultChange({ kind: 'add', path: WELCOME_NOTE_PATH, folder: 'inbox', scope: 'content' })
@@ -1760,7 +1737,6 @@ export class PortableVault<F extends PortableVaultFiles = PortableVaultFiles> {
   }
 
   async generateDemoTour(): Promise<VaultDemoTourResult> {
-    await this.ensureVaultLayout()
     // Regenerating replaces a tour seeded under the older names rather than
     // writing a second copy beside it.
     for (const rel of await this.olderDemoTourNotePaths()) {

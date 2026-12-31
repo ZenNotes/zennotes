@@ -6215,6 +6215,12 @@ function registerIpc(): void {
       }
       const v = requireVault();
       const abs = await folderAbsolutePath(v.root, folder, subpath);
+      // A system folder is on disk only once a note went into it (#1204). Asking
+      // to see it is a use of it too; a folder that was only dropped in to be
+      // read is never written to.
+      if (!subpath && !isEphemeralRoot(v.root)) {
+        await fsp.mkdir(abs, { recursive: true });
+      }
       await shell.openPath(abs);
     },
   );

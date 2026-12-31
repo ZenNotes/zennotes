@@ -90,16 +90,13 @@ function layoutFixture(vaultJson: string | null, inboxEntries: string[] = []) {
 }
 const stated = (primary: string, extra: object = {}) => JSON.stringify({ primaryNotesLocation: primary, ...extra })
 
-test('a folder that states no layout gets no inbox on open', async () => {
-  const { vault, made } = layoutFixture(null)
-  await vault.ensureVaultLayout()
-  assert.deepEqual(made, ['quick', 'archive', 'trash'])
-})
-
-test('a vault that states inbox mode still gets its inbox on open', async () => {
-  const { vault, made } = layoutFixture(stated('inbox'))
-  await vault.ensureVaultLayout()
-  assert.deepEqual(made, ['inbox', 'quick', 'archive', 'trash'])
+test('opening a vault makes no system folder, whatever it states (#1204)', async () => {
+  for (const vaultJson of [null, stated('inbox'), stated('root')]) {
+    const { vault, made } = layoutFixture(vaultJson)
+    Object.assign(vault.fs, { init: async () => {}, readBase64: async () => '' })
+    await vault.open()
+    assert.deepEqual(made, [])
+  }
 })
 
 test('going to root mode takes an empty inbox with it', async () => {
@@ -338,16 +335,15 @@ describe('Android cases', () => {
     }
   })
 
-  test('a folder that states no layout gets no inbox on open', async () => {
-    const { vault, fs } = memoryVault({})
-    await vault.ensureVaultLayout()
-    assert.deepEqual(fs.made, ['quick', 'archive', 'trash'])
-  })
-
-  test('a vault that states inbox mode still gets its inbox on open', async () => {
-    const { vault, fs } = memoryVault({ [VAULT_JSON]: stated('inbox') })
-    await vault.ensureVaultLayout()
-    assert.deepEqual(fs.made, ['inbox', 'quick', 'archive', 'trash'])
+  test('opening makes no system folder, and the first note in one makes it (#1204)', async () => {
+    for (const files of [{}, { [VAULT_JSON]: stated('inbox') }]) {
+      const { vault, fs, dirs } = memoryVault(files)
+      await vault.open()
+      assert.deepEqual(fs.made, [])
+      await vault.createNote('quick', 'Scratch')
+      assert.equal(dirs.has('quick'), true)
+      assert.equal(dirs.has('archive'), false)
+    }
   })
 
   test('a vault already in root mode keeps a folder of its own named inbox', async () => {

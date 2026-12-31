@@ -14,6 +14,7 @@ import {
   duplicateAsset,
   emptyDeletedAssets,
   emptyTrash,
+  createNote,
   ensureVaultLayout,
   folderForRelativePath,
   forgetLocalVault,
@@ -27,7 +28,7 @@ import {
   listAssets,
   listNotes,
   listFolders,
-  migrateLooseAssets,
+  migrateLegacyAttachments,
   moveAsset,
   moveNote,
   renameNote,
@@ -104,6 +105,67 @@ describe('rootContentHiddenByInboxMode (#195)', () => {
     const base = await getVaultSettings(root)
     await setVaultSettings(root, { ...base, primaryNotesLocation: 'inbox' })
     expect(await rootContentHiddenByInboxMode(root)).toBe(false)
+  })
+})
+
+describe('opening a folder leaves it as it was (#1204)', () => {
+  const visible = async (dir: string): Promise<string[]> =>
+    (await fsPromises.readdir(dir)).filter((name) => !name.startsWith('.')).sort()
+
+  it('creates no folder and moves no file in a project', async () => {
+    const root = await makeTempDir('zennotes-quiet-project-')
+    await mkdir(path.join(root, 'docs'))
+    await writeFile(path.join(root, 'README.md'), '![logo](logo.png)\n')
+    await writeFile(path.join(root, 'docs', 'Guide.md'), '# Guide\n')
+    await writeFile(path.join(root, 'logo.png'), 'x')
+    await ensureVaultLayout(root)
+    expect(await visible(root)).toEqual(['README.md', 'docs', 'logo.png'])
+    expect((await listNotes(root)).map((note) => note.path).sort()).toEqual(['README.md', 'docs/Guide.md'])
+    expect((await listAssets(root)).map((asset) => asset.path)).toEqual(['logo.png'])
+  })
+
+  it.each(['folder', 'file'])('writes no Welcome in an empty git repository (.git is a %s)', async (kind) => {
+    const root = await makeTempDir('zennotes-quiet-git-')
+    if (kind === 'folder') await mkdir(path.join(root, '.git'))
+    else await writeFile(path.join(root, '.git'), 'gitdir: elsewhere\n')
+    await ensureVaultLayout(root)
+    expect(await visible(root)).toEqual([])
+  })
+
+  it('welcomes a brand new vault, and makes only the folder the note is in', async () => {
+    const root = await makeTempDir('zennotes-quiet-new-')
+    await ensureVaultLayout(root)
+    expect(await visible(root)).toEqual(['inbox'])
+    expect(await visible(path.join(root, 'inbox'))).toEqual(['Welcome.md'])
+  })
+
+  it('does not bring the Welcome back once the vault was used and emptied', async () => {
+    const root = await makeTempDir('zennotes-quiet-emptied-')
+    await mkdir(path.join(root, '.zennotes'))
+    await writeFile(path.join(root, '.zennotes', 'workspace.json'), '{}')
+    await ensureVaultLayout(root)
+    expect(await visible(root)).toEqual([])
+  })
+
+  it('makes each system folder with the first note that goes into it', async () => {
+    const root = await makeTempDir('zennotes-quiet-lazy-')
+    await writeFile(path.join(root, 'One.md'), '# One\n')
+    await writeFile(path.join(root, 'Two.md'), '# Two\n')
+    await ensureVaultLayout(root)
+    await createNote(root, 'quick', 'Scratch')
+    expect(await visible(root)).toEqual(['One.md', 'Two.md', 'quick'])
+    await archiveNote(root, 'One.md')
+    await moveToTrash(root, 'Two.md')
+    expect(await visible(root)).toEqual(['archive', 'quick', 'trash'])
+  })
+
+  it('takes missing folders as empty everywhere it lists or empties them', async () => {
+    const root = await makeTempDir('zennotes-quiet-missing-')
+    await writeFile(path.join(root, 'One.md'), '# One\n')
+    await ensureVaultLayout(root)
+    expect(await listFolders(root)).toEqual([])
+    await emptyTrash(root)
+    expect(await visible(root)).toEqual(['One.md'])
   })
 })
 
@@ -499,7 +561,7 @@ describe('template folder (#1024)', () => {
 })
 
 describe('remapped system folders (#398)', () => {
-  it('creates the REMAPPED inbox on save, not a literal inbox/', async () => {
+  it('saves a remapped inbox without making a folder, and files the first note in it', async () => {
     const root = await makeTempDir('zennotes-vault-remap-mkdir-')
     await mkdir(root, { recursive: true })
     const base = await getVaultSettings(root)
@@ -508,7 +570,9 @@ describe('remapped system folders (#398)', () => {
       primaryNotesLocation: 'inbox',
       systemFolderPaths: { inbox: '01 - Entry' }
     })
-    expect((await stat(path.join(root, '01 - Entry'))).isDirectory()).toBe(true)
+    expect(await fsPromises.readdir(root)).toEqual(['.zennotes'])
+    const note = await createNote(root, 'inbox', 'First')
+    expect(note.path).toBe('01 - Entry/First.md')
     // The stray literal directory was the whole bug: it existed, classified as
     // the system inbox, and every listing walked the remapped one instead.
     await expect(stat(path.join(root, 'inbox'))).rejects.toThrow()
@@ -893,9 +957,11 @@ describe('atomic save scratch files', () => {
     const scratchName = 'Daily.md.3252272.1787800172047252.tmp'
     await writeFile(path.join(root, 'Existing.md'), '# Existing\n', 'utf8')
     await writeFile(path.join(root, scratchName), 'in-flight save', 'utf8')
-    await writeFile(path.join(root, 'diagram.png'), 'real asset', 'utf8')
+    await mkdir(path.join(root, '_assets'))
+    await writeFile(path.join(root, '_assets', scratchName), 'in-flight save', 'utf8')
+    await writeFile(path.join(root, '_assets', 'diagram.png'), 'real asset', 'utf8')
 
-    const result = await migrateLooseAssets(root)
+    const result = await migrateLegacyAttachments(root)
 
     expect(result.moved).toEqual(['assets/diagram.png'])
     await expect(readFile(path.join(root, scratchName), 'utf8')).resolves.toBe('in-flight save')
@@ -1164,6 +1230,7 @@ describe('searchVaultText', () => {
     const dir = path.join(root, 'inbox')
     await writeFile(path.join(dir, 'a.md'), 'first')
     await writeFile(path.join(dir, 'b.md'), 'second')
+    await mkdir(path.join(root, 'archive'))
     await writeFile(path.join(root, 'archive/c.md'), 'third')
     await listNotes(root)
     const listing = await fsPromises.readdir(dir, { withFileTypes: true })
@@ -2310,6 +2377,7 @@ it.each([['archive', archiveNote], ['trash', moveToTrash]] as const)('preserves 
   const root=await makeTempDir('zennotes-lifecycle-drawing-')
   await ensureVaultLayout(root)
   await writeFile(path.join(root,'inbox/Sketch.excalidraw'),'source drawing')
+  await mkdir(path.join(root,folder))
   await writeFile(path.join(root,folder,'Sketch.excalidraw'),'existing drawing')
   const meta=await action(root,'inbox/Sketch.excalidraw')
   expect(meta.path).toBe(`${folder}/Sketch 2.excalidraw`)

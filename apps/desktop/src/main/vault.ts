@@ -1578,18 +1578,7 @@ export async function setVaultSettings(
   if (resolveTypstPreambleFolder(normalized.typstPreambles?.folder) !== previousPreambleFolder) {
     invalidateNoteMetaCache(root)
   }
-  if (normalized.primaryNotesLocation === 'inbox') {
-    // The RESOLVED inbox, not the literal one: creating `<root>/inbox` while
-    // the settings point the inbox at `01 - Entry/` left a stray directory
-    // that every classifier then read as the system inbox, and the remap did
-    // nothing at all.
-    await fs.mkdir(
-      path.join(root, resolveFolderPath('inbox', normalized.systemFolderPaths)),
-      { recursive: true }
-    )
-    // A new root-level directory is exactly what the inference reads.
-    inferredPrimaryCache.delete(root)
-  } else if (previousPrimary === 'inbox') {
+  if (previousPrimary === 'inbox' && normalized.primaryNotesLocation === 'root') {
     await removeSeedOnlyInbox(root, normalized.systemFolderPaths, { explicit: true })
   }
   return cloneVaultSettings(normalized)
@@ -1791,53 +1780,62 @@ export async function settleSeededInbox(root: string): Promise<boolean> {
   return await removeSeedOnlyInbox(root, paths, { explicit: false })
 }
 
-/**
- * Ensure the expected vault folder layout exists and seed a welcome note
- * the very first time a vault is opened.
- */
-export async function ensureVaultLayout(root: string): Promise<void> {
-  await fs.mkdir(root, { recursive: true })
-  const wasEmpty = await vaultLooksEmpty(root)
-  const settings = await getVaultSettings(root)
-  for (const f of FOLDERS) {
-    if (f === 'inbox' && settings.primaryNotesLocation === 'root') continue
-    const dirPath = resolveFolderPath(f, settings.systemFolderPaths)
-    await fs.mkdir(path.join(root, dirPath), { recursive: true })
-  }
-  if (wasEmpty) {
-    const welcomeDir = await primaryNotesRoot(root)
-    await fs.mkdir(welcomeDir, { recursive: true })
-    const welcomePath = path.join(welcomeDir, 'Welcome.md')
-    try {
-      await fs.access(welcomePath)
-    } catch {
-      await fs.writeFile(welcomePath, WELCOME_NOTE, 'utf8')
-    }
-  }
-  if (!wasEmpty) {
-    await settleSeededInbox(root)
-    try {
-      await migrateLegacyDatabases(root)
-    } catch (err) {
-      console.error('legacy database migration failed', err)
-    }
-    try {
-      await migrateLooseAssets(root)
-    } catch (err) {
-      console.error('loose asset migration failed', err)
-    }
+/** True when this folder has been a vault before: `.zennotes` holds more than a
+ *  vault.json someone put there by hand. An app that has a vault open always
+ *  leaves its own state files beside it. */
+async function openedBefore(root: string): Promise<boolean> {
+  try {
+    const inside = await fs.readdir(path.join(root, INTERNAL_VAULT_DIR))
+    return inside.some((name) => !name.startsWith('.') && name !== path.basename(vaultSettingsPath(root)))
+  } catch {
+    return false
   }
 }
 
 /**
- * One-time, idempotent migration: unify assets under `assets/`. Moves loose
- * root-level attachments and any files in the legacy `attachements/` / `_assets/`
- * dirs into `assets/`, skipping a file whose basename already exists there (so
- * the basename-fallback resolution of `![[…]]`/`![](…)` embeds stays
- * unambiguous). Never touches notes (`.md`) or database files. Safe on every
- * open. Returns the moved (assets-relative) and skipped (source) paths.
+ * Get a folder ready to be used as a vault. It creates no system folder: the first
+ * note that goes into Inbox, Quick Notes, Archive or Trash makes that folder, and
+ * every reader takes a missing one as empty. Creating all four here left empty
+ * folders in every project someone opened (#1204).
+ *
+ * The Welcome note is for a brand new vault, a folder with nothing in it. A git
+ * repository with no files yet is somebody's project, and a vault whose notes were
+ * all deleted does not want the note back.
  */
-export async function migrateLooseAssets(
+export async function ensureVaultLayout(root: string): Promise<void> {
+  await fs.mkdir(root, { recursive: true })
+  if (await vaultLooksEmpty(root)) {
+    if ((await pathExists(path.join(root, '.git'))) || (await openedBefore(root))) return
+    const welcomeDir = await primaryNotesRoot(root)
+    await fs.mkdir(welcomeDir, { recursive: true })
+    await fs.writeFile(path.join(welcomeDir, 'Welcome.md'), WELCOME_NOTE, 'utf8')
+    return
+  }
+  await settleSeededInbox(root)
+  try {
+    await migrateLegacyDatabases(root)
+  } catch (err) {
+    console.error('legacy database migration failed', err)
+  }
+  try {
+    await migrateLegacyAttachments(root)
+  } catch (err) {
+    console.error('legacy attachment migration failed', err)
+  }
+}
+
+/**
+ * One-time, idempotent migration: unify assets under `assets/`. Moves the files in
+ * the legacy `attachements/` / `_assets/` dirs into `assets/`, skipping a file whose
+ * basename already exists there (so the basename-fallback resolution of
+ * `![[…]]`/`![](…)` embeds stays unambiguous). Safe on every open. Returns the
+ * moved (assets-relative) and skipped (source) paths.
+ *
+ * Files loose at the vault root stay where they are. They used to move too, which
+ * took an image out from under every other tool that links to it: git showed a
+ * README's logo as deleted (#1204), as Obsidian vaults had found before (#202).
+ */
+export async function migrateLegacyAttachments(
   root: string
 ): Promise<{ moved: string[]; skipped: string[] }> {
   const moved: string[] = []
@@ -1860,43 +1858,7 @@ export async function migrateLooseAssets(
     moved.push(destRel)
   }
 
-  // 1. Loose asset files sitting directly at the vault root.
-  //
-  // Skip this for a vault managed by another app — an `.obsidian/` directory
-  // marks an Obsidian vault. Those loose root files (`.canvas`, images, PDFs,
-  // anything) are the user's own, not ZenNotes' legacy attachments, and
-  // silently relocating them into `assets/` surprised users who pointed
-  // ZenNotes at an existing Obsidian vault (#202). The legacy ZenNotes
-  // attachment dirs below never exist in such a vault, so they stay safe.
-  let isExternalVault = false
-  try {
-    await fs.access(path.join(root, '.obsidian'))
-    isExternalVault = true
-  } catch {
-    /* not an Obsidian vault */
-  }
-  if (!isExternalVault) {
-    let rootEntries: Dirent[] = []
-    try {
-      rootEntries = await fs.readdir(root, { withFileTypes: true })
-    } catch {
-      rootEntries = []
-    }
-    for (const entry of rootEntries) {
-      if (entry.name.startsWith('.') || !entry.isFile()) continue
-      if (isAtomicWriteTempPath(entry.name)) continue
-      if (entry.name.toLowerCase().endsWith('.md')) continue // a note
-      // A drawing is listed with notes, and in a Vault Root vault the root is
-      // where New Drawing writes it. `assets/` is walked by neither the note
-      // list nor listAssets (which leaves drawings to the note list), so a
-      // moved drawing vanished from the app on the next launch (#1086).
-      if (isExcalidrawPath(entry.name)) continue
-      if (databaseCsvPathFor(entry.name) || isDatabaseInternalPath(entry.name)) continue // a database
-      await moveIntoAssets(entry.name)
-    }
-  }
-
-  // 2. Files in the legacy attachment dirs, then drop the dir if it empties.
+  // Each legacy dir's files, then the dir itself if that emptied it.
   for (const dir of LEGACY_ATTACHMENTS_DIRS) {
     let entries: Dirent[]
     try {

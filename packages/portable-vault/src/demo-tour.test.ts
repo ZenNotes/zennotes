@@ -40,7 +40,6 @@ function vaultWith(paths: (path: string) => string) {
   for (const asset of DEMO_TOUR_ASSETS) fs.put(asset.path, asset.body)
   for (const [path, body] of USER_NOTES) fs.put(path, body)
   const vault = new PortableVault('Fixture', fs)
-  Object.assign(vault, { ensureVaultLayout: async () => {} })
   return { fs, vault }
 }
 
@@ -98,7 +97,6 @@ test('removing the tour takes the sample database folder with it', async () => {
   // folder could not go while that folder stayed behind.
   const fs = new MemoryVaultFileSystem()
   const vault = new PortableVault('Fixture', fs)
-  Object.assign(vault, { ensureVaultLayout: async () => {} })
 
   await vault.generateDemoTour()
   assert.ok(fs.directories.has('inbox/demo/Reading List.base'))
@@ -134,7 +132,7 @@ describe('Android cases', () => {
     const fs = new MemoryVaultFileSystem()
     for (const path of paths) fs.put(path, body(path))
     const vault = new PortableVault('Fixture', fs)
-    Object.assign(vault, { ensureVaultLayout: async () => {}, invalidateMeta: () => {} })
+    Object.assign(vault, { invalidateMeta: () => {} })
     return { fs, vault }
   }
 
