@@ -3533,8 +3533,21 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
     }
   }, [])
 
+  /** The press under way is a finger's, not a mouse's. */
+  const fingerPressRef = useRef(false)
+  /** The coming change of pane or panel was made by a finger on the note. */
+  const fingerClaimRef = useRef(false)
+
   // Focus the CM view when activePane → this pane AND focusedPanel === 'editor'.
   useEffect(() => {
+    // A finger on something in the note (a fold arrow, a checkbox) claims the
+    // pane but not the keyboard. Focusing here raised the soft keyboard over
+    // the note and scrolled to a caret that was still at its start, before the
+    // control under the finger heard of the tap. A tap into the text needs no
+    // help from here: the browser focuses it, with the caret under the finger.
+    const claimedByFinger = fingerClaimRef.current
+    fingerClaimRef.current = false
+    if (claimedByFinger) return
     if (!isActive) return
     if (focusedPanel !== 'editor') return
     // A freshly created note focuses its title-rename field first (#214). That
@@ -5422,7 +5435,17 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
       className={paneFrameClass}
       style={headerInsets}
       data-header-drags={headerInsets && dragsWindow ? '' : undefined}
-      onMouseDownCapture={() => {
+      onPointerDownCapture={(e) => {
+        fingerPressRef.current = e.pointerType === 'touch'
+      }}
+      onMouseDownCapture={(e) => {
+        // Set only when the claim changes something, so the focus effect runs
+        // and takes it back: left standing, it would refuse a later focus.
+        fingerClaimRef.current =
+          fingerPressRef.current &&
+          (!isActive || focusedPanel !== 'editor') &&
+          e.target instanceof Element &&
+          e.target.closest('.cm-editor') !== null
         setActivePane(paneId)
         setFocusedPanel('editor')
       }}
