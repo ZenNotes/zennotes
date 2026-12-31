@@ -39,6 +39,11 @@ export function wordCountLabel(words: number): string {
   return `${words.toLocaleString()} ${words === 1 ? 'word' : 'words'}`
 }
 
+/** The word count while part of the note is selected: the selection's share of the total. */
+export function selectedWordCountLabel(selected: number, words: number): string {
+  return `${selected.toLocaleString()} of ${wordCountLabel(words)}`
+}
+
 export function backlinkCountLabel(backlinks: number): string {
   return `${backlinks} ${backlinks === 1 ? 'backlink' : 'backlinks'}`
 }

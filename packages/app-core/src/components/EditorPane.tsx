@@ -178,6 +178,7 @@ import { copyableLink, copyableLinkAt, linkMenuItems, type CopyableLink } from '
 import { setBlockType, toggleWrap, wrapLink } from '../lib/cm-format'
 import { shouldShowSelectionToolbar } from '../lib/cm-selection-toolbar'
 import { editorCursorPosition } from '../lib/editor-cursor-position'
+import { editorSelectionWords } from '../lib/editor-selection-words'
 import { EditorSelectionToolbar } from './EditorSelectionToolbar'
 import { CloudConflictNoteBanner } from './CloudConflictNoteBanner'
 import { createPortal } from 'react-dom'
@@ -2861,6 +2862,7 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
               useStore.getState().editorViewRef === upd.view
             ) {
               useStore.getState().setEditorCursorPosition(editorCursorPosition(upd.state))
+              useStore.getState().setEditorSelectionWords(editorSelectionWords(upd.state))
             }
             if (!upd.docChanged) return
             if (upd.transactions.some((tr: Transaction) => tr.annotation(programmatic))) return

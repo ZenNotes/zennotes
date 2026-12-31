@@ -648,6 +648,28 @@ describe("cloud sync status time", () => {
     act(() => root.unmount());
     host.remove();
   });
+
+  it("counts the selected words in place of the note's total while there is a selection", () => {
+    useCloudSyncStatusStore.setState({ phase: "hidden" });
+    useStore.setState({ notes: [], editorCursorPosition: null, editorSelectionWords: null });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const stats = (): string => host.textContent ?? "";
+
+    act(() => root.render(createElement(StatusBar, { note: noteAt("Count.md", "alpha beta gamma") })));
+    expect(stats()).toContain("3 words");
+    expect(stats()).not.toContain(" of ");
+
+    act(() => useStore.getState().setEditorSelectionWords(2));
+    expect(stats()).toContain("2 of 3 words");
+
+    act(() => useStore.getState().setEditorSelectionWords(null));
+    expect(stats()).not.toContain(" of ");
+
+    act(() => root.unmount());
+    host.remove();
+  });
 });
 
 describe("hovered link slot", () => {
