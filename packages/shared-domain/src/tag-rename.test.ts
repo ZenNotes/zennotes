@@ -25,6 +25,9 @@ describe('rewriteTag', () => {
       ['tags: [old, older]', 'tags: [new, older]'],
       ['tags: ["#old", \'old\']', 'tags: ["#new", \'new\']'],
       ['tags: a old, old/sub', 'tags: a new, old/sub'],
+      ['tags: "old, a"', 'tags: "new, a"'],
+      ['tags: ["a old", b]', 'tags: ["a new", b]'],
+      ["tags: [rock'n'old]", "tags: [rock'n'old]"],
       ['Tags:\n  - old\n  - "#old"\n  - older', 'Tags:\n  - new\n  - "#new"\n  - older']
     ]) {
       expect(rewriteTag(note(before as string), 'old', 'new')).toBe(note(after as string))
@@ -40,6 +43,12 @@ describe('rewriteTag', () => {
       ['tags: [a, old, b]', 'tags: [a, b]'],
       ['tags: old', 'tags:'],
       ['tags: a, old', 'tags: a'],
+      ['tags: "old, a"', 'tags: "a"'],
+      ['tags: "a, old"', 'tags: "a"'],
+      ['tags: ["a old", b]', 'tags: ["a", b]'],
+      ['tags: ["a ", old, "b"]', 'tags: ["a ", "b"]'],
+      ['tags: [a, old, "#old"]', 'tags: [a]'],
+      ['tags: ["old #old"]', 'tags: []'],
       ['tags:\r\n  - old\r\n  - a', 'tags:\r\n  - a']
     ]) {
       expect(rewriteTag(note(before as string), 'old', null)).toBe(note(after as string))

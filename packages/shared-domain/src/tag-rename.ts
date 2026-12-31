@@ -29,13 +29,18 @@ export function rewriteTag(body: string, oldTag: string, newTag: string | null):
   return rewriteFrontmatterTag(front, escaped, newTag) + prose
 }
 
-/** `tags: a, b`, `tags: [a, "#b"]` or a `- a` list, as `frontmatterTags` reads them. */
+/** Stands for a deleted entry until its separator is cleaned up. */
+const GONE = '\0'
+
+/**
+ * `tags: a, b`, `tags: [a, "#b"]` or a `- a` list, as `frontmatterTags` reads
+ * them: one pair of quotes may hold several tags (`tags: "a, b"`).
+ *
+ * No lookbehind here: an older Safari cannot parse one (regex-lookbehind.test.ts).
+ */
 function rewriteFrontmatterTag(block: string, escaped: string, newTag: string | null): string {
-  // A whole entry, quoted or not, with or without `#`; deleting takes its comma.
-  const entry = new RegExp(
-    `(?<=^|[\\s,\\[])(["']?)(#?)${escaped}\\1(?=[\\s,\\]]|$)${newTag === null ? '\\s*,?[ \\t]*' : ''}`,
-    'gu'
-  )
+  // A whole entry, with or without `#`, up to its closing quote or separator.
+  const entry = new RegExp(`(^|[\\s,[])(["']?)(#?)${escaped}(?=["']?(?:[\\s,\\]]|$))`, 'gu')
   let inTags = false
   return block
     .split('\n')
@@ -46,11 +51,25 @@ function rewriteFrontmatterTag(block: string, escaped: string, newTag: string | 
       if (!head) return [line]
       const eol = line.endsWith('\r') ? '\r' : ''
       const value = line.slice(head.length, line.length - eol.length)
-      let next = value.replace(entry, newTag === null ? '' : `$1$2${newTag}$1`)
-      if (next === value) return [line]
-      if (newTag === null) next = next.replace(/[,\s]+(?=\]|$)/, '')
+      const marked = value.replace(entry, newTag === null ? `$1$2${GONE}` : `$1$2$3${newTag}`)
+      if (marked === value) return [line]
+      const next = newTag === null ? dropGone(marked) : marked
       // A list item with nothing left goes; an emptied `tags:` key stays.
       return !key && !next ? [] : [head + next + eol]
     })
     .join('\n')
+}
+
+/** Take the deleted entries out of a `tags` value, each with one separator. */
+function dropGone(value: string): string {
+  return (
+    value
+      // Quotes around nothing but deleted entries go with them.
+      .replace(/(^|[\s,[])(["'])(.*?)\2/g, (whole: string, before: string, _quote, inner: string) =>
+        inner.includes(GONE) && /^[\0,\s]*$/.test(inner) ? before + GONE : whole
+      )
+      // At the end of a list the separator to take is the one before.
+      .replace(/(?:[ \t]*,?[ \t]*\0)+(?=["']|[ \t]*(?:\]|$))/g, '')
+      .replace(/\0[ \t]*,?[ \t]*/g, '')
+  )
 }
