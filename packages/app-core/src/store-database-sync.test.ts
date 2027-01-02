@@ -148,3 +148,53 @@ describe('record page ↔ table sync (table is the source)', () => {
     expect(useStore.getState().noteContents[PAGE]).toBeUndefined()
   })
 })
+
+// An assistant can change a database in the moment after an edit in the app. The app
+// used to take every change in the 1.5 seconds behind its own write for the echo of it.
+describe('a change on disk right behind an edit in the app', () => {
+  const doc = baseDoc()
+  const edited = () => ({
+    ...doc,
+    rows: [{ id: 'row1', cells: { f_id: 'row1', f_name: 'test', f_a: 'new' } }]
+  })
+
+  async function afterAnEdit() {
+    const { useStore } = await loadStore()
+    useStore.setState({ vault: { root: '/test', name: 'Test' }, databases: { [CSV]: doc as never }, noteContents: {} })
+    useStore.getState().updateDatabaseRows(CSV, edited() as never)
+    await vi.advanceTimersByTimeAsync(400)
+    expect(window.zen.writeDatabaseRows).toHaveBeenCalledTimes(1)
+    return useStore
+  }
+
+  it('is taken in, so the next edit does not write over it', async () => {
+    const useStore = await afterAnEdit()
+    const disk = edited()
+    disk.rows.push({ id: 'row2', cells: { f_id: 'row2', f_name: 'from the assistant', f_a: '' } })
+    window.zen.openDatabase = vi.fn().mockResolvedValue(disk)
+    await useStore.getState().syncDatabaseFromDisk(CSV)
+    expect(useStore.getState().databases[CSV].rows.map((r) => r.id)).toEqual(['row1', 'row2'])
+  })
+
+  it('leaves the open database as it is for the echo of our own write', async () => {
+    const useStore = await afterAnEdit()
+    const before = useStore.getState().databases[CSV]
+    window.zen.openDatabase = vi.fn().mockResolvedValue(JSON.parse(JSON.stringify(before)))
+    await useStore.getState().syncDatabaseFromDisk(CSV)
+    expect(useStore.getState().databases[CSV]).toBe(before)
+  })
+
+  it('never puts an older read over a newer edit', async () => {
+    const useStore = await afterAnEdit()
+    let answer: (doc: unknown) => void = () => {}
+    window.zen.openDatabase = vi.fn().mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    const reading = useStore.getState().syncDatabaseFromDisk(CSV)
+    const newer = edited()
+    newer.rows[0].cells.f_a = 'newer'
+    useStore.getState().updateDatabaseRows(CSV, newer as never)
+    await vi.advanceTimersByTimeAsync(400)
+    answer(edited())
+    await reading
+    expect(useStore.getState().databases[CSV].rows[0].cells.f_a).toBe('newer')
+  })
+})

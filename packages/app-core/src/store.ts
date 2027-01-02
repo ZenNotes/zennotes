@@ -8157,17 +8157,22 @@ export const useStore = create<Store>((set, get) => {
     if (!get().databases[csvPath] || databaseRowActions.has(csvPath) || folderMutationBlocks(csvPath)) return
     const contextIsCurrent = captureFolderActionContext(get)
     const version = databaseLoadVersions.get(csvPath) ?? 0
-    // Ignore the watcher echo of a write we just made.
-    if (Date.now() - (lastDatabaseWriteAt.get(csvPath) ?? 0) < 1500) return
+    const lastWrite = lastDatabaseWriteAt.get(csvPath)
     // Don't clobber edits that are still mid-debounce.
     if (databaseWriteKind.has(csvPath) || databaseWriteQueues.has(csvPath)) return
     try {
       const doc = await window.zen.openDatabase(csvPath)
       if (!contextIsCurrent() || databaseRowActions.has(csvPath) || (databaseLoadVersions.get(csvPath) ?? 0) !== version || databaseWriteKind.has(csvPath) || databaseWriteQueues.has(csvPath)) return
+      // A write of ours overtook this read. Its own echo reads again.
+      if (lastDatabaseWriteAt.get(csvPath) !== lastWrite) return
       if (!doc) {
         await get().forgetDatabase(csvPath)
         return
       }
+      // The echo of our own write changes nothing. Comparing finds it, where going by
+      // the clock also missed an assistant's change right behind an edit, and the next
+      // edit then wrote over it (ZenNotes/znserver#134).
+      if (JSON.stringify(doc) === JSON.stringify(get().databases[csvPath])) return
       set((s) => (s.databases[csvPath] ? { databases: { ...s.databases, [csvPath]: doc } } : {}))
     } catch (err) {
       console.error('syncDatabaseFromDisk failed', err)
