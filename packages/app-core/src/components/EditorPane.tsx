@@ -1444,6 +1444,9 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
   const outlinePreviewSyncLockUntilRef = useRef(0)
   const previewIsStaleRef = useRef(false)
   const modeRef = useRef<PaneMode>(mode)
+  /** The keyboard is in a rendered table, whose cells hold a selection of their
+   *  own. The editor's is the one from before, and the word count skips it. */
+  const inTableRef = useRef(false)
   const hasContentRef = useRef(false)
   const editorViewportSyncFrameRef = useRef<number | null>(null)
   const syncPreviewToEditorScrollRef = useRef<() => boolean>(() => false)
@@ -2866,7 +2869,9 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
                 .getState()
                 .setEditorCursorPosition(
                   editorCursorPosition(upd.state),
-                  modeRef.current === 'preview' ? null : editorSelectionWords(upd.state)
+                  modeRef.current === 'preview' || inTableRef.current
+                    ? null
+                    : editorSelectionWords(upd.state)
                 )
             }
             if (!upd.docChanged) return
@@ -2889,6 +2894,17 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
       })
       viewRef.current = view
       viewPathRef.current = initialPath
+      inTableRef.current = false
+      // A table widget keeps its events from the editor's own handlers, and
+      // moving in or out of a cell need not change the editor's selection.
+      view.contentDOM.addEventListener('focusin', (event) => {
+        const inTable = !!(event.target as Element | null)?.closest?.('.cm-table-widget')
+        if (inTable === inTableRef.current) return
+        inTableRef.current = inTable
+        const store = useStore.getState()
+        if (store.editorViewRef !== view) return
+        store.setEditorSelectionWords(inTable ? null : editorSelectionWords(view.state))
+      })
       loadNoteUndoFile(
         view,
         historyCompartment,
@@ -2964,7 +2980,9 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
       setEditorViewRef(view)
       // Preview hides the editor and keeps its selection for the way back.
       // Nothing looks selected there, so the count is the whole note's again.
-      if (mode === 'preview') useStore.getState().setEditorSelectionWords(null)
+      if (mode === 'preview' || inTableRef.current) {
+        useStore.getState().setEditorSelectionWords(null)
+      }
       return
     }
     if (useStore.getState().editorViewRef === view) {

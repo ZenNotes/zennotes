@@ -70,11 +70,13 @@ export function StatusBar({ note }: { note: NoteContent | null }): JSX.Element {
         )}
         {note && (
           <>
-            <Stat className="hidden lg:inline">
+            <Stat
+              className={`hidden lg:inline ${selectedWords === null ? "" : "invisible xl:visible"}`}
+            >
               {backlinkCountLabel(backlinks)}
             </Stat>
             <Stat className="hidden lg:inline">
-              <WordCountText words={words} selected={selectedWords} />
+              <WordCountText words={words} selected={selectedWords} overlap />
             </Stat>
             <Stat className="hidden lg:inline">
               {characters.toLocaleString()} characters

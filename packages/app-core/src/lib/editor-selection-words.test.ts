@@ -73,6 +73,14 @@ describe('editorSelectionWords', () => {
     }
   })
 
+  it('agrees with countWords on a note with Windows line endings', () => {
+    const text = '---\r\ntitle: Front matter\r\n---\r\n\r\nalpha beta\r\ngamma\r\n'
+    // The editor holds `\r\n` as one line break, so its offsets are not the text's.
+    const { length } = EditorState.create({ doc: text }).doc
+    const all = EditorState.create({ doc: text, selection: { anchor: 0, head: length } })
+    expect(editorSelectionWords(all)).toBe(countWords(text))
+  })
+
   it('leaves the frontmatter out of a selection that covers or cuts into it', () => {
     const note = '---\ntitle: Front matter\n---\nalpha beta'
     expect(wordsIn(note, [0, 12])).toBe(0)
