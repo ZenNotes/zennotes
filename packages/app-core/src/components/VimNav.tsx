@@ -3003,6 +3003,18 @@ export function VimNav(): JSX.Element | null {
       // Tasks is a top-level sidebar row that opens the vault-wide Tasks
       // tab in the active pane. Matches clicking the row.
       void state.openTasksView()
+    } else if (itemType === 'workflows') {
+      void state.openWorkflowsView()
+    } else if (itemType === 'one-line') {
+      void state.openOneLineView()
+    } else if (itemType === 'atlas') {
+      void state.openAtlasView()
+    } else if (itemType === 'asset') {
+      // A file beside the notes opens the way its click does, in a tab of its
+      // own, as in the note list. A windowed-out row forwards the click too.
+      el.click()
+    } else if (itemType === 'files') {
+      void state.revealAssetsDir()
     } else if (itemType === 'help') {
       void state.openHelpView()
     } else if (itemType === 'settings') {

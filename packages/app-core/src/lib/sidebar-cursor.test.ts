@@ -144,25 +144,25 @@ describe('keeping the sidebar cursor on its row', () => {
     expect(findSidebarCursorRow(document, pinned)).toBe(2)
   })
 
-  it('tells twins apart by their order (Atlas shares Workflows type)', () => {
-    renderRows([plain(0, 'vault'), plain(1, 'tasks'), plain(2, 'workflows'), plain(3, 'workflows')])
-    const atlas = anchorSidebarCursor(document, 3)!
-    const workflows = anchorSidebarCursor(document, 2)!
-    expect(atlas.occurrence).toBe(1)
-    expect(workflows.occurrence).toBe(0)
+  it('tells twins apart by their order', () => {
+    renderRows([plain(0, 'vault'), plain(1, 'tasks'), plain(2, 'twin'), plain(3, 'twin')])
+    const second = anchorSidebarCursor(document, 3)!
+    const first = anchorSidebarCursor(document, 2)!
+    expect(second.occurrence).toBe(1)
+    expect(first.occurrence).toBe(0)
     // A favorite above them moves both down one.
     renderRows([
       plain(0, 'vault'),
       note(1, 'inbox/Pinned.md'),
       plain(2, 'tasks'),
-      plain(3, 'workflows'),
-      plain(4, 'workflows')
+      plain(3, 'twin'),
+      plain(4, 'twin')
     ])
-    expect(findSidebarCursorRow(document, atlas)).toBe(4)
-    expect(findSidebarCursorRow(document, workflows)).toBe(3)
+    expect(findSidebarCursorRow(document, second)).toBe(4)
+    expect(findSidebarCursorRow(document, first)).toBe(3)
     // With one twin left, either anchor lands on it: it is also the row next door.
-    renderRows([plain(0, 'vault'), plain(1, 'tasks'), plain(2, 'workflows')])
-    expect(findSidebarCursorRow(document, atlas)).toBe(2)
+    renderRows([plain(0, 'vault'), plain(1, 'tasks'), plain(2, 'twin')])
+    expect(findSidebarCursorRow(document, second)).toBe(2)
   })
 
   it('treats a windowed placeholder and its full row as one row', () => {

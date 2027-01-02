@@ -20,8 +20,8 @@ export interface SidebarCursorAnchor {
   identity: string
   /** Matches the row and any twin that shares its identity. */
   selector: string
-  /** Which of those twins it is, in document order. Atlas and Workflows are
-   *  both `data-sidebar-type="workflows"` with nothing else to tell them apart. */
+  /** Which of those twins it is, in document order, for rows with nothing else
+   *  to tell them apart. */
   occurrence: number
   /** Its position among all sidebar rows in document order, to find the row
    *  that took its place when it goes away. */

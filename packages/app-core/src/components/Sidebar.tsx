@@ -3621,7 +3621,7 @@ export function Sidebar(): JSX.Element {
               onClick={() => void openOneLineView()}
               label={oneLineName(vaultSettings)}
               icon={<OneLineIcon width={12} height={12} strokeWidth={2.15} />}
-              sidebarType="workflows"
+              sidebarType="one-line"
               sidebarIdx={idxCounter.current.value++}
               vimHighlight={vimCursor === idxCounter.current.value - 1}
               sidebarFocused={cursorDrawn}
@@ -3634,7 +3634,7 @@ export function Sidebar(): JSX.Element {
               onClick={() => void openAtlasView()}
               label="Atlas"
               icon={<AtlasIcon width={12} height={12} strokeWidth={2.15} />}
-              sidebarType="workflows"
+              sidebarType="atlas"
               sidebarIdx={idxCounter.current.value++}
               vimHighlight={vimCursor === idxCounter.current.value - 1}
               sidebarFocused={cursorDrawn}
@@ -6060,9 +6060,10 @@ function TreeRow({
 
 // Top-level utility row. These align their icon center to the folder chevron
 // rail, but do not reserve a full fake chevron slot.
-// Shared by the Tasks and Workflows rows under "Quick access". Both are
-// single-click entries to a virtual tab rather than folders, so they share one
-// component; `icon` and `sidebarType` are the only things that differ.
+// Shared by the Tasks, Workflows, One line a day and Atlas rows under "Quick
+// access". All are single-click entries to a virtual tab rather than folders,
+// so they share one component. Each needs a `sidebarType` of its own, with a
+// case in VimNav's activateSidebarItem: the type is all Enter has to go by.
 function TaskSidebarRow({
   active,
   onClick,
