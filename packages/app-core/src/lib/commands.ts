@@ -786,6 +786,18 @@ export function buildCommands(options?: { includeUnavailable?: boolean }): Comma
       }
     },
     {
+      id: 'note.export-markdown',
+      title: 'Export Note as Markdown…',
+      category: 'Note',
+      keywords: 'save as md copy file download export text',
+      // Desktop asks where to save it, a browser downloads it.
+      host: offPhone,
+      when: () => /\.md$/i.test(getState().activeNote?.path ?? ''),
+      run: async () => {
+        await getState().exportActiveNoteMarkdown()
+      }
+    },
+    {
       id: 'note.copy-path',
       title: 'Copy Note Path',
       category: 'Note',

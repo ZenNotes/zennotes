@@ -34,6 +34,7 @@ import type {
   WriteWorkflowInput
 } from '@zennotes/bridge-contract/workflows'
 import { prepareWorkflowRun } from '@shared/workflows/prepare-run'
+import { saveMarkdown } from '../save-blob'
 import { REMOTE_CHANGE_POLL_MS, stalePathMessage } from '@shared/remote-workspace-messages'
 import {
   noteChangedOnServerMessage,
@@ -593,6 +594,11 @@ function duplicateNote(relPath: string): Promise<NoteMeta> {
 // for embedding); the web app has neither, so the honest answer is a message.
 function exportNoteDocx(_relPath: string): Promise<string | null> {
   return Promise.reject(new Error('Word export is available in the desktop app.'))
+}
+
+async function exportNoteMarkdown(relPath: string): Promise<string | null> {
+  saveMarkdown(relPath, (await readNote(relPath)).body)
+  return null
 }
 
 async function exportNotePdf(_relPath: string): Promise<string | null> {
@@ -1694,6 +1700,7 @@ export const httpBridge: ZenBridge = {
   duplicateNote,
   exportNotePdf,
   exportNoteDocx,
+  exportNoteMarkdown,
   revealNote,
   openExternalFile,
   openExternalUrl: async () => ({ ok: false, error: 'desktop-only' }),

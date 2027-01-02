@@ -144,7 +144,8 @@ describe('the manual on each host', () => {
     'card:Use an Unsplash photo as a cover',
     'key:Cover from Unsplash',
     'card:Run the self-hosted web version with Docker',
-    'key:Export note as PDF'
+    'key:Export note as PDF',
+    'card:Export a note as Markdown'
   ]
 
   it.each([
@@ -343,6 +344,7 @@ describe('HelpView on a tablet', () => {
     'Open in Floating Window',
     'Export Note as PDF…',
     'Export Note as Word Document…',
+    'Export Note as Markdown…',
     'Reveal Note in File Manager',
     'What’s New in ZenNotes',
     'Open File…',

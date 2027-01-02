@@ -835,6 +835,7 @@ describe('commands a host does not have', () => {
     'view.zoom.reset',
     'note.float',
     'note.export-pdf',
+    'note.export-markdown',
     'app.whatsNew'
   ]
 
@@ -881,6 +882,22 @@ describe('commands a host does not have', () => {
     useTrayStore.setState({ keepRunningInTray: false })
     expect(buildCommands().map((c) => c.id)).not.toContain('app.hideToTray')
     expect(buildCommands({ includeUnavailable: true }).map((c) => c.id)).toContain('app.hideToTray')
+  })
+})
+
+describe('Export Note as Markdown', () => {
+  it.each([
+    ['a note', 'inbox/One.md', 'local', true],
+    ['a note on a server', 'inbox/One.md', 'remote', true],
+    ['a drawing, which is not Markdown', 'inbox/One.excalidraw', 'local', false]
+  ])('for %s', async (_name, path, workspaceMode, offered) => {
+    const { buildCommands, useStore } = await loadCommands()
+    useStore.setState({
+      workspaceMode,
+      selectedPath: path,
+      activeNote: { path, title: 'One', folder: 'inbox', body: '', siblingOrder: 0 }
+    } as never)
+    expect(buildCommands().some((c) => c.id === 'note.export-markdown')).toBe(offered)
   })
 })
 

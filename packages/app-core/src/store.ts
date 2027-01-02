@@ -179,6 +179,7 @@ import { customCodeLanguageRegistry } from './lib/custom-code-languages'
 import { formatMarkdown } from './lib/format-markdown'
 import { confirmDeletePermanently, confirmMoveToTrash } from './lib/confirm-trash'
 import { humanIpcError } from './lib/ipc-error'
+import { embedsVaultFiles } from './lib/markdown-export'
 import {
   SAVE_CONFLICT_IMMEDIATE_RETRIES,
   saveRetryDelay,
@@ -4492,6 +4493,7 @@ interface Store {
   unarchiveActive: () => Promise<void>
   exportActiveNotePdf: () => Promise<void>
   exportActiveNoteDocx: () => Promise<void>
+  exportActiveNoteMarkdown: () => Promise<void>
   copyActiveNoteAsMarkdown: () => Promise<void>
   copyActiveNoteAsHtml: () => Promise<void>
   setSearchOpen: (open: boolean) => void
@@ -10681,6 +10683,39 @@ export const useStore = create<Store>((set, get) => {
           err instanceof Error ? err.message : 'Could not export the note as a Word document.',
           'error'
         )
+    }
+  },
+
+  exportActiveNoteMarkdown: async () => {
+    const path = get().selectedPath
+    if (!path) return
+    try {
+      // The export reads the saved note, so unsaved edits must land first:
+      // same rule as the PDF path.
+      await get().persistNote(path)
+      if (get().noteDirty[path]) {
+        throw new Error('Could not save the note before exporting it.')
+      }
+      const body = get().noteContents[path]?.body ?? ''
+      const markdownPath = await window.zen.exportNoteMarkdown(path)
+      // Null: cancelled, or a browser download, which shows itself.
+      if (markdownPath) {
+        useToastStore.getState().addToast(
+          embedsVaultFiles(body)
+            ? 'Markdown exported. Embedded files stay in your vault.'
+            : 'Markdown exported',
+          'success',
+          {
+            label: 'Show in folder',
+            onClick: () => void window.zen.revealFilePath(markdownPath)
+          }
+        )
+      }
+    } catch (err) {
+      console.error('exportNoteMarkdown failed', err)
+      useToastStore
+        .getState()
+        .addToast(humanIpcError(err, 'Could not export the note as Markdown.'), 'error')
     }
   },
 

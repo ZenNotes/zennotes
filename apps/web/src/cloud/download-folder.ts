@@ -72,17 +72,3 @@ export async function buildVaultArchive(
   if (failure) throw failure
   return { blob: new Blob(chunks as BlobPart[], { type: 'application/zip' }), fileCount: files.length }
 }
-
-export function saveBlob(blob: Blob, fileName: string): void {
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = fileName
-  link.rel = 'noopener'
-  link.style.display = 'none'
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  // Long enough for the browser to start reading the blob.
-  setTimeout(() => URL.revokeObjectURL(url), 60_000)
-}

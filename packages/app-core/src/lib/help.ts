@@ -677,6 +677,19 @@ export const HELP_CORE_CONCEPTS: HelpCard<HelpText>[] = [
       'Use the note context menu, search `move` or `mv` in the command palette, or run `:move` / `:mv` from the ex line to move the active note into a folder of your notes area or the Archive. With no argument, the command opens the folder picker; with a target like `:mv Work/Research` or `:mv archive/Reference`, it moves the note directly (`:move inbox/Work` still works on an Inbox vault). The picker spells destinations the way the sidebar does: no `inbox/` in front, empty for the notes root (Inbox, or the vault root when your notes live there), `archive/…` for the Archive, and it autocompletes folder paths, so you can type and Tab through existing destinations instead of dragging. “Duplicate” (palette or context menu) copies a note in place, appending “ (copy)” to the name.'
   },
   {
+    title: 'Export a note as Markdown',
+    only: 'computer',
+    body: [
+      'Run **Export Note as Markdown…** from the command palette, or `:note_export_markdown`, to save a copy of the open note as a `.md` file ',
+      { only: 'desktop', text: 'anywhere on your disk', elsewhere: 'through your browser’s downloads' },
+      '. The copy has everything you typed, saved or not, and the note stays where it is. Only the text is copied: images, drawings and other files the note embeds stay in the vault, so export to PDF',
+      { only: 'desktop', text: ' or Word' },
+      ' when the copy has to show them.',
+      { only: 'desktop', text: ' An export never replaces a file already in your vault.' },
+      ' Give it a key of its own under Settings → Keymaps.'
+    ]
+  },
+  {
     title: 'Renaming a note fixes its links',
     body:
       'Rename a note and every `[[wikilink]]` pointing at it across the vault rewrites itself to the new name, so no link goes dead. Every form is handled (`[[Note]]`, `[[Note|alias]]` keeping your display text, `[[Note#heading]]`, `[[Note^block]]`, embeds `![[Note]]`, and path-style `[[folder/Note]]`), anything inside fenced or inline code is skipped, and only links that actually resolved to that note are touched, so notes sharing a title never get cross-wired. It runs in the vault layer, so the editor, the CLI, the MCP tools, and the HTTP API all get it, on desktop and the self-hosted server alike.'

@@ -532,6 +532,9 @@ export interface ZenBridge {
   /** Export as a Word document with real Word styles; resolves to the saved
    *  path, or null when the dialog was cancelled. Desktop, local vaults. */
   exportNoteDocx(relPath: string): Promise<string | null>
+  /** Save a copy of the note's Markdown outside the app; resolves to the saved
+   *  path, or null when the dialog was cancelled or a browser downloads it. */
+  exportNoteMarkdown(relPath: string): Promise<string | null>
   revealNote(relPath: string): Promise<void>
   /** Reveal the original target of a symlinked note in the OS file manager. */
   revealNoteTarget(relPath: string): Promise<void>

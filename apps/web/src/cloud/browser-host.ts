@@ -17,7 +17,7 @@ import appPackage from '../../package.json'
 import { fetchTransport } from './http-fetch'
 import { idbHostStorage, idbSecretStorage } from './idb-storage'
 import { OpfsVaultFileSystem, workerTransport } from './opfs-fs'
-import { saveBlob } from './download-folder'
+import { saveBlob } from '../save-blob'
 
 export const BROWSER_ROOT_PREFIX = 'browser://vaults/'
 

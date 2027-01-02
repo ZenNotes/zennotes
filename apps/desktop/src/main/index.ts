@@ -209,6 +209,7 @@ import {
   undoWorkflowRun,
 } from "./workflow-apply";
 import { renderNoteDocx, type ResolvedImage } from "./note-docx";
+import { writeMarkdownExport } from "./note-markdown-export";
 import { printHeadingLook } from "@shared/heading-styles";
 import { isDrawingEmbedTarget } from "@shared/embed-size";
 import type {
@@ -3299,6 +3300,39 @@ async function exportNoteDocx(
   return targetPath;
 }
 
+/**
+ * Save a copy of a note's Markdown anywhere on disk (#1216). The text goes out
+ * untouched, byte for byte from a local vault, so links and embeds still point
+ * at the vault. It is read before the dialog opens: the copy is the note as it
+ * was when the person asked for it.
+ */
+async function exportNoteMarkdown(
+  relPath: string,
+  parentWindow: BrowserWindow | null | undefined,
+): Promise<string | null> {
+  if (!/\.md$/i.test(relPath)) {
+    throw new Error("Only notes can be exported as Markdown.");
+  }
+  const vaultRoot = isRemoteWorkspaceActive() ? null : requireVault().root;
+  const data =
+    vaultRoot === null
+      ? (await requireRemoteWorkspaceClient().readNote(relPath)).body
+      : await fsp.readFile(absolutePath(vaultRoot, relPath));
+
+  const suggestedName = `${sanitizePdfFilename(noteTitleFromRelPath(relPath))}.md`;
+  const saveDialogOptions = {
+    title: "Export Note as Markdown",
+    defaultPath: path.join(app.getPath("documents"), suggestedName),
+    buttonLabel: "Export Markdown",
+    filters: [{ name: "Markdown", extensions: ["md"] }],
+  };
+  const result = parentWindow
+    ? await dialog.showSaveDialog(parentWindow, saveDialogOptions)
+    : await dialog.showSaveDialog(saveDialogOptions);
+  if (result.canceled || !result.filePath) return null;
+  return await writeMarkdownExport(result.filePath, data, vaultRoot);
+}
+
 function ensurePdfExtension(targetPath: string): string {
   return targetPath.toLowerCase().endsWith(".pdf")
     ? targetPath
@@ -5834,6 +5868,13 @@ function registerIpc(): void {
 
   handle(IPC.VAULT_EXPORT_NOTE_DOCX, async (event, relPath: string) => {
     return await exportNoteDocx(
+      relPath,
+      BrowserWindow.fromWebContents(event.sender),
+    );
+  });
+
+  handle(IPC.VAULT_EXPORT_NOTE_MARKDOWN, async (event, relPath: string) => {
+    return await exportNoteMarkdown(
       relPath,
       BrowserWindow.fromWebContents(event.sender),
     );

@@ -807,6 +807,9 @@ const portableBridge: ZenBridge = {
   exportNoteDocx: async () => {
     throw new Error('Word export is available in the ZenNotes desktop app.')
   },
+  exportNoteMarkdown: async () => {
+    throw new Error('Markdown export is available in the ZenNotes desktop app and in a browser.')
+  },
   revealNote: async () => {},
   revealNoteTarget: async () => {},
   revealFilePath: async () => {},

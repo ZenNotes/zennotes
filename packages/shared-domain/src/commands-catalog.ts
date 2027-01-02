@@ -73,6 +73,7 @@ export const COMMAND_CATALOG: CommandCatalogEntry[] = [
   { id: "note.copy-html", title: "Copy Note as HTML (for email)", category: "Note", keywords: "copy clipboard html email rich mail paste share formatted" },
   { id: "note.export-pdf", title: "Export Note as PDF…", category: "Note", keywords: "save print pdf export" },
   { id: "note.export-docx", title: "Export Note as Word Document…", category: "Note", keywords: "save word docx doc export office editable" },
+  { id: "note.export-markdown", title: "Export Note as Markdown…", category: "Note", keywords: "save as md copy file download export text" },
   { id: "note.copy-path", title: "Copy Note Path", category: "Note", keywords: "clipboard relative vault" },
   { id: "note.copy-absolute-path", title: "Copy Note Absolute Path", category: "Note", keywords: "clipboard full system file server path" },
   { id: "folder.copy-path", title: "Copy Current Folder Path", category: "Folder", keywords: "clipboard relative vault" },

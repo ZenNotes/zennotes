@@ -31,7 +31,8 @@ import {
   currentBrowserVault,
   openBrowserVault
 } from './browser-host'
-import { buildVaultArchive, saveBlob, archiveFolderName } from './download-folder'
+import { buildVaultArchive, archiveFolderName } from './download-folder'
+import { saveBlob, saveMarkdown } from '../save-blob'
 import { idbHostStorage } from './idb-storage'
 import { clearScreen, showBootError, showNoStorage, showVaultTaken } from './screens'
 import { ensureServiceWorkerControl, warmServiceWorkerCache, watchForUpdates } from './sw-register'
@@ -154,6 +155,10 @@ function browserBridge(base: ZenBridge): ZenBridge {
         throw new Error('ZenNotes could not open the PDF export window. Allow pop-ups for this site and try again.')
       }
       exportWindow.focus()
+      return null
+    },
+    exportNoteMarkdown: async (relPath) => {
+      saveMarkdown(relPath, (await base.readNote(relPath)).body)
       return null
     },
     downloadVaultArchive: () => downloadCurrentVault(),
