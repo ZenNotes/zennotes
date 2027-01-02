@@ -338,7 +338,7 @@ describe('the headers of a saved server', () => {
     await saveProfile({ id, baseUrl: MOVED })
     await connectRemoteProfile(id)
     assert.ok(host.http.requests.length >= 2 && host.http.requests.every(passes))
-    assert.ok(host.http.requests.every((request) => request.url.startsWith(MOVED)))
+    assert.ok(host.http.requests.every((request) => new URL(request.url).origin === MOVED))
   })
 
   it('an address changed and changed back uses what was saved last', async () => {
