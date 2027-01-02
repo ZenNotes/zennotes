@@ -29,11 +29,14 @@ const LIST_PROPERTIES = new Set(['aliases', 'alias', 'tags'])
  * and quoting that text again gave `"\"[[Sam]]\""` and `"[\"Sam\", \"Samwise\"]"`:
  * doubled quotes, and aliases no reader could use. A cell of links drops the
  * quotes it was typed with, and a list typed into `aliases` or `tags` is written
- * as that list. The cell itself keeps its text. (#1219)
+ * as that list, also a bare `Sam, Gaffer's boy`, which quotes around the whole
+ * would turn into one name. The cell itself keeps its text. (#1219)
  */
 function pageProperty(name: string, cell: string): string {
   const value = cell.trim()
-  if (LIST_PROPERTIES.has(name.trim().toLowerCase()) && /^(?:\[(?!\[).*\]|["'].*)$/.test(value)) {
+  const typedAsList =
+    /^(?:\[(?!\[).*\]|["'].*)$/.test(value) || (value.includes(',') && yamlValue(value) !== value)
+  if (typedAsList && LIST_PROPERTIES.has(name.trim().toLowerCase())) {
     const items = yamlListItems(value)
     return `[${items.map((item) => (/[,[\]{}]/.test(item) ? JSON.stringify(item) : yamlValue(item))).join(', ')}]`
   }

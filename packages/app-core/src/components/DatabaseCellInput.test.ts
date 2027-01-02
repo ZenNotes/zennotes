@@ -5,11 +5,13 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DatabaseCellInput, type DatabaseCellInputHandle } from './DatabaseCellInput'
 
-vi.mock('./DatabaseNoteSuggest', () => ({ NoteSuggestRows: () => null, useNoteSuggestions: () => [] }))
+const suggested = vi.hoisted(() => ({ items: [] as unknown[] }))
+vi.mock('./DatabaseNoteSuggest', () => ({ NoteSuggestRows: () => null, useNoteSuggestions: () => suggested.items }))
 
 let root: Root | null = null
 afterEach(() => {
   act(() => root?.unmount())
+  suggested.items = []
   document.body.replaceChildren()
 })
 
@@ -45,6 +47,24 @@ describe('DatabaseCellInput', () => {
     const { input, edit } = mount('Hello')
     edit('=')
     expect([input.value, input.selectionStart]).toEqual(['=', 1])
+  })
+  it.each([
+    ['met [[sam‸', 'met [[Samwise Gamgee|Sam]]‸'],
+    ['met [[sam‸]] today', 'met [[Samwise Gamgee|Sam]]‸ today'],
+    ['[[sam‸|he]]', '[[Samwise Gamgee‸|he]]'],
+    ['[[sam‸#Birth]]', '[[Samwise Gamgee‸#Birth]]'],
+    ['![[sam‸', '![[Samwise Gamgee]]‸']
+  ])('picks a note by its alias: %s gives %s (#1219)', (before, after) => {
+    suggested.items = [{ kind: 'note', target: 'Samwise Gamgee', alias: 'Sam', label: 'Sam' }]
+    const host = document.body.appendChild(document.createElement('div'))
+    root = createRoot(host)
+    const at = before.indexOf('m‸')
+    act(() => root!.render(createElement(DatabaseCellInput, { value: before.replace('m‸', ''), notes: true, onCommit: vi.fn(), onEndEdit: vi.fn() })))
+    const input = host.querySelector('input')!
+    input.setSelectionRange(at, at)
+    type(input, 'm')
+    act(() => void input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })))
+    expect(`${input.value.slice(0, input.selectionStart!)}‸${input.value.slice(input.selectionStart!)}`).toBe(after)
   })
   it('takes a clicked suggestion without the cell under it hearing the press', () => {
     const host = document.body.appendChild(document.createElement('div'))

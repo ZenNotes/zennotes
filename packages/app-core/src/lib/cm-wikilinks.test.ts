@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { CompletionContext } from '@codemirror/autocomplete'
+import { autocompletion, CompletionContext, currentCompletions, startCompletion } from '@codemirror/autocomplete'
 import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
@@ -11,6 +11,7 @@ import {
   wikilinkBlockSource,
   atNoteSource
 } from './cm-wikilinks'
+import { completionKeymapExtension, completionNavKeymap } from './cm-completion-nav'
 
 const storeState = vi.hoisted(() => ({
   activeNote: {
@@ -314,6 +315,50 @@ describe('editing an existing link keeps its section and alias (#686)', () => {
     })
     await pickNote(view, doc.indexOf('Courty') + 'Courty'.length, 'Courtyard')
     expect(view.state.doc.line(3).text).toBe('| [[Zen Garden\\|Courtyard]] | x |')
+    view.destroy()
+  })
+
+  it('escapes it for an @ that is the first character of a table, too', () => {
+    const doc = '@Courty | b\n--- | ---\n1 | 2'
+    const view = new EditorView({
+      state: EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage })] })
+    })
+    const result = atNoteSource(new CompletionContext(view.state, 7, true))
+    const option = result!.options.find((o) => o.label === 'Courtyard')!
+    ;(option.apply as (v: EditorView, c: unknown, f: number, t: number) => void)(view, option, result!.from, 7)
+    expect(view.state.doc.line(1).text).toBe('[[Zen Garden\\|Courtyard]] | b')
+    view.destroy()
+  })
+
+  it.each([
+    ['a heading', '[[Zen Garden#Us]] is', 'Tab', '[[Zen Garden#Usage Notes‸]] is'],
+    ['a heading', '[[Zen Garden#Us]] is', 'Enter', '[[Zen Garden#Usage Notes]]‸ is'],
+    ['a block', '[[Zen Garden^ru]] is', 'Tab', '[[Zen Garden^run-it‸]] is'],
+    ['an alias', '[[Courty]] is', 'Tab', '[[Zen Garden‸|Courtyard]] is']
+  ])('picking %s in %s with %s leaves the caret at ‸ (#1219)', async (_what, doc, key, want) => {
+    const caret = doc.indexOf(']]')
+    const view = new EditorView({
+      parent: document.body,
+      state: EditorState.create({
+        doc,
+        selection: { anchor: caret },
+        extensions: [
+          autocompletion({
+            defaultKeymap: false,
+            override: [wikilinkSource, wikilinkHeadingSource, wikilinkBlockSource]
+          }),
+          completionNavKeymap,
+          completionKeymapExtension
+        ]
+      })
+    })
+    startCompletion(view)
+    await vi.waitFor(() => expect(currentCompletions(view.state).length).toBeGreaterThan(0), { timeout: 5_000 })
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+    const text = view.state.doc.toString()
+    const at = view.state.selection.main.head
+    expect(`${text.slice(0, at)}‸${text.slice(at)}`).toBe(want)
     view.destroy()
   })
 

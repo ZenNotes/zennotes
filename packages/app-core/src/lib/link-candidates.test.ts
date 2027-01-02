@@ -201,6 +201,18 @@ describe('every alias is a match of its own (#1219)', () => {
     'Obsidian Notes'
   ])
 
+  it('leaves room for other notes when one note has many aliases', () => {
+    const names = ['Sam', 'Samwise', 'Samwise the Brave', 'Sam G', 'Samwise G', 'Samuel', 'Sammy', 'Sam the Gardener']
+    const sam = aliased('inbox/Samwise Gamgee.md', 'Samwise Gamgee', names)
+    const ctx = { notes: [sam, makeNote('inbox/Uncle Sam.md', 'Uncle Sam')], vaultSettings: settings, limit: 8 }
+    const labels = linkCandidates('sam', ctx).map((c) => c.label)
+    expect(labels).toHaveLength(8)
+    expect(labels[0]).toBe('Sam')
+    expect(labels).toContain('Uncle Sam')
+    // With nothing else to show, the note keeps every row.
+    expect(linkCandidates('sam', { ...ctx, notes: [sam] })).toHaveLength(8)
+  })
+
   it('offers the short alias although the title and a longer alias start the same', () => {
     expect(find('obs', [obsidian])).toEqual([
       'Obsidian Note Taking app -> Obsidian Note Taking app',

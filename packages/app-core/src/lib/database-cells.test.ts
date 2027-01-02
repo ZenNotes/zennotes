@@ -130,6 +130,17 @@ describe('composePageBody: quotes and brackets typed into a cell (#1219)', () =>
     expect(frontmatterAliases(`---\n${property('aliases', '["Sam", "Gamgee, Samwise"]')}\n---\n`)).toEqual(['Sam', 'Gamgee, Samwise'])
   })
 
+  it('splits a bare list whose names need quotes, and keeps a # in a name', () => {
+    const aliases = (cell: string): string[] => frontmatterAliases(`---\n${property('aliases', cell)}\n---\n`)
+    expect(property('aliases', "Sam, Gaffer's boy")).toBe('aliases: [Sam, "Gaffer\'s boy"]')
+    expect(aliases("Sam, Gaffer's boy")).toEqual(['Sam', "Gaffer's boy"])
+    expect(aliases('Sam, C#')).toEqual(['Sam', 'C#'])
+    expect(aliases('Sam, "Gamgee, Samwise"')).toEqual(['Sam', 'Gamgee, Samwise'])
+    expect(aliases('[Sam, Track #4]')).toEqual(['Sam', 'Track #4'])
+    expect(aliases('"Sam" and "Frodo"')).toEqual(['"Sam" and "Frodo"'])
+    expect(property('tags', '[#a #b]')).toBe('tags: ["#a #b"]')
+  })
+
   it('leaves every other value as it was', () => {
     expect(property('aliases', 'Sam, Samwise')).toBe('aliases: Sam, Samwise')
     expect(property('B', '["a", "b"]')).toBe('B: ' + JSON.stringify('["a", "b"]'))

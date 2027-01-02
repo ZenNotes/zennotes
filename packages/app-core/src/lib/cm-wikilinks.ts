@@ -39,10 +39,13 @@ function isInsideCode(state: EditorState, pos: number): boolean {
 }
 
 /** The `|` of a link at `pos`: a table row written out as text needs `\|`, or
- *  the alias would start a new cell. */
+ *  the alias would start a new cell. Both sides count: a table without a
+ *  leading pipe starts at the very `@` that is being replaced. */
 function linkBarAt(state: EditorState, pos: number): string {
-  for (let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, -1); node; node = node.parent) {
-    if (node.name === 'Table') return '\\|'
+  for (const side of [-1, 1] as const) {
+    for (let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, side); node; node = node.parent) {
+      if (node.name === 'Table') return '\\|'
+    }
   }
   return '|'
 }
@@ -383,8 +386,9 @@ export async function wikilinkBlockSource(
       label: anchor.id,
       detail: detail.slice(0, 60) || undefined,
       type: 'text',
+      _kind: 'wikilink-anchor',
       apply: applyAnchorCompletion(anchor.id, '|')
-    })
+    } as Completion)
     if (options.length >= 100) break
   }
   if (options.length === 0) return null
@@ -412,8 +416,9 @@ export async function wikilinkHeadingSource(
       label: text,
       detail: `H${heading.level}`,
       type: 'text',
+      _kind: 'wikilink-anchor',
       apply: applyAnchorCompletion(text, '#|')
-    })
+    } as Completion)
     if (options.length >= 100) break
   }
   if (options.length === 0) return null

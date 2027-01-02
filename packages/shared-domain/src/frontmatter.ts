@@ -91,72 +91,113 @@ export function parseFrontmatterFields(block: string): Record<string, string | s
   return data
 }
 
-/** The comma-separated items of an inline list (or of a bare `a, b`), as text.
- *  A comma inside a quoted item belongs to the item. */
-export function yamlListItems(value: string): string[] {
-  const trimmed = value.trim().replace(/^(\[.*\])\s+#.*$/, '$1')
-  const inner = trimmed.startsWith('[') && trimmed.endsWith(']') ? trimmed.slice(1, -1) : trimmed
+const QUOTED = `"(?:[^"\\\\]|\\\\.)*"|'(?:[^']|'')*'`
+const QUOTED_RE = new RegExp(`^(?:${QUOTED})$`)
+const QUOTED_SCALAR_RE = new RegExp(`^(?:${QUOTED})\\s*(?:#.*)?$`)
+
+/** `"Sam", Samwise`: a list typed as text, which starts with a whole quoted
+ *  item. `"Sam" and "Frodo"` is one name that happens to start and end so. */
+const QUOTED_LIST_RE = new RegExp(`^(?:${QUOTED})(?:\\s*,\\s*(?:${QUOTED}|[^\\s"',][^",]*))*$`)
+
+/** Read `[a, "b, c"]` or a bare `a, "b, c"` item by item. `closed` says whether
+ *  an opening bracket was closed, with nothing but a comment behind it. Only a
+ *  bare list in a note (`comments`) ends at a ` # comment`. */
+function scanList(value: string, comments: boolean): { items: string[]; closed: boolean } {
+  const text = value.trim()
+  const bracketed = text.startsWith('[')
   const items: string[] = []
   let item = ''
   let quote = ''
-  for (let i = 0; i < inner.length; i++) {
-    const ch = inner[i]
+  let closed = !bracketed
+  for (let i = bracketed ? 1 : 0; i < text.length; i++) {
+    const ch = text[i]
     if (quote) {
-      if (ch === '\\' && quote === '"') item += inner[i++]
-      else if (ch === quote) quote = ''
+      // An escaped quote stays with its item: `\"`, or `''` in single quotes.
+      if ((quote === '"' && ch === '\\') || (quote === "'" && ch === "'" && text[i + 1] === "'")) {
+        item += ch + (text[++i] ?? '')
+        continue
+      }
+      if (ch === quote) quote = ''
     } else if ((ch === '"' || ch === "'") && !item.trim()) {
       quote = ch
     } else if (ch === ',') {
       items.push(item)
       item = ''
       continue
+    } else if (bracketed && ch === ']' && /^(?:\s+#.*)?$/.test(text.slice(i + 1))) {
+      closed = true
+      break
+    } else if (!bracketed && comments && ch === '#' && /\s/.test(text[i - 1] ?? '')) {
+      break
     }
-    item += inner[i] ?? ''
+    item += ch
   }
   items.push(item)
-  return items.map(yamlScalarText).filter(Boolean)
+  return {
+    items: items
+      .map((raw) => raw.trim())
+      .map((raw) => (QUOTED_RE.test(raw) ? yamlScalarText(raw) : raw))
+      .filter(Boolean),
+    closed
+  }
 }
 
-const QUOTED_SCALAR_RE = /^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')\s*(?:#.*)?$/
+/** The items of a list someone typed as text, `[a, b]` or a bare `a, b`. A
+ *  comma inside a quoted item belongs to the item, and a ` #` is just text. */
+export function yamlListItems(value: string): string[] {
+  return scanList(value, false).items
+}
 
-/** A whole list typed as one value: `[Sam, "The gardener"]`, or quoted items. */
-const LIST_AS_TEXT_RE = /^(?:\[(?!\[)[^]*\]|"[^]*"|'[^]*')$/
+/** The names in a quoted value, which is one name unless it holds a whole list. */
+function namesInText(text: string): string[] {
+  const list = /^\[(?!\[)/.test(text) ? scanList(text, false).closed : QUOTED_LIST_RE.test(text)
+  return list ? yamlListItems(text) : [text]
+}
 
 /**
  * The note's other names, from `aliases` (or the older `alias`): a YAML list,
- * indented or not, an inline list, or one value. An unquoted `Sam, Samwise` is
- * two names, as in Obsidian; quotes keep a comma inside a name. A value that
- * holds a whole list as text, which record pages were given when a database
- * cell held `["Sam", "Samwise"]`, is read as that list. (#1219)
+ * indented or not, an inline list, also over several lines, or one value. An
+ * unquoted `Sam, Samwise` is two names, as in Obsidian; quotes keep a comma
+ * inside a name. A value that holds a whole list as text, which record pages
+ * were given when a database cell held `["Sam", "Samwise"]`, is read as that
+ * list. (#1219)
  */
 export function frontmatterAliases(body: string): string[] {
   const match = FRONTMATTER_BLOCK_RE.exec(body)
   if (!match) return []
+  const lines = match[1].split(/\r?\n/)
   const found: Record<string, string[]> = {}
-  let list: string[] | null = null
-  for (const line of match[1].split(/\r?\n/)) {
-    if (!line.trim() || line.trim().startsWith('#')) continue
-    const item = list && /^\s*-\s+(.*)$/.exec(line)
-    if (list && item) {
-      list.push(yamlScalarText(item[1]))
-      continue
-    }
-    list = null
-    const field = /^(alias(?:es)?)\s*:\s*(.*)$/i.exec(line)
+  for (let i = 0; i < lines.length; i++) {
+    const field = /^(alias(?:es)?)\s*:\s*(.*)$/i.exec(lines[i])
     if (!field) continue
     const names: string[] = []
     found[field[1].toLowerCase()] = names
-    const value = field[2].trim()
-    if (!value) {
-      list = names
+    let value = field[2].trim()
+    if (!value || value.startsWith('#')) {
+      for (; i + 1 < lines.length; i++) {
+        const next = lines[i + 1].trim()
+        if (!next || next.startsWith('#')) continue
+        if (!/^-(?:\s|$)/.test(next)) break
+        names.push(yamlScalarText(next.slice(1)))
+      }
     } else if (QUOTED_SCALAR_RE.test(value)) {
-      const text = yamlScalarText(value)
-      names.push(...(LIST_AS_TEXT_RE.test(text) ? yamlListItems(text) : [text]))
+      names.push(...namesInText(yamlScalarText(value)))
+    } else if (/^(?:~|null|[|>][-+\d]*)$/i.test(value)) {
+      continue
+    } else if (/^\[(?!\[)/.test(value)) {
+      // The bracket may close further down, on an indented line or on its own.
+      let list = scanList(value, true)
+      for (let j = i + 1; !list.closed && j < lines.length && /^(?:\s|\]|$)/.test(lines[j]); j++) {
+        value += ` ${lines[j].trim()}`
+        if (lines[j].includes(']')) list = scanList(value, true)
+      }
+      names.push(...(list.closed ? list.items : [field[2].trim()]))
     } else {
-      names.push(...yamlListItems(value))
+      names.push(...scanList(value, true).items)
     }
   }
-  return [...new Set((found.aliases ?? found.alias ?? []).filter(Boolean))]
+  const names = (found.aliases ?? []).filter(Boolean)
+  return [...new Set(names.length ? names : (found.alias ?? []).filter(Boolean))]
 }
 
 /**

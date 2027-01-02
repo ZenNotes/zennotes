@@ -155,18 +155,21 @@ export const completionNavKeymap = Prec.highest(
         return true
       }
 
-      // Tab — accept, but for a note/asset wikilink keep the caret *inside* the
-      // `[[…]]` so you can keep typing (e.g. a `#heading` anchor). Headings,
-      // slash commands, etc. accept normally; with no completion Tab indents.
+      // Tab accepts, but inside a wikilink it keeps the caret *inside* the
+      // `[[…]]` so you can keep typing: a `#heading` after a note, a `|text`
+      // after a heading or block. Slash commands and the rest accept normally;
+      // with no completion Tab indents.
       if (event.key === 'Tab' && noMods) {
         if (completionStatus(view.state) !== 'active') return false
         const completion = selectedCompletion(view.state) as
           | { _kind?: string; _target?: string; _alias?: string }
           | null
         if (!acceptCompletion(view)) return false
-        const keepsLinkOpen = completion?._kind === 'wikilink' && completion._target != null
+        const keepsLinkOpen =
+          completion?._kind === 'wikilink-anchor' ||
+          (completion?._kind === 'wikilink' && completion._target != null)
         if (keepsLinkOpen) {
-          const anchor = pickedTargetEndInView(view, completion._alias)
+          const anchor = pickedTargetEndInView(view, completion?._alias)
           if (anchor !== view.state.selection.main.head) view.dispatch({ selection: { anchor } })
         }
         event.preventDefault()

@@ -95,6 +95,31 @@ describe('frontmatterAliases (#1219)', () => {
     expect(read('aliases: "[\\"Sam\\", \\"Samwise\\"]"')).toEqual(['Sam', 'Samwise'])
     expect(read('aliases: "[Sam, Samwise]"')).toEqual(['Sam', 'Samwise'])
     expect(read('aliases: "\\"Sam\\""')).toEqual(['Sam'])
+    expect(read(`aliases: '"Sam", Samwise'`)).toEqual(['Sam', 'Samwise'])
+  })
+
+  it('keeps a quoted name that starts and ends with quotes of its own', () => {
+    expect(read(`aliases: '"Sam" and "Frodo"'`)).toEqual(['"Sam" and "Frodo"'])
+    expect(read(`aliases: '"Heroes", by "Bowie"'`)).toEqual(['"Heroes", by "Bowie"'])
+    expect(read('aliases: "[draft] Sam"')).toEqual(['[draft] Sam'])
+  })
+
+  it('keeps an escaped quote and a comma together in an inline list', () => {
+    expect(read("aliases: ['Gamgee''s, Sam', Bob]")).toEqual(["Gamgee's, Sam", 'Bob'])
+    expect(read('aliases: ["Sam \\"the brave\\", son of Gaffer", Bob]')).toEqual(['Sam "the brave", son of Gaffer', 'Bob'])
+  })
+
+  it('reads a list that is commented, broken over lines, or has an empty item', () => {
+    expect(read('aliases: # names\n  - Sam\n  # short\n\n  -\n  - Samwise')).toEqual(['Sam', 'Samwise'])
+    expect(read('aliases: [\n  Sam,\n  "Gamgee, Samwise"\n]\ntitle: x')).toEqual(['Sam', 'Gamgee, Samwise'])
+    expect(read('aliases: [Sam,\n  Samwise]')).toEqual(['Sam', 'Samwise'])
+    expect(read('aliases: Sam, Samwise # short names')).toEqual(['Sam', 'Samwise'])
+  })
+
+  it('finds no name where there is none, and falls back to alias', () => {
+    for (const empty of ['null', '~', '[]', '""', '>-', '']) expect(read(`aliases: ${empty}`)).toEqual([])
+    expect(read('aliases:\nalias: Sam')).toEqual(['Sam'])
+    expect(read('aliases: [Sam\ntitle: x]')).toEqual(['[Sam'])
   })
 
   it('reads CRLF notes, and nothing outside the frontmatter', () => {

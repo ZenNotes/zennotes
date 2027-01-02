@@ -53,6 +53,30 @@ export function noteCellLinks(cell: string): Array<{ target: string; label: stri
   return out
 }
 
+/**
+ * The cell after picking a note in a note / noteMulti picker. The note's own row
+ * takes its link out, whatever the link reads as, and adds it when it is not
+ * there. An alias row takes out the link that reads as that alias, and gives
+ * another link to the note that text instead. (#1219)
+ */
+export function pickNoteLink(
+  cell: string,
+  picked: { target: string; alias?: string },
+  multi: boolean
+): string {
+  const { target, alias } = picked
+  const links = multi ? noteCellLinks(cell) : noteCellLinks(cell).slice(0, 1)
+  const text = (link: { target: string; label: string | null }): string =>
+    link.label ? `${link.target}|${link.label}` : link.target
+  const isPicked = (link: { target: string; label: string | null }): boolean =>
+    link.target === target && (!alias || link.label === alias)
+  if (links.some(isPicked)) return joinNoteLinks(links.filter((link) => !isPicked(link)).map(text))
+  const next = { target, label: alias ?? null }
+  const at = links.findIndex((link) => link.target === target)
+  if (!multi) return joinNoteLinks([text(next)])
+  return joinNoteLinks((at < 0 ? [...links, next] : links.map((link, i) => (i === at ? next : link))).map(text))
+}
+
 /** Compose a note / noteMulti cell from targets: `[[A]] [[B]]`. */
 export function joinNoteLinks(targets: string[]): string {
   return targets.map((t) => `[[${t}]]`).join(' ')

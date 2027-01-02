@@ -60,7 +60,7 @@ import {
   optionLabel,
   splitMultiSelect,
   noteCellLinks,
-  joinNoteLinks,
+  pickNoteLink,
   isCheckboxTrue
 } from '../lib/database-cells'
 import { ContextMenu, type ContextMenuItem } from './ContextMenu'
@@ -1981,13 +1981,16 @@ function SelectCell({ field, value, format, editing, onStartEdit, onEndEdit, onC
  * Cell editor for `note` / `noteMulti` fields (#500). The cell stores
  * `[[wikilink]]` targets; editing opens a searchable note picker, display
  * chips show the link's own text or the resolved title, and follow their link
- * on click (the empty cell area starts the edit). Unresolvable targets render muted, not broken.
+ * on click (the empty cell area starts the edit). Unresolvable targets render
+ * muted, not broken.
  */
 function NoteCell({ field, value, format, editing, onStartEdit, onEndEdit, onCommit }: CellProps): JSX.Element {
   const multi = field.type === 'noteMulti'
   const links = noteCellLinks(value)
-  const linkText = (link: (typeof links)[number]): string =>
-    linkCandidateText({ target: link.target, alias: link.label ?? undefined })
+  // A linked note is checked on its own row, and on the row of the alias it reads as.
+  const checked = new Set(
+    links.flatMap(({ target, label }) => [target, linkCandidateText({ target, alias: label ?? undefined })])
+  )
   const notes = useStore((s) => s.notes)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const panelRef = useRef<HTMLDivElement | null>(null)
@@ -2017,19 +2020,10 @@ function NoteCell({ field, value, format, editing, onStartEdit, onEndEdit, onCom
     return () => window.removeEventListener('mousedown', onDown, true)
   }, [editing, onEndEdit])
 
-  // Picking the link a cell already holds takes it out. Another name of a note
-  // it holds only changes what that link reads as.
   const pick = (candidate: LinkCandidate): void => {
-    const text = linkCandidateText(candidate)
-    const current = links.map(linkText)
-    if (multi) {
-      const at = links.findIndex((link) => link.target === candidate.target)
-      if (current.includes(text)) onCommit(joinNoteLinks(current.filter((t) => t !== text)))
-      else onCommit(joinNoteLinks(at < 0 ? [...current, text] : current.map((t, i) => (i === at ? text : t))))
-    } else {
-      onCommit(current[0] === text ? '' : joinNoteLinks([text]))
-      onEndEdit()
-    }
+    const alias = candidate.kind === 'note' ? candidate.alias : undefined
+    onCommit(pickNoteLink(value, { target: candidate.target, alias }, multi))
+    if (!multi) onEndEdit()
   }
 
   const chips = (
@@ -2116,7 +2110,7 @@ function NoteCell({ field, value, format, editing, onStartEdit, onEndEdit, onCom
                 items={suggestions}
                 activeIndex={activeIdx}
                 onPick={pick}
-                checkedValues={new Set(links.map(linkText))}
+                checkedValues={checked}
               />
               {suggestions.length === 0 && (
                 <div className="px-3 py-2 text-xs text-ink-500">No matching notes.</div>

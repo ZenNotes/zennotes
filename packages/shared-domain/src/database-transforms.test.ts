@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { DbField, DbRow } from './databases'
 import { EMPTY_GROUP } from './databases'
-import { boardColumns, boardOptionOrder, joinNoteLinks, noteCellLinks, pickRows, splitNoteLinks, viewRows } from './database-transforms'
+import { boardColumns, boardOptionOrder, joinNoteLinks, noteCellLinks, pickNoteLink, pickRows, splitNoteLinks, viewRows } from './database-transforms'
 
 describe('splitNoteLinks / joinNoteLinks (#500)', () => {
   it('round-trips targets, including titles with commas', () => {
@@ -119,6 +119,23 @@ describe('splitNoteLinks with an escaped pipe', () => {
     ['[[\\]]', []]
   ])('reads %s', (cell, want) => {
     expect(splitNoteLinks(cell)).toEqual(want)
+  })
+})
+
+describe('pickNoteLink (#1219)', () => {
+  const sam = { target: 'Samwise Gamgee' }
+  const asSam = { ...sam, alias: 'Sam' }
+
+  it('adds a note, and gives a linked one the name it was picked by', () => {
+    expect(pickNoteLink('[[Aragorn]]', asSam, true)).toBe('[[Aragorn]] [[Samwise Gamgee|Sam]]')
+    expect(pickNoteLink('[[Samwise Gamgee]] [[Aragorn]]', asSam, true)).toBe('[[Samwise Gamgee|Sam]] [[Aragorn]]')
+    expect(pickNoteLink('[[Aragorn]]', asSam, false)).toBe('[[Samwise Gamgee|Sam]]')
+  })
+
+  it('takes a link out by its own alias, and by its note whatever it reads as', () => {
+    expect(pickNoteLink('[[Samwise Gamgee|Sam]] [[Aragorn|Strider]]', asSam, true)).toBe('[[Aragorn|Strider]]')
+    expect(pickNoteLink('[[Samwise Gamgee|my friend]] [[Aragorn]]', sam, true)).toBe('[[Aragorn]]')
+    expect(pickNoteLink('[[Samwise Gamgee|Sam]]', sam, false)).toBe('')
   })
 })
 

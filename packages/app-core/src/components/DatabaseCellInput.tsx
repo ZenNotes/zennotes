@@ -14,7 +14,7 @@ import { isImeComposing } from '../lib/ime'
 import { isPaletteNextKey, isPalettePreviousKey } from '../lib/palette-nav'
 import { applyFormulaSuggestion, formulaCompletionAt } from '../lib/database-formula-complete'
 import { NoteSuggestRows, useNoteSuggestions } from './DatabaseNoteSuggest'
-import { linkCandidateText } from '../lib/link-candidates'
+import { cellLinkPick } from '../lib/cm-table-link-picker'
 
 const SELECT_PANEL_WIDTH = 224
 
@@ -176,10 +176,11 @@ export const DatabaseCellInput = forwardRef<DatabaseCellInputHandle, Props>(func
     const candidate = noteItems[index] ?? noteItems[0]
     const live = wikiOpenAt(liveText, liveCaret)
     if (!live || !candidate) return false
-    const after = liveText.slice(liveCaret)
-    const rest = after.startsWith(']]') ? after.slice(2) : after
-    const inserted = `[[${linkCandidateText(candidate)}]]`
-    replaceText(`${liveText.slice(0, live.open)}${inserted}${rest}`, live.open + inserted.length)
+    // A Markdown table cell's own edit, which keeps the section and the text a
+    // finished link already has.
+    const bang = liveText[live.open - 1] === '!'
+    const next = cellLinkPick(liveText, liveCaret, { ...live, bang }, candidate)
+    replaceText(next.text, next.from)
     return true
   }
 

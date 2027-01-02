@@ -402,6 +402,34 @@ export interface LinkCandidateContext {
 /** `localeCompare`'s own order, without looking the locale up per pair. */
 const byLabel = new Intl.Collator()
 
+const ROWS_PER_NOTE = 3
+
+/**
+ * The first `limit` rows. A note with many aliases could fill a short list on
+ * its own, so when not everything fits, its rows after the third make room for
+ * other notes, and come back, in their place, where there is room left.
+ */
+function capRows(ranked: LinkCandidate[], limit: number): LinkCandidate[] {
+  if (ranked.length <= limit) return ranked
+  const rows = new Map<NoteMeta, number>()
+  const shown = new Set<LinkCandidate>()
+  const held: LinkCandidate[] = []
+  for (const item of ranked) {
+    if (shown.size === limit) break
+    if (item.kind === 'note') {
+      const count = (rows.get(item.note) ?? 0) + 1
+      rows.set(item.note, count)
+      if (count > ROWS_PER_NOTE) {
+        held.push(item)
+        continue
+      }
+    }
+    shown.add(item)
+  }
+  for (const item of held.slice(0, limit - shown.size)) shown.add(item)
+  return ranked.filter((item) => shown.has(item))
+}
+
 /**
  * Ranked link candidates for `query`, merged across notes, assets, and
  * databases exactly the way the editor's `[[` completion ranks them: lower
@@ -480,12 +508,11 @@ export function linkCandidates(query: string, ctx: LinkCandidateContext): LinkCa
     }
   }
 
-  return ranked
-    .sort((a, b) => {
-      if (a.score !== b.score) return a.score - b.score
-      return byLabel.compare(a.label, b.label)
-    })
-    .slice(0, limit)
+  ranked.sort((a, b) => {
+    if (a.score !== b.score) return a.score - b.score
+    return byLabel.compare(a.label, b.label)
+  })
+  return capRows(ranked, limit)
     // Only the visible suggestions need disambiguated paths and a subtitle,
     // which says whose alias it is.
     .map((item) => item.kind === 'note'
