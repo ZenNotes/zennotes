@@ -248,11 +248,15 @@ export interface VaultBackend {
 
 /** A server's target with the vault it says it is serving filled in. A server
  *  can change its vault with its URL staying the same, so this is what tells a
- *  switch from the same vault. A local target comes back as it is. */
+ *  switch from the same vault. The address is the one that answered, https when
+ *  the server moved there, so what is opened on it has nothing left to look up.
+ *  A local target comes back as it is. */
 export async function servedTarget(target: VaultTarget): Promise<VaultTarget> {
   if (target.kind !== 'remote') return target
-  const info = await new CliRemoteClient(target.baseUrl, target.authToken).getCurrentVault()
-  return info ? { ...target, vaultPath: info.root, vaultName: info.name } : target
+  const client = new CliRemoteClient(target.baseUrl, target.authToken)
+  const info = await client.getCurrentVault()
+  const served = { ...target, ...(await client.address()) }
+  return info ? { ...served, vaultPath: info.root, vaultName: info.name } : served
 }
 
 export function createBackend(target: VaultTarget): VaultBackend {
@@ -456,7 +460,7 @@ class RemoteBackend implements VaultBackend {
   readonly label: string
   private readonly client: CliRemoteClient
 
-  constructor(target: Extract<VaultTarget, { kind: 'remote' }>) {
+  constructor(private readonly target: Extract<VaultTarget, { kind: 'remote' }>) {
     this.label = target.name ? `${target.name} (${target.baseUrl})` : target.baseUrl
     this.client = new CliRemoteClient(target.baseUrl, target.authToken)
   }
@@ -469,14 +473,15 @@ class RemoteBackend implements VaultBackend {
       this.client.getCurrentVault(),
       this.client.getVaultSettings()
     ])
+    const { baseUrl, authToken } = await this.client.address()
     return {
       kind: 'remote',
-      baseUrl: this.client.baseUrl,
-      name: this.label === this.client.baseUrl ? '' : this.label.replace(/ \(.*\)$/, ''),
+      baseUrl,
+      name: this.target.name,
       vaultPath: vault?.root ?? null,
       vaultName: vault?.name ?? null,
       primaryNotesLocation: settings.primaryNotesLocation === 'root' ? 'root' : 'inbox',
-      authConfigured: !!this.client.authToken
+      authConfigured: !!authToken
     }
   }
   vaultLayout = async (): Promise<VaultLayout> => {

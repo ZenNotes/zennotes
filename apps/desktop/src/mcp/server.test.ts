@@ -1,4 +1,5 @@
 import { createServer, type Server as HttpServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { promises as fsp } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -8,7 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { parse } from '../cli/args'
 import { createBackend, type VaultBackend } from '../cli/backend'
 import { resolveTarget, type VaultTarget } from '../cli/vault-target'
-import { RemoteRequestError } from '../main/remote/connection'
+import { remoteJsonRequest, RemoteRequestError } from '../main/remote/connection'
 import {
   callTool,
   commentAuthorForClient,
@@ -403,6 +404,30 @@ describe('describeToolError', () => {
     expect(text).toContain('remove it and run `zn connect https://notes.example.com --no-default`')
     // A different rejected token is not the environment's fault.
     expect(describeToolError(rejected(), server('saved'))).toContain('no valid token')
+  })
+
+  it('says nothing about a token when a redirect was not followed', async () => {
+    const fake = createServer((_req, res) => {
+      res.writeHead(302, { location: 'https://login.example.test/' })
+      res.end()
+    })
+    await new Promise<void>((resolve) => fake.listen(0, '127.0.0.1', resolve))
+    try {
+      const baseUrl = `http://127.0.0.1:${(fake.address() as AddressInfo).port}`
+      const refused = await remoteJsonRequest('/api/vault', {
+        baseUrl,
+        authToken: 'made-up-token',
+        headers: [{ name: 'X-Gateway', value: 'made-up-secret' }]
+      }).catch((error: unknown) => error)
+      expect(refused).toMatchObject({ status: 403 })
+      const text = describeToolError(refused, server(null))
+      expect(text).toContain('sign-in page at login.example.test')
+      expect(text).not.toMatch(/token|zn connect/)
+    } finally {
+      await new Promise<void>((resolve) => fake.close(() => resolve()))
+    }
+    // A 403 the server itself gave still may be about the token.
+    expect(describeToolError(new RemoteRequestError('forbidden', 403), server(null))).toContain('no valid token')
   })
 
   it('passes other errors through untouched', () => {

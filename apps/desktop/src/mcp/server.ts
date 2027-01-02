@@ -26,7 +26,7 @@ import {
   sameVault,
   type VaultTarget
 } from '../cli/vault-target.js'
-import { RemoteRequestError } from '../main/remote/connection.js'
+import { RefusedRedirectError, RemoteRequestError } from '../main/remote/connection.js'
 import { plannedDayOfTaskText, treatRecordPagesAsNotes, type NoteFolder } from './vault-ops.js'
 import { addComment, listCommentThreads, replyToComment, resolveComment } from './comment-ops.js'
 import {
@@ -1016,6 +1016,8 @@ export function describeToolError(
 ): string {
   let message = err instanceof Error ? err.message : String(err)
   if (backend instanceof ScopedBackend) message = scrubVaultRoot(message, backend.root)
+  // A redirect that was not followed says nothing about the token.
+  if (err instanceof RefusedRedirectError) return message
   if (err instanceof RemoteRequestError && (err.status === 401 || err.status === 403)) {
     const server = target?.kind === 'remote' ? target : null
     // The environment outranks a saved token, so a stale one there keeps

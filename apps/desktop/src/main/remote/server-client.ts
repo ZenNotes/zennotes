@@ -24,13 +24,15 @@ import type { VaultTask } from '@shared/tasks'
 import type { CustomTemplateFile, WriteTemplateInput } from '@zennotes/bridge-contract/templates'
 import WebSocket from 'ws'
 import {
+  RemoteConnectionError,
   connectionErrorMessage,
   fetchFromServer,
   normalizeBaseUrl,
-  requestErrorMessage
+  requestErrorMessage,
+  secureServerAddress
 } from './connection'
 import { isHtmlContentType } from '@shared/remote-gateway'
-import { httpsAddressFor, movedToHttps } from '@shared/server-address'
+import { httpsAddressFor } from '@shared/server-address'
 import { trustSystemCertificates } from '../system-trust'
 import {
   applyRemoteHeaders,
@@ -56,10 +58,8 @@ export interface RemoteServerClientOptions {
 type JsonRequestInit = Omit<RequestInit, 'body'> & { body?: unknown }
 
 // Re-exported for the callers that grew up importing it from here.
-export { connectionErrorMessage }
+export { RemoteConnectionError, connectionErrorMessage, secureServerAddress }
 
-/** The server never answered: DNS/refused/timeout. The workspace may be
- *  fine; the network is not. Callers must never read this as "absent". */
 import type {
   ApplyWorkflowInput,
   WorkflowFile,
@@ -73,8 +73,6 @@ import { REMOTE_CHANGE_POLL_MS, stalePathMessage } from '@shared/remote-workspac
 import { sayOneLine } from '@shared/one-line'
 import { noteChangedOnServerMessage } from '@shared/remote-conditional-write'
 
-export class RemoteConnectionError extends Error {}
-
 /** The server answered with a non-2xx status: it is alive and made a
  *  decision. `status` lets callers separate a 404 from an auth failure. */
 export class RemoteRequestError extends Error {
@@ -86,30 +84,8 @@ export class RemoteRequestError extends Error {
   }
 }
 
-/**
- * The address to connect to for a saved or typed one. A server behind a proxy
- * that sends http on to https would be asked over http every time, token and
- * extra headers in the clear, so it is asked once without them, and answers
- * with where it lives.
- */
-export async function secureServerAddress(value: string): Promise<string> {
-  const baseUrl = normalizeBaseUrl(value)
-  if (!httpsAddressFor(baseUrl)) return baseUrl
-  trustSystemCertificates()
-  const asked = `${baseUrl}/api/capabilities`
-  let response: Response
-  try {
-    response = await fetch(asked, { redirect: 'manual' })
-  } catch (error) {
-    throw new RemoteConnectionError(connectionErrorMessage(baseUrl, error))
-  }
-  void response.body?.cancel().catch(() => {})
-  const location = response.status >= 300 && response.status < 400 && response.headers.get('location')
-  return (location && movedToHttps(baseUrl, asked, location)) || baseUrl
-}
-
-/** The same for a caller that cannot be told the server is away, and sends its
- *  request either way: that one must not take the secrets over http. */
+/** secureServerAddress for a caller that cannot be told the server is away, and
+ *  sends its request either way: that one must not take the secrets over http. */
 export async function syncServerAddress(saved: string): Promise<string> {
   const baseUrl = normalizeBaseUrl(saved)
   return await secureServerAddress(baseUrl).catch(() => httpsAddressFor(baseUrl) ?? baseUrl)

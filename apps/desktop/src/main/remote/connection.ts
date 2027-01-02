@@ -18,7 +18,7 @@ import {
   redirectLoopMessage,
   redirectRefusedMessage
 } from '@shared/remote-gateway'
-import { normalizeServerAddress } from '@shared/server-address'
+import { httpsAddressFor, movedToHttps, normalizeServerAddress } from '@shared/server-address'
 import { trustSystemCertificates } from '../system-trust'
 
 // The phones' remote client says the same things (#1091).
@@ -72,6 +72,32 @@ export function connectionErrorMessage(
   )
 }
 
+/** The server never answered: DNS/refused/timeout. The workspace may be
+ *  fine; the network is not. Callers must never read this as "absent". */
+export class RemoteConnectionError extends Error {}
+
+/**
+ * The address to connect to for a saved or typed one. A server behind a proxy
+ * that sends http on to https would be asked over http every time, token and
+ * extra headers in the clear, so it is asked once without them, and answers
+ * with where it lives.
+ */
+export async function secureServerAddress(value: string): Promise<string> {
+  const baseUrl = normalizeBaseUrl(value)
+  if (!httpsAddressFor(baseUrl)) return baseUrl
+  trustSystemCertificates()
+  const asked = `${baseUrl}/api/capabilities`
+  let response: Response
+  try {
+    response = await fetch(asked, { redirect: 'manual' })
+  } catch (error) {
+    throw new RemoteConnectionError(connectionErrorMessage(baseUrl, error))
+  }
+  void response.body?.cancel().catch(() => {})
+  const location = response.status >= 300 && response.status < 400 && response.headers.get('location')
+  return (location && movedToHttps(baseUrl, asked, location)) || baseUrl
+}
+
 /** What the server said went wrong, phrased for whoever is reading. */
 export function requestErrorMessage(
   baseUrl: string,
@@ -107,6 +133,15 @@ export class RemoteRequestError extends Error {
   ) {
     super(message)
     this.name = 'RemoteRequestError'
+  }
+}
+
+/** A redirect that was not followed, or that ended on a gateway's sign-in page.
+ *  A 403 to callers, though no server refused the token. */
+export class RefusedRedirectError extends RemoteRequestError {
+  constructor(message: string) {
+    super(message, 403)
+    this.name = 'RefusedRedirectError'
   }
 }
 
@@ -189,7 +224,7 @@ async function remoteFetch(
   ).catch((error: unknown) => {
     throw new Error(connectionErrorMessage(options.baseUrl, error))
   })
-  if (refused) throw new RemoteRequestError(refused, 403)
+  if (refused) throw new RefusedRedirectError(refused)
   if (!response.ok) {
     const text = (await response.text().catch(() => '')).trim()
     throw new RemoteRequestError(
