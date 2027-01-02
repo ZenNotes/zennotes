@@ -2584,10 +2584,6 @@ async function currentRemoteWorkspaceInfo(): Promise<RemoteWorkspaceInfo | null>
   };
 }
 
-function normalizeRemoteBaseUrl(value: string): string {
-  return value.trim().replace(/\/+$/, "");
-}
-
 function deriveRemoteWorkspaceProfileName(
   input: {
     id?: string;
@@ -2596,15 +2592,11 @@ function deriveRemoteWorkspaceProfileName(
   },
   existingProfiles: PersistedRemoteWorkspaceProfile[],
 ): string {
-  const normalizedBaseUrl = normalizeRemoteBaseUrl(input.baseUrl);
   let host = "ZenNotes Server";
   try {
-    const normalizedUrl = /^https?:\/\//i.test(normalizedBaseUrl)
-      ? normalizedBaseUrl
-      : `http://${normalizedBaseUrl}`;
-    host = new URL(normalizedUrl).host || host;
+    host = new URL(normalizeBaseUrl(input.baseUrl)).host || host;
   } catch {
-    if (normalizedBaseUrl) host = normalizedBaseUrl;
+    host = input.baseUrl.trim() || host;
   }
 
   const trimmedVaultPath = input.vaultPath?.trim() || null;
@@ -2636,8 +2628,8 @@ function profileMatchesConnection(
   vaultPath: string | null,
 ): boolean {
   return (
-    normalizeRemoteBaseUrl(profile.baseUrl) ===
-      normalizeRemoteBaseUrl(connection.baseUrl) &&
+    normalizeBaseUrl(profile.baseUrl) ===
+      normalizeBaseUrl(connection.baseUrl) &&
     (profile.vaultPath ?? null) === (vaultPath ?? null)
   );
 }
@@ -2699,8 +2691,8 @@ async function migrateLegacyRemoteWorkspaceSecrets(): Promise<void> {
       findRemoteProfileById(nextProfiles, nextProfileId) ??
       nextProfiles.find(
         (entry) =>
-          normalizeRemoteBaseUrl(entry.baseUrl) ===
-          normalizeRemoteBaseUrl(nextRemoteWorkspace!.baseUrl),
+          normalizeBaseUrl(entry.baseUrl) ===
+          normalizeBaseUrl(nextRemoteWorkspace!.baseUrl),
       ) ??
       null;
 
@@ -2714,7 +2706,7 @@ async function migrateLegacyRemoteWorkspaceSecrets(): Promise<void> {
           },
           nextProfiles,
         ),
-        baseUrl: normalizeRemoteBaseUrl(nextRemoteWorkspace.baseUrl),
+        baseUrl: normalizeBaseUrl(nextRemoteWorkspace.baseUrl),
         vaultPath: currentVault?.root ?? null,
         lastConnectedAt: null,
       };
@@ -2751,13 +2743,13 @@ async function migrateLegacyRemoteWorkspaceSecrets(): Promise<void> {
     ...current,
     remoteWorkspace: nextRemoteWorkspace
       ? {
-          baseUrl: normalizeRemoteBaseUrl(nextRemoteWorkspace.baseUrl),
+          baseUrl: normalizeBaseUrl(nextRemoteWorkspace.baseUrl),
         }
       : null,
     remoteWorkspaceProfiles: nextProfiles.map((profile) => ({
       id: profile.id,
       name: profile.name,
-      baseUrl: normalizeRemoteBaseUrl(profile.baseUrl),
+      baseUrl: normalizeBaseUrl(profile.baseUrl),
       vaultPath: profile.vaultPath ?? null,
       lastConnectedAt: profile.lastConnectedAt ?? null,
     })),
@@ -3647,10 +3639,10 @@ async function saveRemoteWorkspaceProfile(
       ? null
       : await getRemoteWorkspaceSecret(normalizedId);
   await updateConfig((cfg) => {
-    const normalizedBaseUrl = normalizeRemoteBaseUrl(input.baseUrl);
+    const normalizedBaseUrl = normalizeBaseUrl(input.baseUrl);
     const trimmedName = input.name?.trim() || "";
     const normalizedVaultPath = input.vaultPath?.trim() || null;
-    if (!normalizedId || !normalizedBaseUrl) {
+    if (!normalizedId || !input.baseUrl.trim()) {
       throw new Error("Remote workspace profiles need a server URL.");
     }
     const nextNormalized: PersistedRemoteWorkspaceProfile = {
@@ -3768,12 +3760,12 @@ async function deleteRemoteWorkspaceProfile(id: string): Promise<void> {
     const shouldClearLegacyRemoteWorkspace =
       !!deletedProfile &&
       !!cfg.remoteWorkspace &&
-      normalizeRemoteBaseUrl(cfg.remoteWorkspace.baseUrl) ===
-        normalizeRemoteBaseUrl(deletedProfile.baseUrl) &&
+      normalizeBaseUrl(cfg.remoteWorkspace.baseUrl) ===
+        normalizeBaseUrl(deletedProfile.baseUrl) &&
       !nextProfiles.some(
         (entry) =>
-          normalizeRemoteBaseUrl(entry.baseUrl) ===
-          normalizeRemoteBaseUrl(deletedProfile.baseUrl),
+          normalizeBaseUrl(entry.baseUrl) ===
+          normalizeBaseUrl(deletedProfile.baseUrl),
       );
     currentRemoteWorkspaceProfileId = nextCurrentProfileId;
     return {

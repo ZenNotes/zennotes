@@ -20,6 +20,7 @@
 
 import { promises as fsp } from 'node:fs'
 import path from 'node:path'
+import { httpsAddressFor } from '@shared/server-address'
 import { normalizeBaseUrl } from '../main/remote/connection.js'
 import {
   readActiveWorkspaceFromConfig,
@@ -44,12 +45,20 @@ export type VaultTarget =
       vaultName?: string
     }
 
+/** An address to compare servers by. The app moves a saved http address to the
+ *  https one its server sends requests to, and an assistant's session that began
+ *  before that is still on the same server. */
+function serverHref(baseUrl: string): string {
+  const address = normalizeBaseUrl(baseUrl)
+  return new URL(httpsAddressFor(address) ?? address).href
+}
+
 /** The same server, whichever vault it is serving. */
 export function sameServer(a: VaultTarget | null, b: VaultTarget | null): boolean {
   if (a?.kind !== 'remote' || b?.kind !== 'remote') return false
   // URL normalizes the origin while preserving case-sensitive paths and
   // query values: a reverse proxy may serve different vaults at /Work and /work.
-  return new URL(normalizeBaseUrl(a.baseUrl)).href === new URL(normalizeBaseUrl(b.baseUrl)).href
+  return serverHref(a.baseUrl) === serverHref(b.baseUrl)
 }
 
 /** Two targets reach the same vault: the same server serving the same path as

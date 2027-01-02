@@ -479,7 +479,7 @@ export class RemoteMirrorSyncService {
       signal: this.requestController.signal,
       onAnswer: () => {
         void this.updateSettings(origin.profileId, (current) =>
-          current ? { ...current, lastReachedAt: this.now(), reachable: true } : null
+          current ? { ...current, baseUrl: connection.baseUrl, lastReachedAt: this.now(), reachable: true } : null
         )
       }
     })

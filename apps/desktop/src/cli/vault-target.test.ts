@@ -425,6 +425,13 @@ describe('sameVault: a vault switch is a different vault, not new credentials', 
     expect(await sameVault(local(workVault), server('https://notes.example.com'))).toBe(false)
   })
 
+  it('stays on a server the app moved from its http address to its https one', async () => {
+    expect(await sameVault(server('http://notes.example.com/zen'), server('https://notes.example.com/zen/'))).toBe(true)
+    expect(await sameVault(server('http://notes.example.com/zen'), server('https://notes.example.com'))).toBe(false)
+    expect(await sameVault(server('http://notes.example.com:7878'), server('https://notes.example.com:7878'))).toBe(false)
+    expect(await sameVault(server('http://notes.example.com'), server('https://notes.example.com:8443'))).toBe(false)
+  })
+
   it('normalizes the origin without changing the case of a reverse-proxy path', async () => {
     expect(
       await sameVault(server('https://notes.example.com/Work'), server('https://notes.example.com/work'))
