@@ -100,11 +100,13 @@ const QUOTED_SCALAR_RE = new RegExp(`^(?:${QUOTED})\\s*(?:#.*)?$`)
 const QUOTED_LIST_RE = new RegExp(`^(?:${QUOTED})(?:\\s*,\\s*(?:${QUOTED}|[^\\s"',][^",]*))*$`)
 
 /** Read `[a, "b, c"]` or a bare `a, "b, c"` item by item. `closed` says whether
- *  an opening bracket was closed, with nothing but a comment behind it. Only a
- *  bare list in a note (`comments`) ends at a ` # comment`. */
+ *  an opening bracket was closed, with nothing but a comment behind it. In a note
+ *  (`comments`) a ` # comment` runs to the end of its line, but brackets on one
+ *  line keep it: closed behind it, it is part of a name. */
 function scanList(value: string, comments: boolean): { items: string[]; closed: boolean } {
   const text = value.trim()
   const bracketed = text.startsWith('[')
+  const skipComments = comments && (!bracketed || text.includes('\n'))
   const items: string[] = []
   let item = ''
   let quote = ''
@@ -127,15 +129,19 @@ function scanList(value: string, comments: boolean): { items: string[]; closed: 
     } else if (bracketed && ch === ']' && /^(?:\s+#.*)?$/.test(text.slice(i + 1))) {
       closed = true
       break
-    } else if (!bracketed && comments && ch === '#' && /\s/.test(text[i - 1] ?? '')) {
-      break
+    } else if (skipComments && ch === '#' && /\s/.test(text[i - 1] ?? '')) {
+      const end = text.indexOf('\n', i)
+      if (end < 0) break
+      i = end
+      item += '\n'
+      continue
     }
     item += ch
   }
   items.push(item)
   return {
     items: items
-      .map((raw) => raw.trim())
+      .map((raw) => raw.trim().replace(/\s*\n\s*/g, ' '))
       .map((raw) => (QUOTED_RE.test(raw) ? yamlScalarText(raw) : raw))
       .filter(Boolean),
     closed
@@ -188,7 +194,7 @@ export function frontmatterAliases(body: string): string[] {
       // The bracket may close further down, on an indented line or on its own.
       let list = scanList(value, true)
       for (let j = i + 1; !list.closed && j < lines.length && /^(?:\s|\]|$)/.test(lines[j]); j++) {
-        value += ` ${lines[j].trim()}`
+        value += `\n${lines[j].trim()}`
         if (lines[j].includes(']')) list = scanList(value, true)
       }
       names.push(...(list.closed ? list.items : [field[2].trim()]))

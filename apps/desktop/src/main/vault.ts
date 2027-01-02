@@ -145,8 +145,8 @@ const DELETED_ASSET_META = '.zn-deleted.json'
 const VAULT_SETTINGS_FILE = 'vault.json'
 const NOTE_META_CACHE_FILE = 'note-meta-cache-v1.json'
 // Version 6 adds aliases and Markdown links, 8 reads more forms of `aliases`.
-// The server writes the same file and owns versions 5 and 7: a number both use
-// would let it trust notes this app read its own way.
+// The server writes the same file and owns versions 5, 7 and 9, so the next free
+// number is 10: one both use would let it trust notes this app read its own way.
 const NOTE_META_CACHE_VERSION = 8
 const RESERVED_ROOT_NAMES = new Set<string>([...FOLDERS, ...ATTACHMENTS_DIRS, INTERNAL_VAULT_DIR])
 // The subset that stays reserved however the system folders are remapped:

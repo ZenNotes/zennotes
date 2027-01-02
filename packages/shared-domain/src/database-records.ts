@@ -35,7 +35,7 @@ const LIST_PROPERTIES = new Set(['aliases', 'alias', 'tags'])
 function pageProperty(name: string, cell: string): string {
   const value = cell.trim()
   const typedAsList =
-    /^(?:\[(?!\[).*\]|["'].*)$/.test(value) || (value.includes(',') && yamlValue(value) !== value)
+    /^(?:\[(?!\[).*\]|["'].*)$/.test(value) || (value.includes(',') && yamlValue(cell) !== cell)
   if (typedAsList && LIST_PROPERTIES.has(name.trim().toLowerCase())) {
     const items = yamlListItems(value)
     return `[${items.map((item) => (/[,[\]{}]/.test(item) ? JSON.stringify(item) : yamlValue(item))).join(', ')}]`
