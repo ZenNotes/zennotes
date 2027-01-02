@@ -146,7 +146,9 @@ export async function fetchFromServer(
     }
     let target: string
     try {
-      target = new URL(location, url).toString()
+      // A header arrives as bytes. fetch reads them as UTF-8, so an address the
+      // server did not percent-encode has to be read that way here too.
+      target = new URL(Buffer.from(location, 'latin1').toString('utf8'), url).toString()
     } catch {
       return { response, refused: null }
     }

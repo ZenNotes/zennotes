@@ -167,6 +167,23 @@ describe('the extra headers only go to their server', () => {
     expect(new Headers(sent[1]!.init.headers).has('Authorization')).toBe(true)
   })
 
+  it('each step is checked from where it starts: up to https and back down is refused', async () => {
+    const asked: string[] = []
+    const { refused } = await fetchFromServer('http://notes.example.test', '/a', { headers: new Headers() }, HEADERS, async (url) => {
+      asked.push(String(url))
+      const location = asked.length === 1 ? 'https://notes.example.test/a' : 'http://notes.example.test/b'
+      return new Response(null, { status: 302, headers: { location } })
+    })
+    expect(refused).toContain('nothing was sent there')
+    expect(asked).toEqual(['http://notes.example.test/a', 'https://notes.example.test/a'])
+  })
+
+  it('an address with letters the server did not encode is read as fetch reads it', async () => {
+    const server = await redirecting(302, () => Buffer.from('/moved/café').toString('latin1'))
+    await requests(`http://127.0.0.1:${server.port}`).read!()
+    expect(server.seen[1]!.url).toBe('/moved/caf%C3%A9')
+  })
+
   it('a redirect loop ends', async () => {
     const server = await redirecting(302, (url) => url)
     const error = await failure(requests(`http://127.0.0.1:${server.port}`).read!)
@@ -186,5 +203,18 @@ describe('without extra headers', () => {
     }
     expect(elsewhere.seen).toHaveLength(2)
     expect(elsewhere.seen.some((request) => request.token)).toBe(false)
+  })
+
+  it('an attachment kept on another host still opens, and an upload there still counts', async () => {
+    const storage = await start((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end('{"path":"a.png"}')
+    })
+    const server = await redirecting(307, () => `http://localhost:${storage.port}/a.png`)
+    const client = new RemoteServerClient({ baseUrl: `http://127.0.0.1:${server.port}`, authToken: 'made-up-token' })
+    expect(await (await client.fetchAssetResponse('a.png')).text()).toBe('{"path":"a.png"}')
+    expect(await client.uploadAsset('a.md', 'a.png', new Uint8Array([1]))).toEqual({ path: 'a.png' })
+    expect((await failure(() => client.getCapabilities())).message).toContain('sign-in page at localhost')
+    expect(storage.seen.some((request) => request.token)).toBe(false)
   })
 })

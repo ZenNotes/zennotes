@@ -29,6 +29,7 @@ import {
   normalizeBaseUrl,
   requestErrorMessage
 } from './connection'
+import { isHtmlContentType } from '@shared/remote-gateway'
 import { httpsAddressFor, movedToHttps } from '@shared/server-address'
 import { trustSystemCertificates } from '../system-trust'
 import {
@@ -518,11 +519,11 @@ export class RemoteServerClient {
     const blob =
       bytes instanceof Blob ? bytes : new Blob([bytes as Uint8Array<ArrayBuffer>], { type: mimeType })
     form.append('file', blob, filename)
-    const response = await this.send('/api/assets/upload', {
-      method: 'POST',
-      headers: this.requestHeaders(),
-      body: form
-    })
+    const response = await this.send(
+      '/api/assets/upload',
+      { method: 'POST', headers: this.requestHeaders(), body: form },
+      { mayLiveElsewhere: true }
+    )
     if (!response.ok) {
       const text = await response.text().catch(() => '')
       throw new RemoteRequestError(
@@ -534,9 +535,11 @@ export class RemoteServerClient {
   }
 
   async fetchAssetResponse(assetPath: string): Promise<Response> {
-    const response = await this.send(`/api/assets/raw?path=${encodeURIComponent(assetPath)}`, {
-      headers: this.requestHeaders()
-    })
+    const response = await this.send(
+      `/api/assets/raw?path=${encodeURIComponent(assetPath)}`,
+      { headers: this.requestHeaders() },
+      { mayLiveElsewhere: true }
+    )
     if (!response.ok) {
       const text = await response.text().catch(() => '')
       throw new Error(
@@ -690,14 +693,24 @@ export class RemoteServerClient {
   }
 
   /** Any answer from the server itself. No answer, or one from somewhere else
-   *  (`fetchFromServer`), throws. */
-  private async send(path: string, init: RequestInit & { headers: Headers }): Promise<Response> {
+   *  (`fetchFromServer`), throws. A server can keep its attachments on another
+   *  host (`mayLiveElsewhere`): where fetch followed to one, only a web page
+   *  there is a gateway's sign-in page. */
+  private async send(
+    path: string,
+    init: RequestInit & { headers: Headers },
+    { mayLiveElsewhere = false } = {}
+  ): Promise<Response> {
     const { response, refused } = await fetchFromServer(this.baseUrl, path, init, this.headers).catch(
       (error: unknown) => {
         throw new RemoteConnectionError(connectionErrorMessage(this.baseUrl, error))
       }
     )
-    if (refused) throw new RemoteRequestError(refused, 403)
+    const servedElsewhere =
+      mayLiveElsewhere &&
+      response.redirected &&
+      !isHtmlContentType(response.headers.get('content-type'))
+    if (refused && !servedElsewhere) throw new RemoteRequestError(refused, 403)
     return response
   }
 
