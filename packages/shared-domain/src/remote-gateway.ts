@@ -84,3 +84,16 @@ export function mayFollowWithHeaders(from: string, to: string): boolean {
     a.hostname === b.hostname && a.protocol === 'http:' && b.protocol === 'https:' && !a.port && !b.port
   )
 }
+
+/** What to say when `mayFollowWithHeaders` stopped a redirect to `to`. */
+export function redirectRefusedMessage(baseUrl: string, to: string): string {
+  return (
+    gatewayRedirectMessage(baseUrl, { redirected: true, url: to }) ??
+    `The ZenNotes server at ${baseUrl} sent the request on to ${new URL(to).origin}. The extra headers only go to the server they were saved for, so nothing was sent there. If the server moved, change the server URL of this remote.`
+  )
+}
+
+/** The server answered every hop with one more redirect. */
+export function redirectLoopMessage(baseUrl: string): string {
+  return `The ZenNotes server at ${baseUrl} keeps redirecting the request.`
+}

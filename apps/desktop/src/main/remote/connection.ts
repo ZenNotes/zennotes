@@ -11,7 +11,13 @@
  */
 
 import { applyRemoteHeaders, type RemoteHeader } from '@shared/remote-headers'
-import { gatewayRedirectMessage, gatewayRefusedMessage } from '@shared/remote-gateway'
+import {
+  gatewayRedirectMessage,
+  gatewayRefusedMessage,
+  mayFollowWithHeaders,
+  redirectLoopMessage,
+  redirectRefusedMessage
+} from '@shared/remote-gateway'
 import { normalizeServerAddress } from '@shared/server-address'
 import { trustSystemCertificates } from '../system-trust'
 
@@ -104,6 +110,62 @@ export class RemoteRequestError extends Error {
   }
 }
 
+// What fetch allows is 20; a server that needs more than a few is looping.
+const MAX_REDIRECTS = 5
+
+/**
+ * fetch for every request to a ZenNotes server. Left to itself, fetch follows a
+ * redirect to any host and drops only Authorization on the way, so the extra
+ * headers, a gateway's secrets, went along to whoever the redirect named. With
+ * extra headers set the redirects are followed here, where the next address is
+ * checked first (the phones do the same, remote-client.ts). Without them fetch
+ * follows as it always did.
+ *
+ * `refused` says why the answer is not the server's: a redirect that was not
+ * followed, or one that ended on a gateway's sign-in page. Throws only what
+ * fetch throws, when no answer came back.
+ */
+export async function fetchFromServer(
+  baseUrl: string,
+  path: string,
+  init: RequestInit & { headers: Headers },
+  extraHeaders: readonly RemoteHeader[] | null | undefined,
+  fetchImplementation: typeof fetch = fetch
+): Promise<{ response: Response; refused: string | null }> {
+  let url = `${baseUrl}${path}`
+  if (!extraHeaders?.length) {
+    const response = await fetchImplementation(url, init)
+    return { response, refused: gatewayRedirectMessage(baseUrl, response) }
+  }
+  let next = init
+  for (let hop = 0; ; hop += 1) {
+    const response = await fetchImplementation(url, { ...next, redirect: 'manual' })
+    const location = response.headers.get('location')
+    if (![301, 302, 303, 307, 308].includes(response.status) || !location) {
+      return { response, refused: null }
+    }
+    let target: string
+    try {
+      target = new URL(location, url).toString()
+    } catch {
+      return { response, refused: null }
+    }
+    void response.body?.cancel().catch(() => {})
+    if (!mayFollowWithHeaders(url, target)) {
+      return { response, refused: redirectRefusedMessage(baseUrl, target) }
+    }
+    if (hop === MAX_REDIRECTS) return { response, refused: redirectLoopMessage(baseUrl) }
+    // 303 means "read the answer over there". The others keep the request
+    // whole: a server moving http to https still has to get the saved note.
+    if (response.status === 303) {
+      const headers = new Headers(next.headers)
+      headers.delete('Content-Type')
+      next = { ...next, method: 'GET', headers, body: undefined }
+    }
+    url = target
+  }
+}
+
 /** A request with auth and both error shapes: a server that cannot be reached
  *  and a non-2xx answer. `body` goes as given. */
 async function remoteFetch(
@@ -117,18 +179,15 @@ async function remoteFetch(
   }
   applyRemoteHeaders(headers, options.headers)
   trustSystemCertificates()
-  let response: Response
-  try {
-    response = await fetch(`${options.baseUrl}${path}`, {
-      method: options.method,
-      headers,
-      body
-    })
-  } catch (error) {
+  const { response, refused } = await fetchFromServer(
+    options.baseUrl,
+    path,
+    { method: options.method, headers, body },
+    options.headers
+  ).catch((error: unknown) => {
     throw new Error(connectionErrorMessage(options.baseUrl, error))
-  }
-  const redirected = gatewayRedirectMessage(options.baseUrl, response)
-  if (redirected) throw new RemoteRequestError(redirected, 403)
+  })
+  if (refused) throw new RemoteRequestError(refused, 403)
   if (!response.ok) {
     const text = (await response.text().catch(() => '')).trim()
     throw new RemoteRequestError(

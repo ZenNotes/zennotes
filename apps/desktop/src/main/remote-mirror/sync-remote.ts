@@ -6,7 +6,7 @@ import type {
 import type { CloudSyncRemote } from '@zennotes/shared-domain/cloud-sync-coordinator'
 import { applyRemoteHeaders, type RemoteHeader } from '@shared/remote-headers'
 import { CloudServiceRequestError } from '@zennotes/cloud-node/cloud-sync-client'
-import { connectionErrorMessage, gatewayRedirectMessage } from '../remote/connection'
+import { connectionErrorMessage, fetchFromServer } from '../remote/connection'
 import { trustSystemCertificates } from '../system-trust'
 
 /**
@@ -70,21 +70,23 @@ export function createZnServerSyncRemote(options: ZnServerSyncRemoteOptions): Cl
     trustSystemCertificates()
     const signals = [AbortSignal.timeout(REQUEST_TIMEOUT_MS)]
     if (options.signal) signals.push(options.signal)
-    let response: Response
-    try {
-      response = await fetchImplementation(`${options.baseUrl}${route}`, {
+    const { response, refused } = await fetchFromServer(
+      options.baseUrl,
+      route,
+      {
         method,
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.any(signals)
-      })
-    } catch (error) {
+      },
+      options.headers,
+      fetchImplementation
+    ).catch((error: unknown) => {
       options.signal?.throwIfAborted()
       throw new RemoteMirrorUnreachableError(connectionErrorMessage(options.baseUrl, error))
-    }
+    })
     options.onAnswer?.()
-    const redirected = gatewayRedirectMessage(options.baseUrl, response)
-    if (redirected) throw new CloudServiceRequestError(redirected, 403, 'GATEWAY_REDIRECT')
+    if (refused) throw new CloudServiceRequestError(refused, 403, 'GATEWAY_REDIRECT')
     const text = await response.text()
     let payload: unknown = null
     try {

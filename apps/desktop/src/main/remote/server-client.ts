@@ -25,7 +25,7 @@ import type { CustomTemplateFile, WriteTemplateInput } from '@zennotes/bridge-co
 import WebSocket from 'ws'
 import {
   connectionErrorMessage,
-  gatewayRedirectMessage,
+  fetchFromServer,
   normalizeBaseUrl,
   requestErrorMessage
 } from './connection'
@@ -518,17 +518,11 @@ export class RemoteServerClient {
     const blob =
       bytes instanceof Blob ? bytes : new Blob([bytes as Uint8Array<ArrayBuffer>], { type: mimeType })
     form.append('file', blob, filename)
-    const headers = this.requestHeaders()
-    let response: Response
-    try {
-      response = await fetch(`${this.baseUrl}/api/assets/upload`, {
-        method: 'POST',
-        headers,
-        body: form
-      })
-    } catch (error) {
-      throw new RemoteConnectionError(connectionErrorMessage(this.baseUrl, error))
-    }
+    const response = await this.send('/api/assets/upload', {
+      method: 'POST',
+      headers: this.requestHeaders(),
+      body: form
+    })
     if (!response.ok) {
       const text = await response.text().catch(() => '')
       throw new RemoteRequestError(
@@ -540,11 +534,9 @@ export class RemoteServerClient {
   }
 
   async fetchAssetResponse(assetPath: string): Promise<Response> {
-    const headers = this.requestHeaders()
-    const response = await fetch(
-      `${this.baseUrl}/api/assets/raw?path=${encodeURIComponent(assetPath)}`,
-      { headers }
-    )
+    const response = await this.send(`/api/assets/raw?path=${encodeURIComponent(assetPath)}`, {
+      headers: this.requestHeaders()
+    })
     if (!response.ok) {
       const text = await response.text().catch(() => '')
       throw new Error(
@@ -697,6 +689,18 @@ export class RemoteServerClient {
     return headers
   }
 
+  /** Any answer from the server itself. No answer, or one from somewhere else
+   *  (`fetchFromServer`), throws. */
+  private async send(path: string, init: RequestInit & { headers: Headers }): Promise<Response> {
+    const { response, refused } = await fetchFromServer(this.baseUrl, path, init, this.headers).catch(
+      (error: unknown) => {
+        throw new RemoteConnectionError(connectionErrorMessage(this.baseUrl, error))
+      }
+    )
+    if (refused) throw new RemoteRequestError(refused, 403)
+    return response
+  }
+
   private async jsonRequest<T>(path: string, init?: JsonRequestInit): Promise<T> {
     const headers = this.requestHeaders(init?.headers)
     const hasBody = init?.body !== undefined
@@ -704,18 +708,11 @@ export class RemoteServerClient {
       headers.set('Content-Type', 'application/json')
     }
 
-    let response: Response
-    try {
-      response = await fetch(`${this.baseUrl}${path}`, {
-        ...init,
-        headers,
-        body: hasBody ? JSON.stringify(init!.body) : undefined
-      })
-    } catch (error) {
-      throw new RemoteConnectionError(connectionErrorMessage(this.baseUrl, error))
-    }
-    const redirected = gatewayRedirectMessage(this.baseUrl, response)
-    if (redirected) throw new RemoteRequestError(redirected, 403)
+    const response = await this.send(path, {
+      ...init,
+      headers,
+      body: hasBody ? JSON.stringify(init!.body) : undefined
+    })
     if (!response.ok) {
       const text = await response.text().catch(() => '')
       // A 404 for a path this app asked to change means the list is behind

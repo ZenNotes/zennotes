@@ -38,7 +38,9 @@ import {
   gatewayRedirectMessage,
   gatewayRefusedMessage,
   isHtmlContentType,
-  mayFollowWithHeaders
+  mayFollowWithHeaders,
+  redirectLoopMessage,
+  redirectRefusedMessage
 } from '@zennotes/shared-domain/remote-gateway'
 import { sanitizeRemoteHeaders, type RemoteHeader } from '@zennotes/shared-domain/remote-headers'
 import { httpsAddressFor, movedToHttps, normalizeServerAddress } from '@zennotes/shared-domain/server-address'
@@ -576,8 +578,7 @@ export class RemoteClient {
       }
       if (!mayFollowWithHeaders(next.url, target)) {
         throw new RemoteRequestError(
-          gatewayRedirectMessage(this.baseUrl, { redirected: true, url: target }) ??
-            `The ZenNotes server at ${this.baseUrl} sent the request on to ${new URL(target).origin}. The extra headers only go to the server they were saved for, so nothing was sent there. If the server moved, change the server URL of this remote.`,
+          redirectRefusedMessage(this.baseUrl, target),
           403
         )
       }
@@ -588,10 +589,7 @@ export class RemoteClient {
           ? { ...next, url: target, method: 'GET', data: undefined, dataType: undefined }
           : { ...next, url: target }
     }
-    throw new RemoteRequestError(
-      `The ZenNotes server at ${this.baseUrl} keeps redirecting the request.`,
-      403
-    )
+    throw new RemoteRequestError(redirectLoopMessage(this.baseUrl), 403)
   }
 
   private async jsonRequest<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
