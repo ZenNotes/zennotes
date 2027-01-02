@@ -126,3 +126,16 @@ works out whole tables (circles, cells with a formula of their own, nonsense in
 is the day `TODAY()` answers. TypeScript runs it through
 `shared-domain/src/database-formulas-contract.test.ts`, and ZenNotes/tui through
 `internal/database/formulas_test.go`.
+
+`aliases.cases.json` is a note's other names (ZenNotes/zennotes#1219). `read` is
+which names a note's frontmatter gives: `aliases` as a list, indented or not, an
+inline list, comma text, or a whole list that was saved as one quoted text.
+`page` is the frontmatter line a record page gets for a database cell, where a
+quote or a bracket that was typed into the cell must not be quoted a second
+time. `links` is the links of a note cell, each with the text it shows.
+TypeScript runs all three through `shared-domain/src/aliases-contract.test.ts`,
+ZenNotes/znserver runs `read` in `internal/vault/aliases_contract_test.go`, and
+ZenNotes/tui runs `page` and `links` in `internal/database/aliases_contract_test.go`.
+The server and the desktop keep what they read in one file,
+`.zennotes/note-meta-cache-v1.json`, so a change to `read` needs a new cache
+version in each, and never one the other has used.

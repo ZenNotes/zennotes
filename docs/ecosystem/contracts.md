@@ -16,6 +16,7 @@ behaviour; they never regenerate expected results from their own implementation.
 | `trash-origins.cases.json` | znserver and tui `internal/vault/testdata` | where a restored note goes back to |
 | `one-line.json` | znserver and tui `internal/vault/testdata` | the One line a day line format, its folder name, and what a write keeps |
 | `database-formulas.cases.json` | tui `internal/database/testdata` | what every formula function, operator and error in a `.base` database answers |
+| `aliases.cases.json` | znserver `internal/vault/testdata`, tui `internal/database/testdata` | which names a note's `aliases` gives, and how a record page and a note cell keep them |
 | `mcp-scope.json` | tui `internal/mcp/testdata` | MCP path scoping. **tui's copy is deliberately ahead; do not sync over it** |
 | `mcp-instructions.md` | tui `internal/mcp/testdata` | the MCP server's instruction text, byte for byte. Generated from `apps/desktop/src/mcp/instructions.ts` with `UPDATE_CONTRACT_FIXTURES=1` |
 
@@ -44,6 +45,7 @@ release, with the fixtures above proving they agree.
 | Trash origins (`.zennotes/trash-origins.json`) | shared-domain `trash-origins.ts` (`followMove`), desktop `vault.ts`, `mcp/vault-ops.ts`, portable-vault `vault-fs.ts`, znserver, tui |
 | One line a day (`- 2026-12-21 (21:14 @ Lisbon) text`, one note per year) | shared-domain `one-line.ts` (normative), tui `internal/vault/one_line.go`; znserver `internal/vault/one_line.go` has only the folder rules |
 | Database formulas (`={field}*2` in `schema.json`, results in `data.csv`) | shared-domain `database-formulas.ts` (normative), tui `internal/database/formulas.go`, `formulas_functions.go`, `formulas_values.go` |
+| A note's aliases (`aliases` / `alias` in the frontmatter) | shared-domain `frontmatter.ts` (`frontmatterAliases`, `yamlListItems`; normative), znserver `internal/vault/parse.go`; tui `internal/vault/parse.go` has only the list reader, for record pages |
 | Workflow op fields | three copies, marked in each |
 | Cloud sync protocol and paths | shared-domain `cloud-sync.ts`, `cloud-sync-filesystem.ts`; znserver `sync_protocol.go`, `sync_paths.go` (checked by znserver's sync-engine CI job against the desktop source) |
 
