@@ -85,7 +85,9 @@ export interface MadeDatabase extends InitialDatabaseContents {
 }
 
 export interface DatabaseOps {
-  openDatabase(csvPath: string): Promise<DatabaseDoc>
+  /** With `pageFlags: false` the record pages are not read, so `pageHasContent` is
+   *  left out. */
+  openDatabase(csvPath: string, options?: { pageFlags?: boolean }): Promise<DatabaseDoc>
   /** The schema as stored, or null when there is none:
    *  the case openDatabase infers one for and writes it. A caller that must not
    *  write on a read (the MCP database tools) asks this first. */
@@ -164,9 +166,26 @@ export function dbNormalizeSidecar(raw: unknown): DatabaseSidecar | null {
           )
         ) as Record<string, string>)
       : undefined
-  // What a newer version, or someone by hand, keeps here stays as it is.
-  const { version: _v, idFieldId: _i, fields: _f, views: _w, activeViewId: _a, pages: _p, ...rest } = obj
-  return { version: 1, idFieldId, fields, views, activeViewId, ...(pages ? { pages } : {}), ...rest }
+  return { version: 1, idFieldId, fields, views, activeViewId, ...(pages ? { pages } : {}) }
+}
+
+/** What a schema.json holds that this version does not read: keys and types of view a
+ *  newer one, or someone by hand, put there. A write puts it back as it was. */
+function dbUnread(raw: string | null): { views: unknown[]; rest: Record<string, unknown> } {
+  let parsed: unknown = null
+  try {
+    parsed = JSON.parse((raw ?? '').replace(/^\uFEFF/, ''))
+  } catch {
+    // Nothing readable, so nothing to keep.
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { views: [], rest: {} }
+  const { version: _v, idFieldId: _i, fields: _f, views, activeViewId: _a, pages: _p, ...rest } =
+    parsed as Record<string, unknown>
+  const unread = (Array.isArray(views) ? views : []).filter((v) => {
+    const type = (v as { type?: unknown } | null)?.type
+    return typeof type === 'string' && type !== 'table' && type !== 'board'
+  })
+  return { views: unread, rest }
 }
 
 /**
@@ -260,12 +279,22 @@ export function createDatabaseOps(io: DatabaseFileOps): DatabaseOps {
     return sidecar
   }
 
-  async function dbPersistSidecar(csvPath: string, sidecar: DatabaseSidecar): Promise<void> {
+  async function dbPersistSidecar(
+    csvPath: string,
+    sidecar: DatabaseSidecar,
+    previous: string | null = null
+  ): Promise<void> {
     const schemaPath = databaseSchemaPathFor(dbToPosix(csvPath))
     if (!schemaPath) throw new Error(`Not a database folder: ${csvPath}`)
-    const onDisk: DatabaseSidecar = sidecar.pages
-      ? { ...sidecar, pages: dbPagesToRelative(dbToPosix(csvPath), sidecar.pages) }
-      : sidecar
+    const unread = dbUnread(previous)
+    const onDisk = {
+      ...sidecar,
+      views: [...sidecar.views, ...unread.views],
+      ...(sidecar.pages
+        ? { pages: dbPagesToRelative(dbToPosix(csvPath), sidecar.pages) }
+        : {}),
+      ...unread.rest
+    }
     await io.writeFile(schemaPath, `${JSON.stringify(onDisk, null, 2)}\n`)
   }
 
@@ -283,7 +312,10 @@ export function createDatabaseOps(io: DatabaseFileOps): DatabaseOps {
     return flags
   }
 
-  async function openDatabase(csvPath: string): Promise<DatabaseDoc> {
+  async function openDatabase(
+    csvPath: string,
+    options?: { pageFlags?: boolean }
+  ): Promise<DatabaseDoc> {
     const rel = dbToPosix(csvPath)
     const csvText = await io.readFileTextOrNull(rel)
     if (csvText === null) throw new Error(`Database not found: ${rel}`)
@@ -291,7 +323,8 @@ export function createDatabaseOps(io: DatabaseFileOps): DatabaseOps {
     const existing = await dbReadSidecar(rel)
     if (existing) {
       const rows = recalcRows(existing, parseRows(csvText, existing.fields, existing.idFieldId, dbGenId))
-      const pageHasContent = await dbReadPageFlags(existing.pages)
+      const pageHasContent =
+        options?.pageFlags === false ? undefined : await dbReadPageFlags(existing.pages)
       return dbHydrate(rel, existing, rows, pageHasContent)
     }
 
@@ -325,8 +358,17 @@ export function createDatabaseOps(io: DatabaseFileOps): DatabaseOps {
     const normalized = dbNormalizeSidecar(sidecar)
     if (!normalized) throw new Error(`Invalid database schema: ${rel}`)
     const rows = recalcRows(normalized, given)
-    await dbPersistSidecar(rel, normalized)
-    await io.writeFile(rel, serializeRows(rows, normalized.fields))
+    const schemaPath = databaseSchemaPathFor(rel)
+    const previous = schemaPath ? await io.readFileTextOrNull(schemaPath) : null
+    await dbPersistSidecar(rel, normalized, previous)
+    try {
+      await io.writeFile(rel, serializeRows(rows, normalized.fields))
+    } catch (err) {
+      // The CSV names its columns, so under a schema with other names it would read as
+      // empty, and the next write would make that so.
+      if (schemaPath && previous !== null) await io.writeFile(schemaPath, previous).catch(() => {})
+      throw err
+    }
     return dbHydrate(rel, normalized, rows.map((r) => ({ ...r })))
   }
 

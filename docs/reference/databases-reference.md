@@ -277,13 +277,15 @@ databases, and `create_record`, `update_record` and `delete_record` change recor
 `create_database`, `update_database`, `delete_field` and `delete_view` change what a database
 looks like, under these rules:
 
-- A call is checked as a whole and written once. One that is refused writes nothing.
+- A call is checked as a whole and written once. One that is refused writes nothing, and one that fails partway puts the
+  schema back.
 - Two fields, or two views, of a database cannot share a name, in any case.
 - Changing a field's type rewrites no value. The answer counts the values that do not fit.
 - An option records still hold, and a field another formula reads, cannot be removed.
 - A field of a type the server does not know, and any key of `schema.json` it does not know,
   stays as it is.
-- Record pages follow a changed field. A property the database did not write stays.
+- Record pages follow a changed field. A property the database did not write stays, and a field
+  that would take its name is refused.
 
 ## Related docs
 

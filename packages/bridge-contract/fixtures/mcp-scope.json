@@ -127,6 +127,22 @@
         "Projects/inner": "../Journal",
         "Projects/Linked.base": "../Journal"
       }
+    },
+    "reviewed": {
+      "files": {
+        ".zennotes/vault.json": "{\"primaryNotesLocation\":\"root\"}",
+        "Twins.base/data.csv": "id,Name,cost,Cost\nr1,Lamp,1,2\n",
+        "Twins.base/schema.json": "{\n  \"version\": 1,\n  \"idFieldId\": \"i\",\n  \"fields\": [\n    {\n      \"id\": \"i\",\n      \"name\": \"id\",\n      \"type\": \"text\",\n      \"hidden\": true\n    },\n    {\n      \"id\": \"n\",\n      \"name\": \"Name\",\n      \"type\": \"text\"\n    },\n    {\n      \"id\": \"a\",\n      \"name\": \"cost\",\n      \"type\": \"number\"\n    },\n    {\n      \"id\": \"b\",\n      \"name\": \"Cost\",\n      \"type\": \"number\"\n    }\n  ],\n  \"views\": [\n    {\n      \"id\": \"v\",\n      \"name\": \"All\",\n      \"type\": \"table\",\n      \"filters\": [],\n      \"sorts\": []\n    }\n  ],\n  \"activeViewId\": \"v\"\n}\n",
+        "Mine.base/data.csv": "id,Name,Cost,Double\nr1,Lamp,10,20\nr2,Desk,5,10\n",
+        "Mine.base/schema.json": "{\n  \"version\": 1,\n  \"idFieldId\": \"i\",\n  \"fields\": [\n    {\n      \"id\": \"i\",\n      \"name\": \"id\",\n      \"type\": \"text\",\n      \"hidden\": true\n    },\n    {\n      \"id\": \"n\",\n      \"name\": \"Name\",\n      \"type\": \"text\"\n    },\n    {\n      \"id\": \"c\",\n      \"name\": \"Cost\",\n      \"type\": \"number\"\n    },\n    {\n      \"id\": \"d\",\n      \"name\": \"Double\",\n      \"type\": \"number\",\n      \"formula\": \"=[@Cost]*2\"\n    }\n  ],\n  \"views\": [\n    {\n      \"id\": \"v\",\n      \"name\": \"All\",\n      \"type\": \"table\",\n      \"filters\": [],\n      \"sorts\": []\n    }\n  ],\n  \"activeViewId\": \"v\",\n  \"pages\": {\n    \"r1\": \"Lamp.md\",\n    \"r2\": \"../Private/Diary.md\"\n  }\n}\n",
+        "Mine.base/Lamp.md": "---\nCost: 10\nDouble: 20\nid: 42\nName: Long name\nowner: me\n---\n# Lamp\n",
+        "Private/Diary.md": "# Diary\n",
+        "Plain.base/data.csv": "id,Name\nr1,Ann\n",
+        "Plain.base/schema.json": "{\n  \"version\": 1,\n  \"idFieldId\": \"i\",\n  \"fields\": [\n    {\n      \"id\": \"i\",\n      \"name\": \"id\",\n      \"type\": \"text\",\n      \"hidden\": true\n    },\n    {\n      \"id\": \"n\",\n      \"name\": \"Name\",\n      \"type\": \"text\"\n    }\n  ],\n  \"views\": [\n    {\n      \"id\": \"v\",\n      \"name\": \"All\",\n      \"type\": \"table\",\n      \"filters\": [],\n      \"sorts\": []\n    }\n  ],\n  \"activeViewId\": \"v\",\n  \"pages\": {\n    \"r1\": \"Ann.md\"\n  }\n}\n",
+        "Plain.base/Ann.md": "---\n---\n# Ann\n",
+        "Board.base/data.csv": "id,Name,Stage\nr1,Lamp,New\n",
+        "Board.base/schema.json": "{\n  \"version\": 1,\n  \"idFieldId\": \"i\",\n  \"fields\": [\n    {\n      \"id\": \"i\",\n      \"name\": \"id\",\n      \"type\": \"text\",\n      \"hidden\": true\n    },\n    {\n      \"id\": \"n\",\n      \"name\": \"Name\",\n      \"type\": \"text\"\n    },\n    {\n      \"id\": \"s\",\n      \"name\": \"Stage\",\n      \"type\": \"select\",\n      \"options\": [\n        {\n          \"id\": \"o1\",\n          \"value\": \"New\"\n        },\n        {\n          \"id\": \"o2\",\n          \"value\": \"Done\",\n          \"label\": \"Finished\"\n        }\n      ]\n    }\n  ],\n  \"views\": [\n    {\n      \"id\": \"v\",\n      \"name\": \"All\",\n      \"type\": \"table\",\n      \"filters\": [],\n      \"sorts\": []\n    }\n  ],\n  \"activeViewId\": \"v\"\n}\n"
+      }
     }
   },
   "flagCases": [
@@ -5120,11 +5136,7 @@
             ]
           },
           "expect": {
-            "match": {
-              "notes": [
-                "Record pages not updated: 1. Each one catches up when it is opened in ZenNotes."
-              ]
-            }
+            "error": "The record page Projects/Shop.base/Lamp.md has a property of its own named \"cssclass\", which the field would replace. Use another name, or take the property off that page first."
           }
         },
         {
@@ -5136,20 +5148,6 @@
             "contains": [
               "cssclass: wide"
             ]
-          }
-        },
-        {
-          "tool": "delete_field",
-          "args": {
-            "database": "Shop",
-            "field": "cssclass"
-          },
-          "expect": {
-            "match": {
-              "deleted": "cssclass",
-              "valuesDeleted": 0,
-              "viewsChanged": []
-            }
           }
         },
         {
@@ -5411,6 +5409,327 @@
           }
         }
       ]
+    },
+    {
+      "id": "names-that-differ-only-in-case-are-told-apart",
+      "vault": "reviewed",
+      "flags": null,
+      "calls": [
+        {
+          "tool": "delete_field",
+          "args": {
+            "database": "Twins",
+            "field": "COST"
+          },
+          "expect": {
+            "error": "\"COST\" names more than one field of Twins. Use its id from describe_database."
+          }
+        },
+        {
+          "tool": "update_record",
+          "args": {
+            "database": "Twins",
+            "id": "r1",
+            "values": {
+              "COST": 9
+            }
+          },
+          "expect": {
+            "error": "\"COST\" names more than one field of Twins. Use its id from describe_database."
+          }
+        },
+        {
+          "tool": "delete_field",
+          "args": {
+            "database": "Twins",
+            "field": "Cost"
+          },
+          "expect": {
+            "match": {
+              "deleted": "Cost",
+              "valuesDeleted": 1
+            }
+          }
+        }
+      ],
+      "disk": {
+        "equals": {
+          "Twins.base/data.csv": "id,Name,cost\nr1,Lamp,1\n"
+        }
+      }
+    },
+    {
+      "id": "a-persons-own-properties-outlast-field-changes",
+      "vault": "reviewed",
+      "flags": null,
+      "calls": [
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Mine",
+            "fields": [
+              {
+                "name": "owner"
+              }
+            ]
+          },
+          "expect": {
+            "error": "The record page Mine.base/Lamp.md has a property of its own named \"owner\", which the field would replace. Use another name, or take the property off that page first."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Mine",
+            "fields": [
+              {
+                "field": "Cost",
+                "name": "owner"
+              }
+            ]
+          },
+          "expect": {
+            "error": "The record page Mine.base/Lamp.md has a property of its own named \"owner\", which the field would replace. Use another name, or take the property off that page first."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Mine",
+            "fields": [
+              {
+                "field": "Cost",
+                "name": "Price"
+              }
+            ]
+          },
+          "expect": {
+            "match": {
+              "fields": [
+                {
+                  "name": "Name"
+                },
+                {
+                  "name": "Price"
+                },
+                {
+                  "name": "Double",
+                  "formula": "=[@Price]*2"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "tool": "update_record",
+          "args": {
+            "database": "Mine",
+            "id": "r2",
+            "values": {
+              "Price": 7
+            }
+          },
+          "expect": {
+            "match": {
+              "values": {
+                "Price": 7,
+                "Double": 14
+              }
+            }
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Mine",
+            "fields": [
+              {
+                "name": "Size"
+              }
+            ]
+          },
+          "expect": {
+            "ok": true
+          }
+        }
+      ],
+      "disk": {
+        "equals": {
+          "Mine.base/data.csv": "id,Name,Price,Double,Size\nr1,Lamp,10,20,\nr2,Desk,7,14,\n",
+          "Mine.base/Lamp.md": "---\nPrice: 10\nDouble: 20\nSize:\nid: 42\nName: Long name\nowner: me\n---\n# Lamp\n",
+          "Private/Diary.md": "# Diary\n"
+        }
+      }
+    },
+    {
+      "id": "a-page-without-properties-gets-one-block",
+      "vault": "reviewed",
+      "flags": null,
+      "calls": [
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Plain",
+            "fields": [
+              {
+                "name": "Age"
+              }
+            ]
+          },
+          "expect": {
+            "ok": true
+          }
+        }
+      ],
+      "disk": {
+        "equals": {
+          "Plain.base/Ann.md": "---\nAge:\n---\n# Ann\n"
+        }
+      }
+    },
+    {
+      "id": "options-and-names-the-app-could-not-tell-apart",
+      "vault": "reviewed",
+      "flags": null,
+      "calls": [
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Board",
+            "fields": [
+              {
+                "field": "Stage",
+                "renameOptions": {
+                  "New": "Finished"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "error": "Stage already has an option \"Finished\"."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Board",
+            "fields": [
+              {
+                "field": "Stage",
+                "options": [
+                  "New",
+                  "Done",
+                  ","
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "error": "An option needs a name."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Board",
+            "fields": [
+              {
+                "name": "--- x"
+              }
+            ]
+          },
+          "expect": {
+            "error": "A field name cannot start with ---."
+          }
+        },
+        {
+          "tool": "create_database",
+          "args": {
+            "title": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+          },
+          "expect": {
+            "error": "That database name is too long."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Board",
+            "fields": [
+              {
+                "field": "Stage",
+                "options": [
+                  "New",
+                  "Done",
+                  "Red,"
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "match": {
+              "fields": [
+                {
+                  "name": "Name"
+                },
+                {
+                  "name": "Stage",
+                  "options": [
+                    "New",
+                    "Done",
+                    "Red"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "tool": "update_record",
+          "args": {
+            "database": "Board",
+            "id": "r1",
+            "values": {
+              "Stage": "Red,"
+            }
+          },
+          "expect": {
+            "match": {
+              "values": {
+                "Stage": "Red"
+              }
+            }
+          }
+        },
+        {
+          "tool": "describe_database",
+          "args": {
+            "database": "Board"
+          },
+          "expect": {
+            "match": {
+              "fields": [
+                {
+                  "name": "Name"
+                },
+                {
+                  "name": "Stage",
+                  "options": [
+                    "New",
+                    "Done",
+                    "Red"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "disk": {
+        "equals": {
+          "Board.base/data.csv": "id,Name,Stage\nr1,Lamp,Red\n"
+        }
+      }
     }
   ]
 }

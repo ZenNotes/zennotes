@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { pageAfterDesign, setDesignOptions } from './database-design'
-import { dbNormalizeSidecar } from './database-ops'
 import type { DatabaseDoc } from './databases'
 
 const doc = {
@@ -21,7 +20,7 @@ const doc = {
 // The Go copy runs the same table in internal/database/design_test.go (ZenNotes/tui).
 describe('a record page after a field change', () => {
   const after = (text: string): string | null =>
-    pageAfterDesign(doc, ['id', 'Name', 'Cost'], doc.rows[0], text)
+    pageAfterDesign(doc, ['Cost'], doc.rows[0], text)
 
   it.each([
     ['no properties', '# Lamp\n', '---\nPrice: 10\n---\n# Lamp\n'],
@@ -31,6 +30,8 @@ describe('a record page after a field change', () => {
       '---\naliases:\n  - A\n- B\n# note\nCost: 9\nowner: me\n---\n\n# Lamp\n',
       '---\nPrice: 10\naliases:\n  - A\n- B\n# note\nowner: me\n---\n# Lamp\n'
     ],
+    ['ones named like the id and the title', '---\nid: 42\nName: Long\n---\nx', '---\nPrice: 10\nid: 42\nName: Long\n---\nx'],
+    ['an empty block', '---\n---\n# Lamp\n', '---\nPrice: 10\n---\n# Lamp\n'],
     ['a longer name', '---\nCosts: 9\n---\nx', '---\nPrice: 10\nCosts: 9\n---\nx'],
     ['Windows line ends', '---\r\nowner: me\r\nCost: 9\r\n---\r\nx', '---\nPrice: 10\nowner: me\n---\nx']
   ])('keeps what a person added: %s', (_, text, want) => {
@@ -43,11 +44,6 @@ describe('a record page after a field change', () => {
 })
 
 describe('the schema', () => {
-  it('keeps the keys it does not know', () => {
-    const raw = { ...doc, views: undefined, fromTheFuture: { a: 1 } }
-    expect(dbNormalizeSidecar(raw)).toMatchObject({ fromTheFuture: { a: 1 } })
-  })
-
   it('drops the filters of an option that goes, and no others', () => {
     const shaped = {
       ...doc,

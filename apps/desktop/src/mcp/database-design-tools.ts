@@ -26,6 +26,8 @@ import {
   setViewFields,
   VALUELESS_FILTERS,
   pageAfterDesign,
+  pageProperties,
+  takenProperty,
   withView,
   withWholeViews
 } from '@shared/database-design'
@@ -38,13 +40,14 @@ import {
   storeFormula,
   takesFormulas
 } from '@shared/database-formulas'
-import { renameSelectOption, setSelectOptionColor } from '@shared/database-records'
+import { renameSelectOption, selectOptionNamed, setSelectOptionColor } from '@shared/database-records'
 import { isCheckboxTrue, splitNoteLinks } from '@shared/database-transforms'
 import {
   formDirContaining,
   formDirFromCsvPath,
   type DatabaseDoc,
   type DbField,
+  type DbRow,
   type DbView,
   type DbViewType,
   type FieldType,
@@ -62,6 +65,7 @@ import {
   describeDatabase,
   findDatabase,
   findField,
+  leavesFolder,
   mirrorPage,
   NUMBER_RE,
   openDatabase,
@@ -69,6 +73,7 @@ import {
   shown,
   type Database
 } from './database-tools.js'
+import { oneAtATime } from './note-turns.js'
 import { databaseAccess, type DatabaseAccess } from './scoped-backend.js'
 import { optionalString, requireFolder, requireString, type ToolDef } from './tool-support.js'
 import { isValidIsoDate } from './work-tools.js'
@@ -241,6 +246,8 @@ class Designer {
    *  but a client names fields by name, so two alike are a mistake. */
   private freeFieldName(raw: string, selfId?: string): string {
     const name = designName(raw, 'field')
+    // On a record page that line would end the properties.
+    if (name.startsWith('---')) throw new Error('A field name cannot start with ---.')
     const taken = this.doc.fields.find((f) => f.id !== selfId && sameName(f.name, name))
     if (taken) throw new Error(`${this.doc.title} already has a field named "${taken.name}".`)
     return name
@@ -368,7 +375,7 @@ class Designer {
       if (!to) throw new Error('An option needs a name.')
       needOption(this.field(id), from)
       if (to === from) continue
-      if (this.field(id).options?.some((o) => o.value === to)) {
+      if (selectOptionNamed(this.field(id), to, from)) {
         throw new Error(`${name} already has an option "${to}".`)
       }
       this.doc = renameSelectOption(this.doc, id, from, to)
@@ -557,6 +564,41 @@ class Designer {
 
 /* ---------- Writing ------------------------------------------------------ */
 
+/** The record pages of this database, each with its row. A mapping written by hand can
+ *  point anywhere. */
+function recordPages(doc: DatabaseDoc, path: string): Array<{ row: DbRow; page: string }> {
+  const dir = formDirFromCsvPath(path)
+  return doc.rows.flatMap((row) => {
+    const page = doc.pages?.[row.id]
+    return page && formDirContaining(page) === dir && !leavesFolder(page) ? [{ row, page }] : []
+  })
+}
+
+/** Refuses a field named like a property someone added to a record page: the page has
+ *  room for one of the two. */
+async function needFreeProperties(
+  access: DatabaseAccess,
+  before: DatabaseDoc,
+  doc: DatabaseDoc
+): Promise<void> {
+  const names = pageProperties(before)
+  if (pageProperties(doc).every((name) => names.includes(name))) return
+  for (const { page } of recordPages(doc, before.path)) {
+    if (!access.writablePage(page)) continue
+    let text: string
+    try {
+      text = (await access.vault.readNote(page)).body
+    } catch {
+      continue
+    }
+    const taken = takenProperty(doc, names, text)
+    if (taken === undefined) continue
+    throw new Error(
+      `The record page ${page} has a property of its own named "${taken}", which the field would replace. Use another name, or take the property off that page first.`
+    )
+  }
+}
+
 async function writeDesign(
   access: DatabaseAccess,
   db: Database,
@@ -578,12 +620,9 @@ async function mirrorPages(
   before: DatabaseDoc,
   doc: DatabaseDoc
 ): Promise<string[]> {
-  const dir = formDirFromCsvPath(doc.path)
-  const names = before.fields.map((f) => f.name)
+  const names = pageProperties(before)
   let failed = 0
-  for (const row of doc.rows) {
-    const page = doc.pages?.[row.id]
-    if (!page || formDirContaining(page) !== dir) continue
+  for (const { row, page } of recordPages(doc, doc.path)) {
     try {
       await mirrorPage(access, backend, doc, row, page, (text) => {
         const next = pageAfterDesign(doc, names, row, text)
@@ -745,6 +784,8 @@ export const DATABASE_DESIGN_TOOLS: ToolDef[] = [
       const access = await databaseAccess(backend, 'write')
       const title = designName(requireString(args, 'title'), 'database')
       if (title.startsWith('.')) throw new Error('A database name cannot start with a dot.')
+      // A folder name holds 255 bytes, and a number and `.base` may follow.
+      if (Buffer.byteLength(title) > 240) throw new Error('That database name is too long.')
       const folder = args.folder == null ? 'inbox' : requireFolder(args, 'folder')
       if (folder === 'trash') throw new Error('Refusing to create a database in trash/')
       const rawSubpath = optionalString(args, 'subpath') ?? ''
@@ -763,11 +804,15 @@ export const DATABASE_DESIGN_TOOLS: ToolDef[] = [
       design.applyViews(views)
       if (starter) design.doc = removeDesignView(design.doc, starter)
       const { path: _path, title: _title, rows: made, ...schema } = design.doc
-      const created = await access.ops.createDatabase(folder, subpath, title, undefined, {
-        sidecar: schema,
-        rows: made,
-        allow
-      })
+      // One at a time: two calls with one title would find the same name free.
+      const vault = backend.kind === 'local' ? backend.root : backend.label
+      const created = await oneAtATime(`${vault}\u0000create_database`, () =>
+        access.ops.createDatabase(folder, subpath, title, undefined, {
+          sidecar: schema,
+          rows: made,
+          allow
+        })
+      )
       return withNotes(describeDatabase(created), design.notes)
     }
   },
@@ -795,6 +840,7 @@ export const DATABASE_DESIGN_TOOLS: ToolDef[] = [
         }
         if (fields.length > 0) design.applyFields(fields)
         design.applyViews(views)
+        await needFreeProperties(access, opened, design.doc)
         const written = await writeDesign(access, db, design.doc)
         const pages = fields.length > 0 ? await mirrorPages(access, backend, opened, written) : []
         return withNotes(describeDatabase(written), [...design.notes, ...pages])

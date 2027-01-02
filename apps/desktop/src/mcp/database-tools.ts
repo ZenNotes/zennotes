@@ -243,7 +243,7 @@ function noteTarget(field: DbField, raw: string, shownAs: string = raw): string 
 
 /** A select option as the grid makes one: trimmed, no commas. */
 export function optionValue(raw: string): string {
-  return raw.trim().replace(/,/g, ' ')
+  return raw.replace(/,/g, ' ').trim()
 }
 
 /** The cell a value is stored as, and the options it needs. Mirrors the
@@ -343,11 +343,23 @@ function fieldFor(doc: DatabaseDoc, db: Database, key: string): DbField {
   return field
 }
 
-/** The field a client's key names: its name in any case, else its id. */
+/** The field a client's key names: its exact name, its name in any case, else its id.
+ *  A name two fields share is not guessed at. */
 export function findField(doc: DatabaseDoc, title: string, key: string): DbField {
   const lower = key.toLowerCase()
+  const named = doc.fields.filter((f) => f.name.toLowerCase() === lower)
+  const exact = named.filter((f) => f.name === key)
   const field =
-    doc.fields.find((f) => f.name.toLowerCase() === lower) ?? doc.fields.find((f) => f.id === key)
+    exact.length === 1
+      ? exact[0]
+      : named.length === 1
+        ? named[0]
+        : doc.fields.find((f) => f.id === key)
+  if (!field && named.length > 1) {
+    throw new Error(
+      `"${key}" names more than one field of ${title}. Use its id from describe_database.`
+    )
+  }
   if (!field) {
     const names = doc.fields.filter((f) => f.id !== doc.idFieldId).map((f) => f.name)
     throw new Error(`No field named "${key}" in ${title}. Fields: ${names.join(', ')}`)
@@ -410,6 +422,9 @@ function pageTurn<T>(backend: VaultBackend, page: string, run: () => Promise<T>)
   return backend.kind === 'local' ? noteTurn(backend.root, page, run) : run()
 }
 
+/** A mapping written by hand can lead out of the database's folder. */
+export const leavesFolder = (page: string): boolean => page.split('/').includes('..')
+
 /** A page's frontmatter mirrors its row, and its body stays. False when the
  *  page is gone or out of reach, or when `compose` leaves it as it is. */
 export async function mirrorPage(
@@ -421,7 +436,7 @@ export async function mirrorPage(
   compose: (text: string) => string | null = (text) =>
     composePageBody(doc, row, parseFrontmatter(text).body)
 ): Promise<boolean> {
-  if (!access.writablePage(page)) return false
+  if (!access.writablePage(page) || leavesFolder(page)) return false
   return await pageTurn(backend, page, async () => {
     let text: string
     try {

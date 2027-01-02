@@ -1745,7 +1745,11 @@ export async function writeVaultFileText(root: string, rel: string, text: string
   const abs = await resolveSafe(root, rel)
   await fs.mkdir(path.dirname(abs), { recursive: true })
   await prepareNoteCreation(root, toPosix(path.relative(root, abs)))
-  await fs.writeFile(abs, text, 'utf8')
+  await fs.access(abs, fsConstants.W_OK).catch((err: NodeJS.ErrnoException) => {
+    if (err.code !== 'ENOENT') throw err
+  })
+  // Whole or not at all, as a note is: a full disk must not leave half a database.
+  await writeFileAtomic(abs, text)
 }
 
 /** The vault layout facts database path composition depends on (#556). */

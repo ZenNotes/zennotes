@@ -353,6 +353,20 @@ describe('records', () => {
   })
 })
 
+describe('databases made at the same time', () => {
+  it('each get a folder of their own', async () => {
+    const client = await connect()
+    const made = await Promise.all(
+      ['A', 'B', 'C'].map((name) => ok(client, 'create_database', { title: 'Plan', fields: [{ name }] }))
+    )
+    expect(new Set(made.map((db) => db.path)).size).toBe(3)
+    for (const [i, name] of ['A', 'B', 'C'].entries()) {
+      const db = await ok(client, 'describe_database', { database: made[i].path })
+      expect(db.fields.map((f: { name: string }) => f.name)).toEqual([name])
+    }
+  })
+})
+
 describe('finding a database', () => {
   it('refuses a title two databases share, and takes either path', async () => {
     await write({

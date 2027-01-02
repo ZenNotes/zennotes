@@ -329,6 +329,63 @@ describe('createDatabaseOps with remapped system folders', () => {
 // answers by inferring a schema and writing it over schema.json. A transport
 // that reports a failed read as absence therefore destroys the schema, so the
 // composition must let read errors through.
+describe('writing the schema', () => {
+  const CSV = 'T.base/data.csv'
+  const SCHEMA = 'T.base/schema.json'
+  const stored = {
+    version: 1,
+    idFieldId: 'i',
+    title: 'Mine',
+    fields: [
+      { id: 'i', name: 'id', type: 'text' },
+      { id: 'n', name: 'Name', type: 'text' },
+      { id: 'p', name: 'Price', type: 'number' }
+    ],
+    views: [
+      { id: 'v', name: 'All', type: 'table', filters: [], sorts: [] },
+      { id: 'c', name: 'Month', type: 'calendar', by: 'p' }
+    ]
+  }
+  const seeded = (): MemVault => {
+    const vault = memVault()
+    vault.files.set(CSV, 'id,Name,Price\nr1,Lamp,10\n')
+    vault.files.set(SCHEMA, JSON.stringify(stored))
+    return vault
+  }
+
+  it('keeps what this version does not read, and nothing a program only holds', async () => {
+    const vault = seeded()
+    const ops = createDatabaseOps(vault.io)
+    for (let n = 0; n < 2; n++) {
+      const doc = await ops.openDatabase(CSV)
+      expect(doc.title).toBe('T')
+      expect(doc.views.map((v) => v.id)).toEqual(['v'])
+      await ops.writeDatabaseSchema(CSV, { ...doc, workedOut: true } as never, doc.rows)
+    }
+    const disk = JSON.parse(vault.files.get(SCHEMA)!)
+    expect(disk.title).toBe('Mine')
+    expect(disk.views).toEqual(stored.views)
+    expect(Object.keys(disk)).not.toContain('workedOut')
+    expect(Object.keys(disk)).not.toContain('rows')
+  })
+
+  it('goes back when the CSV cannot be written, whose columns it names', async () => {
+    const vault = seeded()
+    const before = vault.files.get(SCHEMA)
+    const ops = createDatabaseOps({
+      ...vault.io,
+      writeFile: async (rel, text) => {
+        if (rel === CSV) throw new Error('no space left on device')
+        await vault.io.writeFile(rel, text)
+      }
+    })
+    const doc = await ops.openDatabase(CSV)
+    const fields = doc.fields.map((f) => (f.id === 'p' ? { ...f, name: 'Cost' } : f))
+    await expect(ops.writeDatabaseSchema(CSV, { ...doc, fields }, doc.rows)).rejects.toThrow('no space')
+    expect(vault.files.get(SCHEMA)).toBe(before)
+  })
+})
+
 describe('createDatabaseOps sidecar read errors', () => {
   it('propagates a sidecar read failure instead of adopting the CSV', async () => {
     const vault = memVault()

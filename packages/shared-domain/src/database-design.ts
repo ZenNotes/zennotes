@@ -8,7 +8,7 @@
 
 import { defaultGenId } from './database-csv'
 import { setViewTotal } from './database-format'
-import { cellFormula, formulaReferences, takesFormulas } from './database-formulas'
+import { cellFormula, formulaReferences, storeFormula, takesFormulas } from './database-formulas'
 import { composePageBody, ensureSelectOption } from './database-records'
 import { splitMultiSelect } from './database-transforms'
 import type {
@@ -103,8 +103,30 @@ export function addDesignField(
   }
 }
 
+/** A field under another name. A formula typed before its column existed still names
+ *  it, so it is made to point at the field first. */
 export function renameDesignField(doc: DatabaseDoc, id: string, name: string): DatabaseDoc {
-  return withField(doc, id, (f) => ({ ...f, name }))
+  const follow = <T>(formula: T): T | string =>
+    typeof formula === 'string' &&
+    formula.startsWith('=') &&
+    formulaReferences(formula, doc.fields).includes(id)
+      ? storeFormula(formula, doc.fields)
+      : formula
+  return {
+    ...doc,
+    fields: doc.fields.map((f) => ({
+      ...f,
+      ...(f.formula ? { formula: follow(f.formula) } : {}),
+      ...(f.cellFormulas
+        ? {
+            cellFormulas: Object.fromEntries(
+              Object.entries(f.cellFormulas).map(([row, formula]) => [row, follow(formula)])
+            )
+          }
+        : {}),
+      ...(f.id === id ? { name } : {})
+    }))
+  }
 }
 
 /** A field of another type, its values as they were. Becoming a select makes an
@@ -243,11 +265,52 @@ export function circularFields(doc: DatabaseDoc): Set<string> {
 
 /* ---------- Record pages ------------------------------------------------ */
 
+/** The names a database writes on its record pages: every field but the id and the
+ *  title. Anything else on a page is a person's own. */
+export function pageProperties(doc: DatabaseDoc): string[] {
+  const shown = doc.fields.filter((f) => f.id !== doc.idFieldId)
+  return shown.slice(1).map((f) => f.name)
+}
+
+const writesProperty = (line: string, names: string[]): string | undefined =>
+  names.find((name) => line.startsWith(`${name}:`))
+
+/** The lines of a page's properties that are not the database's, whose names are given. */
+function ownProperties(text: string, names: string[]): { own: string[]; body: string } {
+  const { body } = parseFrontmatter(text)
+  const head = text.slice(0, text.length - body.length).split(/\r?\n/)
+  while (head.length > 0 && head[head.length - 1] !== '---') head.pop()
+  const own: string[] = []
+  let keep = false
+  for (const line of head.slice(1, -1)) {
+    if (writesProperty(line, names) !== undefined) keep = false
+    // An indented line or a list item goes with the property above it.
+    else if (line.trim() !== '' && !/^[\s-]/.test(line)) keep = true
+    if (keep) own.push(line)
+  }
+  return { own, body }
+}
+
+/** The field whose name is a property someone added to this page, and whose value would
+ *  take its place. `names` are the database's properties as they were. */
+export function takenProperty(
+  doc: DatabaseDoc,
+  names: string[],
+  text: string
+): string | undefined {
+  const fields = pageProperties(doc)
+  for (const line of ownProperties(text, names).own) {
+    const taken = writesProperty(line, fields)
+    if (taken !== undefined) return taken
+  }
+  return undefined
+}
+
 /**
  * A record's page after a change to the fields. Its database properties are written
  * anew, and a property the database did not write is someone's own, so it stays: one
- * call reaches every page. `names` are the fields as they were. Null when a new field
- * has the name of such a property, whose value it would replace.
+ * call reaches every page. `names` are the database's properties as they were. Null
+ * when a field would take the place of a person's own (takenProperty).
  */
 export function pageAfterDesign(
   doc: DatabaseDoc,
@@ -255,21 +318,9 @@ export function pageAfterDesign(
   row: DbRow,
   text: string
 ): string | null {
-  const { body } = parseFrontmatter(text)
-  const head = text.slice(0, text.length - body.length).split(/\r?\n/)
-  while (head.length > 0 && head[head.length - 1] !== '---') head.pop()
-  const own: string[] = []
-  let keep = false
-  for (const line of head.slice(1, -1)) {
-    // An indented line or a list item goes with the property above it.
-    if (line.trim() !== '' && !/^[\s-]/.test(line)) {
-      keep = !names.some((name) => line.startsWith(`${name}:`))
-      if (keep && doc.fields.some((f) => line.startsWith(`${f.name}:`))) return null
-    }
-    if (keep) own.push(line)
-  }
-  const fresh = composePageBody(doc, row, body)
-  if (own.length === 0) return fresh
+  if (takenProperty(doc, names, text) !== undefined) return null
+  const { own, body } = ownProperties(text, names)
+  if (own.length === 0) return composePageBody(doc, row, body)
   const properties = composePageBody(doc, row, '').slice(0, -'---\n'.length)
   return `${properties}${own.join('\n')}\n---\n${body.replace(/^\n+/, '')}`
 }
