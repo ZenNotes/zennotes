@@ -640,6 +640,18 @@ describe('record links and linked totals', () => {
     expect(await read(`${TARGET}/data.csv`)).toBe(MILESTONES)
   })
 
+  it('are written beside a note link, which keeps the text it shows', async () => {
+    const schema = JSON.parse(await read(`${DB}/schema.json`))
+    schema.fields.push({ id: 'plan', name: 'Plan', type: 'note' })
+    await write({
+      [`${DB}/schema.json`]: JSON.stringify(schema),
+      [`${DB}/data.csv`]: 'id,Name,Steps,Cost,Last,Plan\np1,Website,m1,7,,[[Plan|the plan]]\n'
+    })
+    const client = await connect()
+    await ok(client, 'update_record', set({ Plan: 'Plan', Steps: 'Build' }))
+    expect(await row()).toBe('p1,Website,m2,250,2027-02-01,[[Plan|the plan]]')
+  })
+
   it('refuse what names no record or several, and any value for a total', async () => {
     const client = await connect()
     const before = await read(`${DB}/data.csv`)
