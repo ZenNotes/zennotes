@@ -112,7 +112,7 @@ import {
 } from "../lib/sidebar-idx-counter";
 import { manualOrderCompare, parentDirOf } from "../lib/manual-order";
 import { resolveSystemFolderLabels } from "../lib/system-folder-labels";
-import { assetTabPath } from "../lib/asset-tabs";
+import { assetPathFromTab, assetTabPath } from "../lib/asset-tabs";
 import {
   csvPathForFormDir,
   csvPathFromDatabaseTab,
@@ -3096,10 +3096,12 @@ export function Sidebar(): JSX.Element {
             '[data-sidebar-type="folder"][data-sidebar-folder="quick"][data-sidebar-subpath=""]',
           ) as HTMLElement | null;
         }
-        const noteEl = document.querySelector(
-          `[data-sidebar-path="${escapeForAttr(selectedPath)}"]`,
+        // A file's tab path is not the path its row carries.
+        const rowPath = assetPathFromTab(selectedPath) ?? selectedPath;
+        const leafEl = document.querySelector(
+          `[data-sidebar-path="${escapeForAttr(rowPath)}"]`,
         ) as HTMLElement | null;
-        if (noteEl) return noteEl;
+        if (leafEl) return leafEl;
 
         const selectedMeta = notes.find((note) => note.path === selectedPath);
         const folder = selectedMeta?.folder ?? "inbox";

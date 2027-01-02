@@ -148,3 +148,24 @@ it('opens the file under the cursor in a tab of its own', async () => {
   await pressOn('asset', 'Enter', 'Enter')
   expect(actions.openNoteInTab).toHaveBeenCalledWith(assetTabPath(PICTURE))
 })
+
+it.each([
+  ['Vim on', true],
+  ['Vim off', false]
+])('leaves the cursor on the file it opened (%s)', async (_name, vimMode) => {
+  // The real action: the open tab is what the sidebar then looks up a row for.
+  useStore.setState({ openNoteInTab: originalState.openNoteInTab })
+  await render('default', vimMode)
+  await pressOn('asset', 'Enter', 'Enter')
+  expect(useStore.getState().selectedPath).toBe(assetTabPath(PICTURE))
+  expect(useStore.getState().sidebarCursorIndex).toBe(Number(row('asset').dataset.sidebarIdx))
+})
+
+it('finds the open file again when the keyboard comes back to the sidebar', async () => {
+  useStore.setState({ openNoteInTab: originalState.openNoteInTab })
+  await render('default', true)
+  await pressOn('asset', 'Enter', 'Enter')
+  await act(async () => useStore.setState({ focusedPanel: 'editor', sidebarCursorIndex: 0 }))
+  await act(async () => useStore.setState({ focusedPanel: 'sidebar' }))
+  expect(useStore.getState().sidebarCursorIndex).toBe(Number(row('asset').dataset.sidebarIdx))
+})
