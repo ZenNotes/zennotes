@@ -2497,6 +2497,32 @@ describe('workflowsEnabled (Workflows feature switch)', () => {
     expect(missing.useStore.getState().workflowsEnabled).toBe(false)
   })
 
+  it('hands the keyboard to a Workflows tab that is already in front', async () => {
+    installZen()
+    const { useStore } = await loadStore()
+    useStore.getState().setWorkflowsEnabled(true)
+    await useStore.getState().openWorkflowsView()
+
+    // The view claims the keyboard when it mounts, and this tab stays mounted.
+    document.body.innerHTML = `
+      <button id="row">Workflows</button>
+      <div data-pane-id="other"><div data-workflow-list-pane="true" tabindex="0"></div></div>
+      <div data-pane-id="${useStore.getState().activePaneId}">
+        <div id="list" data-workflow-list-pane="true" tabindex="0"></div>
+        <input id="inspector">
+      </div>`
+    const focused = (): string | undefined => document.activeElement?.id
+    document.getElementById('row')!.focus()
+    await useStore.getState().openWorkflowsView()
+    expect(focused()).toBe('list')
+
+    // Already at work in the view: nothing to hand over.
+    document.getElementById('inspector')!.focus()
+    await useStore.getState().openWorkflowsView()
+    expect(focused()).toBe('inspector')
+    document.body.innerHTML = ''
+  })
+
   it('closes an open Workflows tab when the feature is switched off', async () => {
     installZen()
     const { useStore } = await loadStore()

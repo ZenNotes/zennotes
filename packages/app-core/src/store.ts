@@ -7447,6 +7447,14 @@ export const useStore = create<Store>((set, get) => {
     // <body>, so j/k reached the document instead of the list and the whole view
     // read as broken in a keyboard-first app. The view claims the keyboard
     // itself, which also moves focus off the sidebar row this was blurring.
+    //
+    // It claims it on mount only, so a tab already in front is handed it here,
+    // unless the keyboard is at work somewhere in that pane already.
+    const pane = Array.from(document.querySelectorAll<HTMLElement>('[data-pane-id]')).find(
+      (el) => el.dataset.paneId === state.activePaneId
+    )
+    if (!pane || pane.contains(document.activeElement)) return
+    pane.querySelector<HTMLElement>('[data-workflow-list-pane]')?.focus()
   },
 
   openTagViewFor: async (tags, filter) => {
