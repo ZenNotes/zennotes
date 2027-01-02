@@ -67,6 +67,8 @@ const bridge = (await readFile(join(root, 'apps/web/src/bridge/http-bridge.ts'),
   .replaceAll("from '@shared/", "from '@zennotes/shared-domain/")
   .replace('supportsHarper: true', "supportsHarper: import.meta.env.VITE_ZEN_CORE_HARPER !== '0'")
 await writeFile(join(consumer, 'src/bridge/http-bridge.ts'), bridge)
+// The one module the adapter shares with the Cloud client, which imports nothing.
+await cp(join(root, 'apps/web/src/save-blob.ts'), join(consumer, 'src/save-blob.ts'))
 await cp(join(root, 'apps/web/src/env.d.ts'), join(consumer, 'src/env.d.ts'))
 await writeFile(join(consumer, 'src/editor-types.ts'), `
 import { runEditorCommand, hasEditorSelection, type EditorCommand, type EditorInsertionTarget, type EditorViewport } from '@zennotes/app-core/editor'
