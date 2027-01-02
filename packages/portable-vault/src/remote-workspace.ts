@@ -324,7 +324,18 @@ export async function connectRemote(
   if (profileId) {
     const profiles = await readProfiles()
     await writeProfiles(
-      profiles.map((p) => (p.id === profileId ? { ...p, lastConnectedAt: Date.now() } : p))
+      profiles.map((p) =>
+        p.id === profileId
+          ? {
+              ...p,
+              lastConnectedAt: Date.now(),
+              // Where the server answered, now that it has: one that sends http
+              // on to https stays there. An address edited meanwhile is the
+              // user's. The headers stay put, see remoteHeadersFor.
+              baseUrl: p.baseUrl === baseUrl ? client.baseUrl : p.baseUrl
+            }
+          : p
+      )
     )
   }
   return { vault: remoteVaultInfo(), capabilities }
@@ -335,30 +346,11 @@ export async function connectRemoteProfile(
 ): Promise<{ vault: VaultInfo | null; capabilities: ServerCapabilities }> {
   const profile = (await readProfiles()).find((p) => p.id === id)
   if (!profile) throw new Error('Saved remote workspace not found.')
-  const result = await connectRemote(profile.baseUrl, profile.authToken, {
+  return connectRemote(profile.baseUrl, profile.authToken, {
     profileId: profile.id,
     vaultPath: profile.vaultPath,
     headers: profile.headerNames?.length ? await loadRemoteHeaders(profile.id, profile.name, profile.baseUrl) : null
   })
-  await keepServerAddress(profile)
-  return result
-}
-
-/**
- * The server answered at its https address, so that is the one saved from now
- * on, its extra headers with it. Only after that answer: a hotel's sign-in page
- * can redirect to https too. Not worth failing the connection over, and an
- * address edited in the meantime is the user's.
- */
-async function keepServerAddress(connected: StoredRemoteProfile): Promise<void> {
-  const open = active
-  if (open?.profileId !== connected.id || open.client.baseUrl === normalizeBaseUrl(connected.baseUrl)) return
-  try {
-    const saved = (await readProfiles()).find((p) => p.id === connected.id)
-    if (saved?.baseUrl === connected.baseUrl) await saveProfile({ id: saved.id, baseUrl: open.client.baseUrl })
-  } catch (error) {
-    console.warn('could not save the https address of a remote', error)
-  }
 }
 
 export async function disconnectRemote(): Promise<void> {

@@ -52,6 +52,14 @@ export function connectionErrorMessage(
     platform === 'darwin'
       ? ' If the server is on your local network, check that ZenNotes is allowed under System Settings → Privacy & Security → Local Network.'
       : ''
+  // What TLS says about an answer in plain http.
+  const code = (error as { cause?: { code?: unknown } } | null)?.cause?.code
+  if (code === 'ERR_SSL_WRONG_VERSION_NUMBER' || code === 'ERR_SSL_PACKET_LENGTH_TOO_LONG') {
+    return (
+      `Could not connect to the ZenNotes server at ${baseUrl}: it does not speak https there. ` +
+      `If it only has http, enter the address with http:// in front.`
+    )
+  }
   return (
     `Could not connect to the ZenNotes server at ${baseUrl}. ` +
     `Make sure the server is running and the URL is correct.${detail}${localNetworkHint}`

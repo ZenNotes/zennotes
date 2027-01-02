@@ -5,6 +5,7 @@ import {
   activeRemote,
   connectRemote,
   connectRemoteProfile,
+  deleteProfile,
   disconnectRemote,
   listProfiles,
   remoteWorkspaceInfo,
@@ -59,6 +60,8 @@ describe('a server that sends http on to https', () => {
     await connectRemote(HTTP, TOKEN, { headers: HEADERS })
     assert.equal(remoteWorkspaceInfo()?.baseUrl, HTTPS)
     assert.deepEqual(inTheClear(http).map((request) => request.url), [`${HTTP}/api/capabilities`])
+    // The native layer would follow it, and the move would go unseen.
+    assert.equal(http.requests[0]!.disableRedirects, true)
     assert.ok(!inTheClear(http).some(carriesSecrets))
     assert.ok(http.requests.slice(1).every(carriesSecrets))
   })
@@ -83,21 +86,37 @@ describe('a server that sends http on to https', () => {
     assert.ok(http.requests.length >= 2 && http.requests.every(carriesSecrets))
   })
 
-  it('stays connected when the new address cannot be saved', async () => {
+  it('moves without the Keychain: an app closed half way, or a locked one, costs no headers', async () => {
     const secrets = new MemorySecrets()
-    install(redirecting, secrets)
+    const http = install(redirecting, secrets)
     const saved = await saveProfile({ baseUrl: HTTP, authToken: TOKEN, headers: HEADERS })
-    const set = secrets.set
     secrets.set = async () => { throw new Error('the Keychain is locked') }
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     await connectRemoteProfile(saved.id)
-    assert.equal(remoteWorkspaceInfo()?.baseUrl, HTTPS)
-    assert.equal((await listProfiles())[0]!.baseUrl, HTTP)
-    assert.ok(!JSON.stringify(warn.mock.calls).includes('made-up-secret'))
-    warn.mockRestore()
-    secrets.set = set
+    await disconnectRemote()
+    http.requests.length = 0
     await connectRemoteProfile(saved.id)
     assert.equal((await listProfiles())[0]!.baseUrl, HTTPS)
+    assert.ok(http.requests.length > 0 && http.requests.every(carriesSecrets))
+  })
+
+  it('leaves alone a remote that was deleted, or given another address, while it connected', async () => {
+    const other = 'https://other.example.test'
+    const during = async (change: (id: string) => Promise<unknown>): Promise<string[]> => {
+      let id = ''
+      const http = install(redirecting)
+      const respond = http.responder
+      http.responder = async (request) => {
+        if (request.url === `${HTTPS}/api/vault`) await change(id)
+        return respond(request)
+      }
+      id = (await saveProfile({ baseUrl: HTTP, authToken: TOKEN, headers: HEADERS })).id
+      await connectRemoteProfile(id)
+      const after = (await listProfiles()).map((profile) => profile.baseUrl)
+      await disconnectRemote()
+      return after
+    }
+    assert.deepEqual(await during((id) => deleteProfile(id)), [])
+    assert.deepEqual(await during((id) => saveProfile({ id, baseUrl: other })), [other])
   })
 
   it('keeps its http address until the https one has answered', async () => {
@@ -140,12 +159,12 @@ describe('a server that only has http', () => {
     assert.equal((await listProfiles())[0]!.baseUrl, address)
   })
 
-  it.each(['localhost:7878', '192.168.1.5:7878', 'nas.local:7878', 'notes.example.test:7878'])(
+  it.each(['localhost:7878', '192.168.1.5:7878', 'nas.local:7878', 'http://notes.example.test:7878'])(
     '%s is not asked first: a port of its own never moves to https',
     async (typed) => {
       const http = install(redirecting)
       await connectRemote(typed, TOKEN, { headers: HEADERS })
-      assert.equal(remoteWorkspaceInfo()?.baseUrl, `http://${typed}`)
+      assert.equal(remoteWorkspaceInfo()?.baseUrl, `http://${typed.replace('http://', '')}`)
       assert.deepEqual(http.requests.slice(0, 2).map((request) => new URL(request.url).pathname), ['/api/capabilities', '/api/vault'])
       assert.ok(http.requests.every(carriesSecrets))
     }

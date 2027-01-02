@@ -420,7 +420,7 @@ describe('sameVault: a vault switch is a different vault, not new credentials', 
       )
     ).toBe(true)
     expect(await sameVault(server('https://Notes.Example.com/'), server('https://notes.example.com'))).toBe(true)
-    expect(await sameVault(server('notes.example.com:7878'), server('http://notes.example.com:7878'))).toBe(true)
+    expect(await sameVault(server('notes.local:7878'), server('http://notes.local:7878'))).toBe(true)
     expect(await sameVault(server('http://notes.example.com:7878'), server('http://notes.example.com:7879'))).toBe(false)
     expect(await sameVault(local(workVault), server('https://notes.example.com'))).toBe(false)
   })

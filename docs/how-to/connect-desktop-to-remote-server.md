@@ -183,7 +183,8 @@ zn list --server 192.168.1.10:7878 --token "$TOKEN"
 zn list --server https://notes.example.com --token "$TOKEN"
 ```
 
-A bare `host:port` gets `http://` filled in.
+An address without a scheme gets `http://` on your own network (`localhost`, `192.168.1.5:7878`, `nas.local`)
+and `https://` anywhere else. Type `http://` yourself for a public server that only has http.
 
 ### CI and headless machines
 

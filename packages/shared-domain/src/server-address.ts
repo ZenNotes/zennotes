@@ -8,22 +8,33 @@ import { mayFollowWithHeaders } from './remote-gateway'
 /** Endings that only resolve on a network of one's own. */
 const HOME_SUFFIXES = ['.localhost', '.local', '.lan', '.home', '.internal', '.intranet', '.localdomain', '.home.arpa']
 
-/** A name or number that no public certificate is likely to cover, where a
- *  ZenNotes server answers plain http. */
+/** An address only its own network can reach, where a ZenNotes server answers
+ *  plain http. `hostname` is as URL gives it: lowercase, numbers spelled out. */
 function isHomeHost(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/\.$/, '')
-  return (
-    !host.includes('.') || // localhost, a machine's own name, an IPv6 address
-    /^\d+\.\d+\.\d+\.\d+$/.test(host) ||
-    HOME_SUFFIXES.some((suffix) => host.endsWith(suffix))
-  )
+  if (hostname.startsWith('[')) {
+    // Loopback, unique local (fc00::/7) and link local (fe80::/10).
+    return hostname === '[::1]' || /^\[(?:f[cd]|fe[89ab])[0-9a-f]{0,2}:/.test(hostname)
+  }
+  const ip = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(hostname)
+  if (ip) {
+    const [a, b] = [Number(ip[1]), Number(ip[2])]
+    return (
+      a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) ||
+      (a === 169 && b === 254) || // link local
+      (a === 100 && b >= 64 && b <= 127) // a VPN such as Tailscale
+    )
+  }
+  const host = hostname.replace(/\.$/, '')
+  return !host.includes('.') || HOME_SUFFIXES.some((suffix) => host.endsWith(suffix))
 }
 
-/** The scheme meant by an address typed without one. A port of its own (7878)
- *  is the server itself, which speaks plain http. */
+/** The scheme meant by an address typed without one. Ports 80 and 443 say it
+ *  themselves. Any other port says nothing: a public server on :7878 may well
+ *  have only http, and asking for it is then the user's to do. */
 function schemeFor(address: string): 'http' | 'https' {
-  const port = /^[^/?#]*:(\d+)(?:[/?#]|$)/.exec(address)?.[1]
-  if (port) return Number(port) === 443 ? 'https' : 'http'
+  const port = Number(/^[^/?#]*:(\d+)(?:[/?#]|$)/.exec(address)?.[1])
+  if (port === 443) return 'https'
+  if (port === 80) return 'http'
   try {
     return isHomeHost(new URL(`http://${address}`).hostname) ? 'http' : 'https'
   } catch {
@@ -36,8 +47,8 @@ export function hasScheme(value: string): boolean {
 }
 
 /** A typed server address with its scheme and without trailing slashes:
- *  `localhost:7878` is http, `notes.example.com` is https, and a scheme that
- *  was typed is kept. */
+ *  `localhost:7878` is http, `notes.example.com` is https on any port, and a
+ *  scheme that was typed is kept. */
 export function normalizeServerAddress(value: string): string {
   const trimmed = value.trim()
   const address = hasScheme(trimmed) ? trimmed : `${schemeFor(trimmed)}://${trimmed}`
@@ -57,8 +68,17 @@ export function httpsAddressFor(baseUrl: string): string | null {
     return null
   }
   if (url.protocol !== 'http:' || url.port) return null
-  url.protocol = 'https:'
-  return normalizeServerAddress(url.href)
+  // The rest as it was written: what is kept by address is looked up with it.
+  return normalizeServerAddress(baseUrl.replace(/^\s*http:/i, 'https:').replace(/^(https:\/\/[^/?#]*):80(?=[/?#]|$)/, '$1'))
+}
+
+/** One address, however its host is capitalized and its own port spelled out. */
+export function sameServerAddress(a: string, b: string): boolean {
+  try {
+    return new URL(normalizeServerAddress(a)).href === new URL(normalizeServerAddress(b)).href
+  } catch {
+    return false
+  }
 }
 
 /** Where a server answers from now on, when `asked` (a request to `baseUrl`)

@@ -177,6 +177,7 @@ describe('the address Connect to Remote Vault uses', () => {
 
   it.each([
     ['notes.example.com', 'https://notes.example.com'],
+    ['notes.example.com:7878', 'https://notes.example.com:7878'],
     ['localhost:7878', 'http://localhost:7878'],
     ['192.168.1.5:7878', 'http://192.168.1.5:7878'],
     ['nas.local', 'http://nas.local'],
@@ -192,7 +193,7 @@ describe('the address Connect to Remote Vault uses', () => {
     expect(await connect('notes.example.com')).not.toContain('type http://')
   })
 
-  it.each(['http://notes.example.com', 'notes.example.com'])(
+  it.each(['http://notes.example.com', 'notes.example.com', 'Notes.Example.com:443'])(
     '%s updates the remote saved over http instead of adding a second one',
     async (typed) => {
       // Stops at the save: what follows opens the vault.

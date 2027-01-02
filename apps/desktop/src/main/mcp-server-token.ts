@@ -118,12 +118,14 @@ export async function removeServerToken(
 /**
  * A server that moved up to https keeps the token zn and the MCP servers look
  * up by its address. One the app shared moves along; one saved with
- * `zn connect` is the user's, so it also stays where they put it.
+ * `zn connect` is the user's, so it also stays where they put it, as does one
+ * another saved vault still needs at the old address.
  */
 export async function moveServerToken(
   from: string,
   to: string,
-  paths: ServerTokenPaths
+  paths: ServerTokenPaths,
+  fromStillUsed = false
 ): Promise<void> {
   const saved = await inspectSavedServerToken(paths.configDir, from)
   if (saved.kind !== 'saved') return
@@ -131,6 +133,7 @@ export async function moveServerToken(
   await writeSavedServerToken(paths.configDir, to, saved.token)
   if (!(await readReceipts(paths.receiptsPath)).has(serverTokenKey(from))) return
   await recordShare(paths, serverTokenKey(to), true)
+  if (fromStillUsed) return
   await writeSavedServerToken(paths.configDir, from, null)
   await recordShare(paths, serverTokenKey(from), false)
 }

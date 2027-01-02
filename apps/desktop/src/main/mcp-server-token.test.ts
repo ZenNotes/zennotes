@@ -153,6 +153,15 @@ describe('a server that moved up to https', () => {
     expect(await at(HTTPS)).toBe('from-zn-connect')
   })
 
+  it('leaves it at the http address too while another saved vault is there', async () => {
+    await shareServerToken({ baseUrl: HTTP, token: 'app-token' }, paths)
+    await moveServerToken(HTTP, HTTPS, paths, true)
+    expect([await at(HTTP), await at(HTTPS)]).toEqual(['app-token', 'app-token'])
+    await followAppServerToken(HTTP, 'app-token', null, paths)
+    await followAppServerToken(HTTPS, 'app-token', null, paths)
+    expect([await at(HTTP), await at(HTTPS)]).toEqual([null, null])
+  })
+
   it('never replaces a token already saved for the https address', async () => {
     await writeSavedServerToken(paths.configDir, HTTP, 'old')
     await writeSavedServerToken(paths.configDir, HTTPS, 'new')

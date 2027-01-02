@@ -989,6 +989,9 @@ export function SettingsModal(): JSX.Element {
   const saveRemoteWorkspaceProfile = useStore(
     (s) => s.saveRemoteWorkspaceProfile,
   );
+  const refreshRemoteWorkspaceProfiles = useStore(
+    (s) => s.refreshRemoteWorkspaceProfiles,
+  );
   const deleteRemoteWorkspaceProfile = useStore(
     (s) => s.deleteRemoteWorkspaceProfile,
   );
@@ -1243,7 +1246,11 @@ export function SettingsModal(): JSX.Element {
   }, [remoteWorkspaceInfo?.baseUrl, vault?.root, workspaceMode]);
 
   const openEditRemoteProfile = useCallback(
-    (profile: RemoteWorkspaceProfile) => {
+    async ({ id }: RemoteWorkspaceProfile) => {
+      // Read again: connecting can have moved the server to its https address,
+      // and saving the dialog would put the old one back.
+      const profile = (await refreshRemoteWorkspaceProfiles()).find((entry) => entry.id === id);
+      if (!profile) return;
       setEditingRemoteProfile({
         mode: "edit",
         value: {
@@ -1256,7 +1263,7 @@ export function SettingsModal(): JSX.Element {
         storedHeaderNames: profile.headerNames ?? [],
       });
     },
-    [],
+    [refreshRemoteWorkspaceProfiles],
   );
 
   const submitRemoteProfile = useCallback(
@@ -5309,7 +5316,7 @@ export function SettingsModal(): JSX.Element {
                                 )}
                                 <button
                                   type="button"
-                                  onClick={() => openEditRemoteProfile(profile)}
+                                  onClick={() => void openEditRemoteProfile(profile)}
                                   className="rounded-xl border border-paper-300/70 bg-paper-100/80 px-3 py-2 text-xs font-medium text-ink-800 transition-colors hover:bg-paper-200"
                                 >
                                   Edit

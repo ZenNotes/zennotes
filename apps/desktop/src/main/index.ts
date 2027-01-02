@@ -305,6 +305,7 @@ import {
   RemoteRequestError,
   RemoteServerClient,
   secureServerAddress,
+  syncServerAddress,
 } from "./remote/server-client";
 import {
   getMcpClientStatuses,
@@ -335,6 +336,7 @@ import {
   type AgentSkillsClientId,
 } from "@shared/agent-skills-clients";
 import { normalizeBaseUrl } from "./remote/connection";
+import { httpsAddressFor, sameServerAddress } from "@shared/server-address";
 import {
   getCliInstallStatus,
   installCli,
@@ -2662,10 +2664,27 @@ async function keepServerAddress(saved: string, answered: string): Promise<void>
       remoteWorkspace: cfg.remoteWorkspace && moved(cfg.remoteWorkspace),
       remoteWorkspaceProfiles: cfg.remoteWorkspaceProfiles.map(moved),
     }));
-    await moveServerToken(from, answered, serverTokenPaths());
   } catch (err) {
     console.warn(
       "[remote] could not save the server's https address:",
+      (err as Error).message,
+    );
+    return;
+  }
+  await carryServerToken(from, answered);
+}
+
+/** The token zn and the MCP servers look up by address, for a server that went
+ *  from its http address to its https one. */
+async function carryServerToken(from: string, to: string): Promise<void> {
+  try {
+    const stillUsed = (await loadConfig()).remoteWorkspaceProfiles.some(
+      (entry) => normalizeBaseUrl(entry.baseUrl) === normalizeBaseUrl(from),
+    );
+    await moveServerToken(from, to, serverTokenPaths(), stillUsed);
+  } catch (err) {
+    console.warn(
+      "[mcp] could not move the saved server token:",
       (err as Error).message,
     );
   }
@@ -3638,8 +3657,13 @@ async function saveRemoteWorkspaceProfile(
     nextToken === undefined
       ? null
       : await getRemoteWorkspaceSecret(normalizedId);
+  const baseUrl = normalizeBaseUrl(input.baseUrl);
+  const previousBaseUrl = findRemoteProfileById(
+    (await loadConfig()).remoteWorkspaceProfiles,
+    normalizedId,
+  )?.baseUrl;
   await updateConfig((cfg) => {
-    const normalizedBaseUrl = normalizeBaseUrl(input.baseUrl);
+    const normalizedBaseUrl = baseUrl;
     const trimmedName = input.name?.trim() || "";
     const normalizedVaultPath = input.vaultPath?.trim() || null;
     if (!normalizedId || !input.baseUrl.trim()) {
@@ -3704,6 +3728,12 @@ async function saveRemoteWorkspaceProfile(
         "ZenNotes could not store the extra headers securely, because no OS secret store is available.",
       );
     }
+  }
+  if (
+    previousBaseUrl &&
+    sameServerAddress(httpsAddressFor(previousBaseUrl) ?? "", baseUrl)
+  ) {
+    await carryServerToken(previousBaseUrl, baseUrl);
   }
   if (nextToken !== undefined) {
     await followSharedServerToken(input.baseUrl, previousToken, nextToken);
@@ -4027,7 +4057,7 @@ function getRemoteMirrorService(): RemoteMirrorSyncService {
       );
       if (!profile) return null;
       return {
-        baseUrl: normalizeBaseUrl(profile.baseUrl),
+        baseUrl: await syncServerAddress(profile.baseUrl),
         authToken: await getRemoteWorkspaceSecret(profile.id),
         headers: await getRemoteWorkspaceHeaders(profile.id),
         // Unreachable: the request that follows says so. A copy exists only

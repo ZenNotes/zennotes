@@ -107,6 +107,13 @@ export async function secureServerAddress(value: string): Promise<string> {
   return (location && movedToHttps(baseUrl, asked, location)) || baseUrl
 }
 
+/** The same for a caller that cannot be told the server is away, and sends its
+ *  request either way: that one must not take the secrets over http. */
+export async function syncServerAddress(saved: string): Promise<string> {
+  const baseUrl = normalizeBaseUrl(saved)
+  return await secureServerAddress(baseUrl).catch(() => httpsAddressFor(baseUrl) ?? baseUrl)
+}
+
 export class RemoteServerClient {
   readonly baseUrl: string
   readonly authToken: string | null

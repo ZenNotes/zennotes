@@ -17,7 +17,7 @@ import {
 } from './lib/editor-cursor-position'
 import { editorSelectionWords } from './lib/editor-selection-words'
 import { DEFAULT_VAULT_SETTINGS } from '@shared/ipc'
-import { hasScheme, httpsAddressFor, normalizeServerAddress } from '@shared/server-address'
+import { hasScheme, httpsAddressFor, normalizeServerAddress, sameServerAddress } from '@shared/server-address'
 import { normalizeVaultDisplayName, resolveVaultName, vaultFolderName } from '@shared/vault-display-name'
 import {
   DEFAULT_HARPER_DIALECT,
@@ -5394,12 +5394,11 @@ function findMatchingRemoteProfile(
   baseUrl: string,
   vaultPath: string | null
 ): RemoteWorkspaceProfile | null {
-  const normalizedBaseUrl = normalizeServerAddress(baseUrl)
   const sameVault = profiles.filter((entry) => (entry.vaultPath ?? null) === (vaultPath ?? null))
   return (
-    sameVault.find((entry) => normalizeServerAddress(entry.baseUrl) === normalizedBaseUrl) ??
+    sameVault.find((entry) => sameServerAddress(entry.baseUrl, baseUrl)) ??
     // Saved over http before the server moved up to https: the same remote.
-    sameVault.find((entry) => httpsAddressFor(normalizeServerAddress(entry.baseUrl)) === normalizedBaseUrl) ??
+    sameVault.find((entry) => sameServerAddress(httpsAddressFor(entry.baseUrl) ?? '', baseUrl)) ??
     null
   )
 }
@@ -13792,7 +13791,7 @@ export const useStore = create<Store>((set, get) => {
         title: "Couldn't connect to the server",
         // Plain http is never tried on its own: the token would go out with it.
         description:
-          assumedHttps && /could not connect/i.test(reason)
+          assumedHttps && /could not connect/i.test(reason) && !reason.includes('http://')
             ? `${reason} The address had no http:// or https:// in front, so https was used. If this server only has http, type http:// before the address.`
             : reason
       })

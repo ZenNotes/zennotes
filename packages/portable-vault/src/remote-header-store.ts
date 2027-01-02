@@ -11,6 +11,7 @@ import {
   sanitizeRemoteHeaders,
   type RemoteHeader
 } from '@zennotes/shared-domain/remote-headers'
+import { mayFollowWithHeaders } from '@zennotes/shared-domain/remote-gateway'
 import { portableHost } from './host'
 import { secureStorageReady } from './secure-storage'
 
@@ -73,12 +74,13 @@ export async function writeRemoteHeaderEntry(profileId: string, entry: string | 
   else await store.set(storageKey(profileId), entry)
 }
 
-/** The headers in an entry, when they were entered for this address. */
+/** The headers in an entry, when they were entered for this address, or for the
+ *  http one its server has since moved up from. */
 export function remoteHeadersFor(entry: string | null, baseUrl: string): RemoteHeader[] {
   if (!entry) return []
   try {
     const stored = JSON.parse(entry) as Partial<StoredRemoteHeaders> | null
-    return stored?.origin === new URL(baseUrl).origin ? sanitizeRemoteHeaders(stored.headers ?? []) : []
+    return stored?.origin && mayFollowWithHeaders(stored.origin, baseUrl) ? sanitizeRemoteHeaders(stored.headers ?? []) : []
   } catch {
     return []
   }

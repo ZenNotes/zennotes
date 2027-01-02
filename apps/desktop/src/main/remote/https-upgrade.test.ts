@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { RemoteConnectionError, RemoteServerClient, secureServerAddress } from './server-client'
+import { RemoteConnectionError, RemoteServerClient, secureServerAddress, syncServerAddress } from './server-client'
+import { connectionErrorMessage } from './connection'
 
 // A server behind a proxy that sends http on to https. With the http address
 // saved, every request sent the extra headers in the clear first, and fetch
@@ -60,4 +61,23 @@ describe('the address a saved server is connected at', () => {
     answering(() => Promise.reject(new TypeError('fetch failed')))
     await expect(secureServerAddress(HTTP)).rejects.toThrow(RemoteConnectionError)
   })
+})
+
+describe('an offline copy, which syncs whether or not the server was just reached', () => {
+  it('goes to the https address while the server cannot be asked, never to the http one', async () => {
+    answering(() => Promise.reject(new TypeError('fetch failed')))
+    expect(await syncServerAddress(HTTP)).toBe(HTTPS)
+    expect(await syncServerAddress('http://192.168.1.5:7878')).toBe('http://192.168.1.5:7878')
+  })
+
+  it('keeps to http for a server that has only that', async () => {
+    answering(() => new Response('unauthorized', { status: 401 }))
+    expect(await syncServerAddress(HTTP)).toBe(HTTP)
+  })
+})
+
+it('says how to ask for http when that is all a server speaks', () => {
+  const failed = Object.assign(new TypeError('fetch failed'), { cause: { code: 'ERR_SSL_WRONG_VERSION_NUMBER' } })
+  expect(connectionErrorMessage(`${HTTPS}:7878`, failed)).toContain('enter the address with http:// in front')
+  expect(connectionErrorMessage(HTTPS, new TypeError('fetch failed'))).not.toContain('http://')
 })
