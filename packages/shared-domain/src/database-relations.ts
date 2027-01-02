@@ -156,13 +156,20 @@ export interface LinkedRecord {
   title: string | null
 }
 
+/** The database a `relation` field links to, or null when it is gone, not read, or
+ *  out of a client's reach. */
+export function linkedDatabase(field: DbField, links: LinkedDatabases): DatabaseDoc | null {
+  const csvPath = linkedCsvPath(field)
+  const target = csvPath ? links(csvPath) : undefined
+  return target && target !== 'missing' ? target : null
+}
+
 /** What a `relation` cell links to, as a person reads it. */
 export function linkedRecords(field: DbField, cell: string, links: LinkedDatabases, depth = 0): LinkedRecord[] {
   const ids = splitRecordLinks(cell)
   if (ids.length === 0) return []
-  const csvPath = linkedCsvPath(field)
-  const target = csvPath ? links(csvPath) : 'missing'
-  if (!target || target === 'missing') return ids.map((id) => ({ id, title: null }))
+  const target = linkedDatabase(field, links)
+  if (!target) return ids.map((id) => ({ id, title: null }))
   const index = rowsById(target.rows)
   return ids.map((id) => {
     const row = index.get(id)

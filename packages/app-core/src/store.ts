@@ -5359,7 +5359,7 @@ function remirrorOpenRecordPages(
     const row = doc.rows.find((r) => r.id === rowId)
     if (!row) continue
     const { body } = parseFrontmatter(current.body)
-    const next = composePageBody(doc, row, body, linkedDatabasesFrom(get().databases))
+    const next = composePageBody(doc, row, body, linkedDatabasesFrom(get().databases), current.body)
     if (next !== current.body) get().updateNoteBody(pagePath, next)
   }
 }
@@ -8210,7 +8210,7 @@ export const useStore = create<Store>((set, get) => {
         if (!isCurrent()) return
         const row = latest.rows.find((row) => removeSet.has(row.id) && latest.pages?.[row.id] === path)
         if (!row) continue
-        const body = composePageBody(latest, row, parseFrontmatter(content.body).body, linkedDatabasesFrom(get().databases))
+        const body = composePageBody(latest, row, parseFrontmatter(content.body).body, linkedDatabasesFrom(get().databases), content.body)
         if (get().noteContents[path]) {
           set((s) => {
             const noteContents = { ...s.noteContents, [path]: { ...s.noteContents[path], body } }
@@ -8399,7 +8399,7 @@ export const useStore = create<Store>((set, get) => {
       try {
         const note = await window.zen.readNote(pagePath)
         const { body } = parseFrontmatter(note.body)
-        await window.zen.writeNote(pagePath, composePageBody(doc, row, body, links))
+        await window.zen.writeNote(pagePath, composePageBody(doc, row, body, links, note.body))
       } catch (err) {
         console.error('refresh record page failed', err)
       }

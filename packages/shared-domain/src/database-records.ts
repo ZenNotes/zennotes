@@ -7,7 +7,7 @@
  */
 import { defaultGenId } from './database-csv'
 import { cellFormula, setCellFormula } from './database-formulas'
-import { plainRecordTitle, relationText, type LinkedDatabases } from './database-relations'
+import { linkedDatabase, plainRecordTitle, relationText, type LinkedDatabases } from './database-relations'
 import { yamlListItems, yamlValue } from './frontmatter'
 import { formDirFromCsvPath, type DatabaseDoc, type DbField, type DbRow, type DbView, type SelectOption } from './databases'
 
@@ -53,9 +53,13 @@ function pageProperty(name: string, cell: string): string {
  * title field are omitted — the title is the page's `# heading`, so repeating
  * it as a `Name:` property would be redundant. Empty values render as a blank
  * `key:` rather than `key: ""`. Record links read as the records' titles, and as
- * the ids they are where `links` cannot name them, unless `standing`, the page as
- * it is, already has a line for the field: a writer that may not see the other
- * database must not turn names it cannot read into ids.
+ * the ids they are where no record has one.
+ *
+ * `standing` is the page as it is. Where the linked database is gone, not read, or
+ * out of reach, its line for the field stays: names nobody can look up now must not
+ * turn into ids. That also holds when a link was taken out of the cell meanwhile,
+ * since nothing says which name it was; an emptied cell empties the line. The next
+ * write that can read the database puts it right.
  */
 export function composePageBody(doc: DatabaseDoc, row: DbRow, body: string, links?: LinkedDatabases, standing?: string): string {
   const titleFieldId = doc.fields.find((f) => f.id !== doc.idFieldId)?.id
@@ -64,7 +68,8 @@ export function composePageBody(doc: DatabaseDoc, row: DbRow, body: string, link
     if (f.id === doc.idFieldId || f.id === titleFieldId) continue
     const cell = row.cells[f.id] ?? ''
     const named = f.type === 'relation' && links ? relationText(f, cell, links) : ''
-    const kept = f.type === 'relation' && cell && !named && standing ? frontmatterLine(standing, f.name) : undefined
+    const unnamed = f.type === 'relation' && cell !== '' && !(links && linkedDatabase(f, links))
+    const kept = unnamed && standing ? frontmatterLine(standing, f.name) : undefined
     if (kept) {
       lines.push(kept)
       continue

@@ -94,6 +94,8 @@ describe('a field that links to records', () => {
     expect(composePageBody(projects, projects.rows[1], 'x', links)).toContain('ms: Design, Untitled')
     expect(composePageBody(projects, projects.rows[1], 'x')).toContain('ms: m1 m3')
     expect(composePageBody(projects, projects.rows[3], 'x', links)).toContain('ms: gone')
+    // The database can be read and the record is not in it, so its old name goes.
+    expect(composePageBody(projects, projects.rows[3], 'x', links, '---\nms: Design\n---\n')).toContain('ms: gone')
   })
 })
 

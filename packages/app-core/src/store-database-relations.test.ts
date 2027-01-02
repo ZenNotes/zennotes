@@ -342,3 +342,75 @@ describe('a linked database changed on disk', () => {
     expect(total(store.getState().databases)).toBe('350')
   })
 })
+
+describe('titles on a record page while the linked database cannot be read', () => {
+  const PAGE = 'Projects.base/Website.md'
+  const LINE = '\nMilestones: Design, Build\n'
+  const body = `---${LINE}Cost: 350\n---\n# Website\n\nNotes\n`
+  const paged = (more: Partial<DatabaseDoc> = {}): DatabaseDoc => ({ ...projects(), pages: { p1: PAGE }, ...more })
+  const note = (text: string) => ({ path: PAGE, title: 'Website', folder: 'inbox', body: text, tags: [], wikilinks: [], assetEmbeds: [] })
+  let page: string
+
+  async function withPage(how: 'in Trash' | 'unread') {
+    page = body
+    files[P] = paged(how === 'in Trash' ? { linksMissing: ['Milestones.base'] } : {})
+    files[M] = null
+    const store = await loadStore()
+    Object.assign(window.zen, {
+      getRemoteWorkspaceInfo: async () => null,
+      readNote: async () => note(page),
+      writeNote: async (_path: string, text: string) => note((page = text))
+    })
+    store.setState({ vault: { root: '/test', name: 'Test' }, notes: [note(page)] as never })
+    await store.getState().loadDatabase(P)
+    return store
+  }
+  const edit = (doc: DatabaseDoc, cells: Record<string, string>): DatabaseDoc => ({
+    ...doc, rows: doc.rows.map((row) => ({ ...row, cells: { ...row.cells, ...cells } }))
+  })
+
+  for (const how of ['in Trash', 'unread'] as const) {
+    it(`stay on an open page after an edit, until a link is cleared (${how})`, async () => {
+      const store = await withPage(how)
+      store.setState({ noteContents: { [PAGE]: note(body) as never } })
+      const shown = () => store.getState().noteContents[PAGE]!.body
+      const write = (cells: Record<string, string>) =>
+        store.getState().updateDatabaseRows(P, edit(store.getState().databases[P], cells))
+      write({ name: 'Site' })
+      expect(shown()).toContain(LINE)
+      // Which name belongs to the link that went, nobody can tell now.
+      write({ links: 'm1' })
+      expect(shown()).toContain(LINE)
+      expect(store.getState().databases[P].rows[0].cells.links).toBe('m1')
+      write({ links: '' })
+      expect(shown()).toContain('\nMilestones:\n')
+    })
+
+    it(`stay on a page that is opened from its record (${how})`, async () => {
+      const store = await withPage(how)
+      await store.getState().openRecordPage(P, 'p1')
+      expect(page).toContain(LINE)
+    })
+
+    it(`stay on a page kept when its record is deleted (${how})`, async () => {
+      const store = await withPage(how)
+      const prompts = await import('./lib/confirm-requests')
+      const deleting = store.getState().deleteDatabaseRows(P, ['p1'])
+      prompts.settleConfirmRequest(prompts.getConfirmRequest()!, false)
+      await vi.advanceTimersByTimeAsync(1000)
+      await deleting
+      expect(store.getState().databases[P].rows).toEqual([])
+      expect(page).toContain(LINE)
+    })
+  }
+
+  it('follow the links again once the database is back', async () => {
+    const store = await withPage('unread')
+    store.setState({ noteContents: { [PAGE]: note(body) as never } })
+    store.getState().updateDatabaseRows(P, edit(store.getState().databases[P], { links: 'm1' }))
+    files[M] = milestones()
+    await store.getState().loadDatabase(M)
+    store.getState().updateDatabaseRows(P, edit(store.getState().databases[P], { name: 'Site' }))
+    expect(store.getState().noteContents[PAGE]!.body).toContain('\nMilestones: Design\n')
+  })
+})

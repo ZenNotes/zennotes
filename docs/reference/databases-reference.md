@@ -197,6 +197,8 @@ A `relation` field (Record links in the app) names the database it links to, and
 - An id that no row has stays in the cell and counts for nothing.
 - A record's page mirrors a link as the linked records' titles. Whoever can read the page
   can read them, also an assistant whose folder scope leaves the linked database out.
+  While the linked database is gone or cannot be read, the page keeps the titles it has,
+  even when a link is taken out of the cell. Clearing the cell clears them.
 - `data.csv` holds the result. The app works it out again as it opens the database, and
   saves it with the next change made to that database, so changing a linked record never
   rewrites the files of the databases that total it. Another program may read the older

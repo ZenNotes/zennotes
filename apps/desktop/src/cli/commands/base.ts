@@ -184,7 +184,7 @@ async function remirrorPage(
   try {
     const note = await vault.readNote(pagePath)
     const { body } = parseFrontmatter(note.body)
-    await vault.writeNote(pagePath, composePageBody(doc, row, body, links))
+    await vault.writeNote(pagePath, composePageBody(doc, row, body, links, note.body))
     return pagePath
   } catch {
     return null // page vanished; the app recreates it on next open

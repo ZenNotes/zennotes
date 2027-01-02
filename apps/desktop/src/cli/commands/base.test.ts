@@ -249,14 +249,14 @@ describe('zn base on links between databases', () => {
   beforeEach(async () => {
     for (const [name, data, fields] of [
       ['Steps', 'id,Name,Cost\ns1,Design,100\ns2,"Build, then test",250\ns3,Twin,1\ns4,Twin,2\n', [
-        { id: 'id', name: 'id', type: 'text', hidden: true },
+        { id: 'sid', name: 'id', type: 'text', hidden: true },
         { id: 'name', name: 'Name', type: 'text' },
         { id: 'cost', name: 'Cost', type: 'number' }
       ]],
       ['Work', 'id,Name,Plan,Total\nw1,Website,s1,7\n', [
         { id: 'wid', name: 'id', type: 'text', hidden: true },
         { id: 'name', name: 'Name', type: 'text' },
-        { id: 'plan', name: 'Plan', type: 'relation', relation: { database: 'inbox/Steps.base', key: 'id' } },
+        { id: 'plan', name: 'Plan', type: 'relation', relation: { database: 'inbox/Steps.base', key: 'sid' } },
         { id: 'total', name: 'Total', type: 'rollup', rollup: { relation: 'plan', field: 'cost', total: 'sum' } }
       ]]
     ] as const) {
@@ -287,6 +287,17 @@ describe('zn base on links between databases', () => {
     expect(await csv()).toContain('w1,Website,s2 s1,350')
     await set('Plan=')
     expect(await csv()).toContain('w1,Website,,0')
+  })
+
+  it('keeps the titles on a page while the linked database is gone', async () => {
+    const page = path.join(file('Work'), 'Website.md')
+    const schema = JSON.parse(await fsp.readFile(path.join(file('Work'), 'schema.json'), 'utf8'))
+    await fsp.writeFile(path.join(file('Work'), 'schema.json'), JSON.stringify({ ...schema, pages: { w1: 'Website.md' } }))
+    await fsp.writeFile(page, '---\nPlan: Design\nTotal: 100\n---\n# Website\n')
+    await fsp.rename(file('Steps'), path.join(root, 'Steps.away'))
+    await set('Name=Site')
+    expect(await csv()).toContain('w1,Site,s1,')
+    expect(await fsp.readFile(page, 'utf8')).toContain('\nPlan: Design\n')
   })
 
   it('refuses a title that is not one record, and a value for a total', async () => {
