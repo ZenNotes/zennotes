@@ -31,7 +31,7 @@ import {
   storeFormula,
   takesFormulas
 } from '@shared/database-formulas'
-import { linkedCellText, linkedCsvPath, linkedRecords, relationText } from '@shared/database-relations'
+import { linkedCellText, linkedCsvPath, linkedRecords, relationText, relationTo } from '@shared/database-relations'
 import { viewRows } from '@shared/database-transforms'
 import { useKeyboardCursor } from '../lib/keyboard-cursor'
 import { resolveTemplateFolder } from '@shared/template-folder'
@@ -110,7 +110,7 @@ import { PromptModal } from './PromptModal'
 import { CELL_EDITOR_CLASS, cellPanelStyle, DatabaseCellInput, type DatabaseCellInputHandle } from './DatabaseCellInput'
 import { DatabaseFormatBar } from './DatabaseFormatBar'
 import { RecordCell } from './DatabaseRecordCell'
-import { DatabaseRelationSetup, linkFields, type RelationSetup } from './DatabaseRelationSetup'
+import { DatabaseRelationSetup, keepRowIds, linkFields, type RelationSetup } from './DatabaseRelationSetup'
 import { DatabaseSelectionSummary, DatabaseTotalRow, viewTotal } from './DatabaseTotals'
 
 type FormatMenuKind = 'number' | 'currency' | 'color' | 'fill' | 'align' | 'total' | 'more'
@@ -333,9 +333,18 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
     pickSelected()
   })
 
+  // A value can take its own row out of a filtered view. The cell's input goes
+  // with it, and the grid must not keep waiting for that input to close.
+  useEffect(() => {
+    if (!editing || (rows.some((row) => row.id === editing.rowId) && columns.some((field) => field.id === editing.fieldId))) return
+    setEditing(null)
+    if (document.activeElement === document.body) gridRef.current?.focus({ preventScroll: true })
+  }, [editing, rows, columns])
+
   // A chip somewhere was pressed: put the cursor on the record it names.
   useRecordJump(csvPath, isActive, (rowId) => {
     const row = rows.findIndex((r) => r.id === rowId)
+    setEditing(null)
     if (row < 0) {
       useToastStore.getState().addToast('This view does not show that record. Clear its filters, or pick another view.', 'info')
     } else {
@@ -378,12 +387,16 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
       next = setCell(next, rowId, field.id, value)
       updateDatabaseSchema(csvPath, next)
     } else {
-      // A link needs its target's row ids to last, and a row added outside the
-      // app has one only until its database is saved.
       const path = linkedCsvPath(field)
-      const target = path && path !== csvPath ? links(path) : undefined
-      if (path && target && target !== 'missing' && target.rowIdsUnsaved) updateDatabaseRows(path, target)
-      updateDatabaseRows(csvPath, setCell(doc, rowId, field.id, value))
+      const target = path ? links(path) : undefined
+      if (path !== csvPath) keepRowIds(target)
+      const next = setCell(doc, rowId, field.id, value)
+      // Another database took the place of the one this field knew. Links made
+      // to its records must not go back to the old one if that returns.
+      const relation = target && target !== 'missing' ? relationTo(target) : null
+      if (relation && field.relation?.key !== relation.key) {
+        updateDatabaseSchema(csvPath, { ...next, fields: next.fields.map((f) => (f.id === field.id ? { ...f, relation } : f)) })
+      } else updateDatabaseRows(csvPath, next)
     }
     syncRecordPage(rowId, field)
   }
@@ -696,12 +709,18 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
     gridRef.current
       ?.querySelector<HTMLElement>(active.row < 0 ? '[data-active-header="true"]' : '[data-active-cell="true"]')
       ?.getBoundingClientRect()
-  const openRelationSetup = (kind: RelationSetup['kind'], field: DbField, at = activeCellRect()): void => {
-    if (kind === 'total' && linkFields(doc).length === 0) {
+  const openRelationSetup = (kind: RelationSetup['kind'], field: DbField): void => {
+    // From a column's own menu, where that menu was: the cursor may be anywhere.
+    const at = fieldMenu ? { left: fieldMenu.x, bottom: fieldMenu.y } : activeCellRect()
+    if (kind === 'total' && linkFields(doc, field.id).length === 0) {
       useToastStore.getState().addToast('Add a Record links field first. A linked total adds up the records it links to.', 'info')
       return
     }
     setRelationSetup({ kind, fieldId: field.id, x: at?.left ?? 0, y: at?.bottom ?? 0 })
+  }
+  const editCell = (rowId: string, fieldId: string): void => {
+    swallowClick.current = false
+    setEditing({ rowId, fieldId })
   }
   const linkAtCursor = (): { row: DbRow; field: DbField } | null => {
     const row = rows[active.row]
@@ -868,7 +887,7 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
         if (!c) return
         if (c.field.type === 'checkbox') return toggleCheckbox(c.row, c.field)
         if (c.field.type === 'rollup') return openRelationSetup('total', c.field)
-        setEditing({ rowId: c.row.id, fieldId: c.field.id })
+        editCell(c.row.id, c.field.id)
         return
       }
       case 'space': {
@@ -997,6 +1016,10 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
     const linked = link?.row.id === rowId ? openableLinks(link.row, link.field) : []
     return [
       { label: 'Open page', onSelect: () => openPage(rowId) },
+      // A chip can fill its cell, and a phone has no Enter.
+      ...(link?.row.id === rowId
+        ? [{ label: 'Edit links…', hint: 'Enter', onSelect: () => editCell(rowId, link.field.id) }]
+        : []),
       ...(link && linked.length > 0
         ? [{
             label: linked.length === 1 ? `Open ${linked[0].title}` : 'Open linked record…',

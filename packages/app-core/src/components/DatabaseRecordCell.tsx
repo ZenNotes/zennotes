@@ -12,6 +12,7 @@ import {
   linkedCsvPath,
   linkedRecords,
   plainRecordTitle,
+  rowsById,
   splitRecordLinks,
   type LinkedDatabases
 } from '@shared/database-relations'
@@ -77,12 +78,18 @@ function RecordPicker({ field, value, links, anchor, onCommit, onClose }: Picker
   // second line must not push the list out from under the pointer.
   const [style] = useState(() => cellPanelStyle(anchor.getBoundingClientRect()))
   const [query, setQuery] = useState('')
-  const [activeIdx, setActiveIdx] = useState(0)
+  // Nothing at first, as in a select's list: Enter pressed once too often must
+  // not take out a link.
+  const [activeIdx, setActiveIdx] = useState(-1)
   const path = linkedCsvPath(field)
   const target = path ? links(path) : 'missing'
   const database = linkedDatabaseTitle(field)
   const ids = useMemo(() => splitRecordLinks(value), [value])
   const linked = useMemo(() => new Set(ids), [ids])
+  const reason =
+    target === 'missing'
+      ? `${database ?? 'The linked database'} is not in this vault.`
+      : target ? null : `${database ?? 'The linked database'} could not be read.`
   // The records already linked come first, in the order they had when the
   // picker opened: a pick that reordered the list would move the next one.
   const [linkedAtOpen] = useState(ids)
@@ -90,23 +97,24 @@ function RecordPicker({ field, value, links, anchor, onCommit, onClose }: Picker
   const choices = useMemo<Choice[]>(() => {
     const first: Choice[] = linkedRecords(field, joinRecordLinks(linkedAtOpen), links).map(({ id, title }) => ({
       id,
-      title: title ?? 'Missing record',
+      title: title ?? (target ? 'Missing record' : 'Not loaded'),
       detail: title === null ? id : ''
     }))
     if (!target || target === 'missing') return first
     const detail = detailOf(target)
     const known = new Set(linkedAtOpen)
+    const index = rowsById(target.rows)
     return [
       ...first,
       ...target.rows
-        .filter((row) => !known.has(row.id))
+        // Of two rows with one id, a link finds the first.
+        .filter((row, i) => !known.has(row.id) && index.get(row.id) === i)
         .map((row) => ({ id: row.id, title: plainRecordTitle(target, row, links) || 'Untitled', detail: detail(row) }))
     ]
   }, [field, linkedAtOpen, links, target])
   const found = useMemo(() => matching(choices, query), [choices, query])
   const shown = found.slice(0, SHOWN)
 
-  useEffect(() => setActiveIdx(0), [query])
   useEffect(() => {
     panelRef.current
       ?.querySelector<HTMLElement>(`[data-db-suggest-idx="${activeIdx}"]`)
@@ -124,17 +132,11 @@ function RecordPicker({ field, value, links, anchor, onCommit, onClose }: Picker
 
   const toggle = (id: string): void => {
     onCommit(joinRecordLinks(linked.has(id) ? ids.filter((other) => other !== id) : [...ids, id]))
+    if (!query) return
+    // The whole list is back, and another record is where the picked one was.
     setQuery('')
+    setActiveIdx(-1)
   }
-
-  const empty =
-    target === 'missing'
-      ? `${database ?? 'The linked database'} is not in this vault.`
-      : !target
-        ? `${database} could not be read.`
-        : query
-          ? 'No matching records.'
-          : 'No records yet.'
 
   return createPortal(
     <div
@@ -147,6 +149,12 @@ function RecordPicker({ field, value, links, anchor, onCommit, onClose }: Picker
         e.stopPropagation()
         if (!(e.target as HTMLElement).closest('input')) e.preventDefault()
       }}
+      onKeyDown={(e) => {
+        e.stopPropagation()
+        if (e.key !== 'Escape' || isImeComposing(e)) return
+        e.preventDefault()
+        onClose()
+      }}
       onContextMenu={(e) => e.stopPropagation()}
       className="z-popover overflow-hidden rounded-lg border border-paper-300 bg-paper-100 py-1 shadow-float"
     >
@@ -156,9 +164,11 @@ function RecordPicker({ field, value, links, anchor, onCommit, onClose }: Picker
           value={query}
           aria-label={`Find a record in ${database ?? 'the linked database'}`}
           placeholder={`Find in ${database ?? 'the linked database'}…`}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            setQuery(e.target.value)
+            setActiveIdx(e.target.value.trim() ? 0 : -1)
+          }}
           onKeyDown={(e) => {
-            e.stopPropagation()
             if (isPaletteNextKey(e)) {
               e.preventDefault()
               return setActiveIdx((i) => Math.max(0, Math.min(i + 1, shown.length - 1)))
@@ -169,13 +179,9 @@ function RecordPicker({ field, value, links, anchor, onCommit, onClose }: Picker
             }
             if (e.key === 'Enter' && !isImeComposing(e)) {
               e.preventDefault()
-              const choice = shown[activeIdx]
+              // The Enter that opened the list may still be held down.
+              const choice = e.repeat ? undefined : shown[activeIdx]
               if (choice) toggle(choice.id)
-              return
-            }
-            if (e.key === 'Escape') {
-              e.preventDefault()
-              onClose()
             }
           }}
           className="w-full rounded border border-paper-300 bg-paper-50 px-2 py-1 text-sm text-ink-900 outline-none focus:border-accent"
@@ -202,7 +208,9 @@ function RecordPicker({ field, value, links, anchor, onCommit, onClose }: Picker
             {linked.has(choice.id) && <span className="text-accent">✓</span>}
           </button>
         ))}
-        {shown.length === 0 && <div className="px-3 py-2 text-xs text-ink-500">{empty}</div>}
+        {(reason || shown.length === 0) && (
+          <div className="px-3 py-2 text-xs text-ink-500">{reason ?? (query ? 'No matching records.' : 'No records yet.')}</div>
+        )}
         {found.length > shown.length && (
           <div className="px-3 py-1.5 text-2xs text-ink-500">
             {(found.length - shown.length).toLocaleString()} more. Type to narrow the list.

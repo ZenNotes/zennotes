@@ -22,9 +22,16 @@ export interface RelationSetup {
   y: number
 }
 
-/** The fields of `doc` a total can read through. */
-export function linkFields(doc: DatabaseDoc): DbField[] {
-  return doc.fields.filter((field) => relationOf(field))
+/** The fields of `doc` a total in `fieldId` can read through. Never that field
+ *  itself: becoming a total would take the links it is to read. */
+export function linkFields(doc: DatabaseDoc, fieldId: string): DbField[] {
+  return doc.fields.filter((field) => field.id !== fieldId && relationOf(field))
+}
+
+/** A link needs its target's row ids to last, and a row added outside the app has
+ *  one only until its database is saved. */
+export function keepRowIds(target: DatabaseDoc | 'missing' | undefined): void {
+  if (target && target !== 'missing' && target.rowIdsUnsaved) useStore.getState().updateDatabaseRows(target.path, target)
 }
 
 const say = (text: string): void => useToastStore.getState().addToast(text, 'info')
@@ -37,27 +44,33 @@ function someOf(names: string[]): string {
 
 async function linkTo(csvPath: string, fieldId: string, targetPath: string): Promise<void> {
   const store = useStore.getState()
-  const target = targetPath === csvPath ? store.databases[csvPath] : await store.loadLinkedDatabase(targetPath)
+  const loaded = targetPath === csvPath ? store.databases[csvPath] : await store.loadLinkedDatabase(targetPath)
   // Read again after every wait: the grid stays usable meanwhile.
-  const latest = (): DatabaseDoc | undefined => useStore.getState().databases[csvPath]
-  const doc = latest()
-  if (!target || !doc) return
-  const result = linkFieldTo(doc, fieldId, target, linkedDatabasesFrom(useStore.getState().databases))
-  if (!result) return
+  const latest = (path: string): DatabaseDoc | undefined => useStore.getState().databases[path]
+  const linked = (): ReturnType<typeof linkFieldTo> => {
+    const doc = latest(csvPath)
+    const target = latest(targetPath)
+    return doc && target ? linkFieldTo(doc, fieldId, target, linkedDatabasesFrom(useStore.getState().databases)) : null
+  }
+  const doc = latest(csvPath)
+  const result = linked()
+  if (!loaded || !doc || !result) return
   if (result.unmatched.length > 0) {
     const name = doc.fields.find((field) => field.id === fieldId)?.name ?? 'this field'
     const n = result.unmatched.length
     const ok = await confirmApp({
-      title: `Link ${name} to records in ${target.title}?`,
+      title: `Link ${name} to records in ${loaded.title}?`,
       description: `${someOf(result.unmatched)} ${n === 1 ? 'does' : 'do'} not name one record there, and will be cleared. This cannot be undone.`,
       confirmLabel: 'Link and clear',
       danger: true
     })
     if (!ok) return
   }
-  const current = latest()
-  const settled = current && linkFieldTo(current, fieldId, target, linkedDatabasesFrom(useStore.getState().databases))
-  if (settled) useStore.getState().updateDatabaseSchema(csvPath, settled.doc)
+  // Nothing was asked, so nothing has changed since.
+  const settled = result.unmatched.length > 0 ? linked() : result
+  if (!settled) return
+  if (targetPath !== csvPath) keepRowIds(latest(targetPath))
+  useStore.getState().updateDatabaseSchema(csvPath, settled.doc)
 }
 
 async function totalUp(csvPath: string, fieldId: string, rollup: DbRollup): Promise<void> {
@@ -94,7 +107,7 @@ export function DatabaseRelationSetup({
   const vaultSettings = useStore((s) => s.vaultSettings)
   const databases = useStore((s) => s.databases)
   const field = doc.fields.find((f) => f.id === setup.fieldId)
-  const relations = linkFields(doc)
+  const relations = linkFields(doc, setup.fieldId)
   const current = field ? rollupOf(field) : null
   const [relationId, setRelationId] = useState<string | null>(relations.length === 1 ? relations[0].id : null)
   const [total, setTotal] = useState<DbTotal | null>(null)

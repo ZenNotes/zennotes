@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import type { DatabaseDoc, DbField, DbView } from '@shared/databases'
 import { EMPTY_GROUP } from '@shared/databases'
 import { columnFormat, displayCell } from '@shared/database-format'
-import { linkedCellText, plainRecordTitle, relationText } from '@shared/database-relations'
+import { linkedCellText, plainRecordTitle, relationText, takesText } from '@shared/database-relations'
 import { boardColumns, boardOptionOrder, viewRows } from '@shared/database-transforms'
 import { useStore } from '../store'
 import {
@@ -128,8 +128,14 @@ export function DatabaseBoardView({ csvPath, doc, view, isActive = true }: Props
   // A linked record was opened from another database: the cursor goes to its card.
   useRecordJump(csvPath, isActive, (rowId) => {
     const column = columnsRef.current.find((col) => col.rows.some((row) => row.id === rowId))
-    if (column) setCursor({ columnKey: column.key, rowId })
-    else useToastStore.getState().addToast('This view does not show that record. Clear its filters, or pick another view.', 'info')
+    if (column) {
+      setCursor({ columnKey: column.key, rowId })
+      requestAnimationFrame(() =>
+        boardRef.current
+          ?.querySelector<HTMLElement>(`[data-db-board-card="${CSS.escape(rowId)}"]`)
+          ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      )
+    } else useToastStore.getState().addToast('This view does not show that record. Clear its filters, or pick another view.', 'info')
     boardRef.current?.focus({ preventScroll: true })
   })
   useDatabaseViewCommand(csvPath, isActive, (command) => {
@@ -206,21 +212,30 @@ export function DatabaseBoardView({ csvPath, doc, view, isActive = true }: Props
   }
 
   const startAddingCard = (columnKey: string): void => {
+    // A card named by the record it links to has no title to type.
+    if (titleField && !takesText(titleField)) {
+      addCard(columnKey, '')
+      return focusBoard()
+    }
     setCardDraft('')
     setAddingCardIn(columnKey)
     addCardOpen.current = columnKey
     setCursor({ columnKey, rowId: null })
   }
 
+  const addCard = (columnKey: string, title: string): void => {
+    const added = addBoardCard(latestDoc(), view.id, titleField?.id, groupField.id, columnKey, title)
+    if (added.picksChanged) updateDatabaseSchema(csvPath, added.doc)
+    else updateDatabaseRows(csvPath, added.doc)
+    setCursor({ columnKey, rowId: added.rowId })
+  }
+
   /** Add the typed card to `columnKey`; true when one was added. */
   const commitCard = (columnKey: string): boolean => {
     const title = cardDraft.trim()
     if (!title) return false
-    const added = addBoardCard(latestDoc(), view.id, titleField?.id, groupField.id, columnKey, title)
-    if (added.picksChanged) updateDatabaseSchema(csvPath, added.doc)
-    else updateDatabaseRows(csvPath, added.doc)
+    addCard(columnKey, title)
     setCardDraft('')
-    setCursor({ columnKey, rowId: added.rowId })
     return true
   }
 
