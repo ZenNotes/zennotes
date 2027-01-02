@@ -5084,10 +5084,18 @@ function oneDatabaseSync(
   }
 }
 
-/** Whether two reads hold the same database, whatever its record pages hold. */
-function sameDatabase(a: DatabaseDoc, b: DatabaseDoc | undefined): boolean {
-  const plain = (doc?: DatabaseDoc): string => JSON.stringify({ ...doc, pageHasContent: undefined })
-  return plain(a) === plain(b)
+/** Whether a read holds the database as it is open. Its linked totals may be newer
+ *  than its file, so the read is compared as it is and then worked out. */
+function readsAsOpen(
+  databases: Record<string, DatabaseDoc>,
+  csvPath: string,
+  read: DatabaseDoc,
+  pageFlags = true
+): boolean {
+  const plain = (doc?: DatabaseDoc): string =>
+    JSON.stringify(pageFlags ? doc : { ...doc, pageHasContent: undefined })
+  const open = plain(databases[csvPath])
+  return plain(read) === open || plain(workedOut(databases, read)) === open
 }
 
 function databaseToSidecar(doc: DatabaseDoc): DatabaseSidecar {
@@ -5116,8 +5124,7 @@ async function readLinkedDatabases(
     },
     loaded
   )
-  delete found[doc.path]
-  return found
+  return Object.fromEntries(Object.entries(found).filter(([path]) => path !== doc.path && !loaded[path]))
 }
 
 /** Look again for linked databases that were not there when last read: one was
@@ -8282,7 +8289,7 @@ export const useStore = create<Store>((set, get) => {
         // A linked database it waited for may have come back, which its file does not show.
         if (
           echo &&
-          sameDatabase(workedOut(get().databases, echo), get().databases[csvPath]) &&
+          readsAsOpen(get().databases, csvPath, echo, false) &&
           Object.keys(await readLinkedDatabases(echo, get().databases)).length === 0
         )
           return
@@ -8297,12 +8304,11 @@ export const useStore = create<Store>((set, get) => {
       }
       const databases = get().databases
       if (!databases[csvPath]) return
-      const next = workedOut(databases, doc)
       // The echo of our own write changes nothing. Comparing finds it, where going by
       // the clock also missed an assistant's change right behind an edit, and the next
       // edit then wrote over it (ZenNotes/znserver#134).
-      if (Object.keys(linked).length === 0 && JSON.stringify(next) === JSON.stringify(databases[csvPath])) return
-      set((s) => ({ databases: withDatabase(s.databases, csvPath, next, false, linked) }))
+      if (Object.keys(linked).length === 0 && readsAsOpen(databases, csvPath, doc)) return
+      set((s) => ({ databases: withDatabase(s.databases, csvPath, workedOut(s.databases, doc), false, linked) }))
     } catch (err) {
       console.error('syncDatabaseFromDisk failed', err)
     }

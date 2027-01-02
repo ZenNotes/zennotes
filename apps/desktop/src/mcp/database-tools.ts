@@ -130,7 +130,7 @@ interface Linked {
   links: (doc: DatabaseDoc) => LinkedDatabases
 }
 
-async function openLinked(access: DatabaseAccess, db: Database): Promise<Linked> {
+export async function openLinked(access: DatabaseAccess, db: Database): Promise<Linked> {
   const doc = await openDatabase(access, db)
   const loaded = await loadLinkedDatabases(doc, async (csvPath) =>
     access.visible(formDirFromCsvPath(csvPath) ?? csvPath) ? await access.ops.openDatabase(csvPath) : null

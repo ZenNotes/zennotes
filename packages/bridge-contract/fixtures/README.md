@@ -61,7 +61,10 @@ path. The `databases` vault and its cases hold the database tools
 folder is shared and not in the trash (a loose `.csv` never is), one the app
 never opened (no `schema.json`) is refused without a write, and each value is
 stored as the app's grid stores it, with the exact refusal for one that does
-not fit its field. `flagCases` hold the flag validation, refusals byte for byte. The
+not fit its field. The `recordLinks` vault holds record links and linked totals
+(ZenNotes/zennotes#1218): what they answer with and without the linked database in
+scope, what the field tools refuse, and that links, totals and the titles on record
+pages outlast a change to the fields. `flagCases` hold the flag validation, refusals byte for byte. The
 desktop's bundled server runs it in `apps/desktop/src/mcp/scope-contract.test.ts`
 and the Go `zn mcp` in ZenNotes/tui `internal/mcp/scope_contract_test.go`; the
 rules themselves live in `packages/shared-domain/src/mcp-scope.ts`.

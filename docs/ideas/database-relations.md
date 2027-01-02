@@ -211,11 +211,13 @@ linked pair of databases:
 | `zn`, its MCP server, its terminal table, and a server's `/mcp` | Ids and the last result are shown. Both fields, the ids and the results stay as they were | **Nothing stops it.** A title typed into a link is stored as it is, and reads as "Missing record" in the app. A number typed over a total stays until the app next works it out |
 | iPhone and Android | The same, by the shared rules for a type they do not know. Not tried on a phone | The same: both are text cells there |
 
-So no program loses data by itself, and a wrong link is put right by picking the
-record again. What is left is an assistant that is asked to fill in a link and
-runs on `zn`: it is told the write worked when the link leads nowhere. The
-release should therefore carry a `zn` that refuses a write to a type it does not
-know. Reading the links, and the phones, can follow.
+So no program loses a link by itself, and a wrong one is put right by picking the
+record again. Two things are left. An assistant that is asked to fill in a link and
+runs on `zn` is told the write worked when the link leads nowhere. And by its code
+(`ComposePageBody`), `zn` writes row ids over the titles on a record's page whenever
+it changes that record, until the app writes the page again. The release should
+therefore carry a `zn` that refuses a write to a type it does not know and leaves
+the page's line for such a field alone. Reading the links, and the phones, can follow.
 
 What each needs for the whole of it:
 
@@ -228,19 +230,24 @@ What each needs for the whole of it:
 
 ### The tools that create databases and fields (ZenNotes/znserver#134)
 
-They need these to offer the two types, and until then should leave such fields
-as they are:
+In this version an assistant reads the two types, renames them, shows them in
+views, and filters and sorts by them. It does not make them or change a field to
+or from them: `create_database` and `update_database` refuse and say that the app
+does it. `LINKED_TYPES` in `packages/shared-domain/src/database-design.ts` holds
+that list, and `mcp-scope.json` holds the answers.
 
-- A `relation` field takes the database it links to, as a title or a path, and
-  stores `relationTo(target)`. It may only name a database the client can see.
-- A `rollup` field takes the link field, a total, and the field to total, by
-  name, and stores their ids. `fieldsToTotal` in the app lists what fits.
-- Changing a field to or from either type converts its cells: `linkFieldTo` and
-  `unlinkField`, which today are in `packages/app-core/src/lib/database-relations.ts`
-  and would move to `packages/shared-domain`.
-- Values go through `linkCellFor`, which both the record tools and `zn base` use.
+- A link field that a linked total uses cannot be deleted before the total.
+- Pages of records keep titles when fields change. Where the linked database is out
+  of a client's reach, a page keeps the line it has, under the field's new name.
 - Filters: links take contains, notContains, isEmpty and isNotEmpty; a total takes
   the number operators, or the date ones when it totals a date.
+
+To let the tools make them later: a `relation` takes the database it links to and
+stores `relationTo(target)`, and may only name one the client can see. A `rollup`
+takes the link field, a total and the field to total, by name. Changing a type
+converts the cells, with `linkFieldTo` and `unlinkField`, which are in
+`packages/app-core/src/lib/database-relations.ts` and would move to
+`packages/shared-domain`.
 
 ## Speed
 

@@ -143,6 +143,16 @@
         "Board.base/data.csv": "id,Name,Stage\nr1,Lamp,New\n",
         "Board.base/schema.json": "{\n  \"version\": 1,\n  \"idFieldId\": \"i\",\n  \"fields\": [\n    {\n      \"id\": \"i\",\n      \"name\": \"id\",\n      \"type\": \"text\",\n      \"hidden\": true\n    },\n    {\n      \"id\": \"n\",\n      \"name\": \"Name\",\n      \"type\": \"text\"\n    },\n    {\n      \"id\": \"s\",\n      \"name\": \"Stage\",\n      \"type\": \"select\",\n      \"options\": [\n        {\n          \"id\": \"o1\",\n          \"value\": \"New\"\n        },\n        {\n          \"id\": \"o2\",\n          \"value\": \"Done\",\n          \"label\": \"Finished\"\n        }\n      ]\n    }\n  ],\n  \"views\": [\n    {\n      \"id\": \"v\",\n      \"name\": \"All\",\n      \"type\": \"table\",\n      \"filters\": [],\n      \"sorts\": []\n    }\n  ],\n  \"activeViewId\": \"v\"\n}\n"
       }
+    },
+    "recordLinks": {
+      "files": {
+        ".zennotes/vault.json": "{\"primaryNotesLocation\":\"root\"}",
+        "Plans/Milestones.base/data.csv": "id,Name,Cost,Due\nm1,Design,100,2027-01-05\nm2,Build,250,2027-02-01\n",
+        "Plans/Milestones.base/schema.json": "{\n  \"version\": 1,\n  \"idFieldId\": \"f-mid\",\n  \"fields\": [\n    {\n      \"id\": \"f-mid\",\n      \"name\": \"id\",\n      \"type\": \"text\",\n      \"hidden\": true\n    },\n    {\n      \"id\": \"f-name\",\n      \"name\": \"Name\",\n      \"type\": \"text\"\n    },\n    {\n      \"id\": \"f-cost\",\n      \"name\": \"Cost\",\n      \"type\": \"number\"\n    },\n    {\n      \"id\": \"f-due\",\n      \"name\": \"Due\",\n      \"type\": \"date\"\n    }\n  ],\n  \"views\": [\n    {\n      \"id\": \"v1\",\n      \"name\": \"Table\",\n      \"type\": \"table\",\n      \"filters\": [],\n      \"sorts\": []\n    }\n  ],\n  \"activeViewId\": \"v1\"\n}\n",
+        "Projects/Work.base/data.csv": "id,Name,Steps,Total,Last\np1,Website,m1 m2,350,2027-02-01\np2,App,,0,\n",
+        "Projects/Work.base/schema.json": "{\n  \"version\": 1,\n  \"idFieldId\": \"f-pid\",\n  \"fields\": [\n    {\n      \"id\": \"f-pid\",\n      \"name\": \"id\",\n      \"type\": \"text\",\n      \"hidden\": true\n    },\n    {\n      \"id\": \"f-name\",\n      \"name\": \"Name\",\n      \"type\": \"text\"\n    },\n    {\n      \"id\": \"f-steps\",\n      \"name\": \"Steps\",\n      \"type\": \"relation\",\n      \"relation\": {\n        \"database\": \"Plans/Milestones.base\",\n        \"key\": \"f-mid\"\n      }\n    },\n    {\n      \"id\": \"f-total\",\n      \"name\": \"Total\",\n      \"type\": \"rollup\",\n      \"rollup\": {\n        \"relation\": \"f-steps\",\n        \"field\": \"f-cost\",\n        \"total\": \"sum\"\n      }\n    },\n    {\n      \"id\": \"f-last\",\n      \"name\": \"Last\",\n      \"type\": \"rollup\",\n      \"rollup\": {\n        \"relation\": \"f-steps\",\n        \"field\": \"f-due\",\n        \"total\": \"max\"\n      }\n    }\n  ],\n  \"views\": [\n    {\n      \"id\": \"v1\",\n      \"name\": \"Table\",\n      \"type\": \"table\",\n      \"filters\": [],\n      \"sorts\": []\n    }\n  ],\n  \"activeViewId\": \"v1\",\n  \"pages\": {\n    \"p1\": \"Website.md\"\n  }\n}\n",
+        "Projects/Work.base/Website.md": "---\nSteps: Design, Build\nTotal: 350\nLast: 2027-02-01\n---\n# Website\n\nSite notes\n"
+      }
     }
   },
   "flagCases": [
@@ -5865,6 +5875,432 @@
       "disk": {
         "equals": {
           "Board.base/data.csv": "id,Name,Stage\nr1,Lamp,Red\n"
+        }
+      }
+    },
+    {
+      "id": "record-links-and-linked-totals-are-read",
+      "vault": "recordLinks",
+      "flags": {
+        "access": "read"
+      },
+      "calls": [
+        {
+          "tool": "describe_database",
+          "args": {
+            "database": "Work"
+          },
+          "expect": {
+            "match": {
+              "fields": [
+                {
+                  "name": "Name"
+                },
+                {
+                  "name": "Steps",
+                  "type": "relation",
+                  "linksTo": {
+                    "title": "Milestones",
+                    "path": "Plans/Milestones.base/data.csv"
+                  }
+                },
+                {
+                  "name": "Total",
+                  "type": "rollup",
+                  "totals": {
+                    "total": "sum",
+                    "through": "Steps",
+                    "field": "Cost"
+                  }
+                },
+                {
+                  "name": "Last",
+                  "type": "rollup",
+                  "totals": {
+                    "total": "max",
+                    "through": "Steps",
+                    "field": "Due"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "tool": "read_record",
+          "args": {
+            "database": "Work",
+            "id": "p1"
+          },
+          "expect": {
+            "match": {
+              "values": {
+                "Steps": [
+                  {
+                    "id": "m1",
+                    "title": "Design"
+                  },
+                  {
+                    "id": "m2",
+                    "title": "Build"
+                  }
+                ],
+                "Total": 350,
+                "Last": "2027-02-01"
+              }
+            }
+          }
+        }
+      ],
+      "disk": {
+        "equals": {
+          "Projects/Work.base/data.csv": "id,Name,Steps,Total,Last\np1,Website,m1 m2,350,2027-02-01\np2,App,,0,\n",
+          "Projects/Work.base/schema.json": "{\n  \"version\": 1,\n  \"idFieldId\": \"f-pid\",\n  \"fields\": [\n    {\n      \"id\": \"f-pid\",\n      \"name\": \"id\",\n      \"type\": \"text\",\n      \"hidden\": true\n    },\n    {\n      \"id\": \"f-name\",\n      \"name\": \"Name\",\n      \"type\": \"text\"\n    },\n    {\n      \"id\": \"f-steps\",\n      \"name\": \"Steps\",\n      \"type\": \"relation\",\n      \"relation\": {\n        \"database\": \"Plans/Milestones.base\",\n        \"key\": \"f-mid\"\n      }\n    },\n    {\n      \"id\": \"f-total\",\n      \"name\": \"Total\",\n      \"type\": \"rollup\",\n      \"rollup\": {\n        \"relation\": \"f-steps\",\n        \"field\": \"f-cost\",\n        \"total\": \"sum\"\n      }\n    },\n    {\n      \"id\": \"f-last\",\n      \"name\": \"Last\",\n      \"type\": \"rollup\",\n      \"rollup\": {\n        \"relation\": \"f-steps\",\n        \"field\": \"f-due\",\n        \"total\": \"max\"\n      }\n    }\n  ],\n  \"views\": [\n    {\n      \"id\": \"v1\",\n      \"name\": \"Table\",\n      \"type\": \"table\",\n      \"filters\": [],\n      \"sorts\": []\n    }\n  ],\n  \"activeViewId\": \"v1\",\n  \"pages\": {\n    \"p1\": \"Website.md\"\n  }\n}\n"
+        }
+      }
+    },
+    {
+      "id": "record-links-are-not-made-or-retyped-by-the-tools",
+      "vault": "recordLinks",
+      "flags": {
+        "access": "write"
+      },
+      "calls": [
+        {
+          "tool": "create_database",
+          "args": {
+            "title": "Other",
+            "fields": [
+              {
+                "name": "Name"
+              },
+              {
+                "name": "Parts",
+                "type": "relation"
+              }
+            ]
+          },
+          "expect": {
+            "error": "Record links (relation) and linked totals (rollup) are set up in ZenNotes, from the menu of a column."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Work",
+            "fields": [
+              {
+                "name": "Parts",
+                "type": "relation"
+              }
+            ]
+          },
+          "expect": {
+            "error": "Record links (relation) and linked totals (rollup) are set up in ZenNotes, from the menu of a column."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Work",
+            "fields": [
+              {
+                "field": "Name",
+                "type": "rollup"
+              }
+            ]
+          },
+          "expect": {
+            "error": "Record links (relation) and linked totals (rollup) are set up in ZenNotes, from the menu of a column."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Work",
+            "fields": [
+              {
+                "field": "Steps",
+                "type": "text"
+              }
+            ]
+          },
+          "expect": {
+            "error": "Steps is a relation field. Its type is changed in ZenNotes, from the menu of its column."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Work",
+            "fields": [
+              {
+                "field": "Total",
+                "type": "number"
+              }
+            ]
+          },
+          "expect": {
+            "error": "Total is a rollup field. Its type is changed in ZenNotes, from the menu of its column."
+          }
+        },
+        {
+          "tool": "update_record",
+          "args": {
+            "database": "Work",
+            "id": "p1",
+            "values": {
+              "Total": 5
+            }
+          },
+          "expect": {
+            "error": "Total is a linked total. It works itself out and cannot be set."
+          }
+        },
+        {
+          "tool": "delete_field",
+          "args": {
+            "database": "Work",
+            "field": "Steps"
+          },
+          "expect": {
+            "error": "Steps is used by the linked total of: Total, Last. Delete that first."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Work",
+            "views": [
+              {
+                "view": "Table",
+                "filters": [
+                  {
+                    "field": "Last",
+                    "op": "gt",
+                    "value": "1"
+                  }
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "error": "A rollup field such as Last has no filter \"gt\". Filters: is, before, after, isEmpty, isNotEmpty"
+          }
+        }
+      ],
+      "disk": {
+        "absent": [
+          "Other.base"
+        ],
+        "equals": {
+          "Projects/Work.base/data.csv": "id,Name,Steps,Total,Last\np1,Website,m1 m2,350,2027-02-01\np2,App,,0,\n",
+          "Projects/Work.base/schema.json": "{\n  \"version\": 1,\n  \"idFieldId\": \"f-pid\",\n  \"fields\": [\n    {\n      \"id\": \"f-pid\",\n      \"name\": \"id\",\n      \"type\": \"text\",\n      \"hidden\": true\n    },\n    {\n      \"id\": \"f-name\",\n      \"name\": \"Name\",\n      \"type\": \"text\"\n    },\n    {\n      \"id\": \"f-steps\",\n      \"name\": \"Steps\",\n      \"type\": \"relation\",\n      \"relation\": {\n        \"database\": \"Plans/Milestones.base\",\n        \"key\": \"f-mid\"\n      }\n    },\n    {\n      \"id\": \"f-total\",\n      \"name\": \"Total\",\n      \"type\": \"rollup\",\n      \"rollup\": {\n        \"relation\": \"f-steps\",\n        \"field\": \"f-cost\",\n        \"total\": \"sum\"\n      }\n    },\n    {\n      \"id\": \"f-last\",\n      \"name\": \"Last\",\n      \"type\": \"rollup\",\n      \"rollup\": {\n        \"relation\": \"f-steps\",\n        \"field\": \"f-due\",\n        \"total\": \"max\"\n      }\n    }\n  ],\n  \"views\": [\n    {\n      \"id\": \"v1\",\n      \"name\": \"Table\",\n      \"type\": \"table\",\n      \"filters\": [],\n      \"sorts\": []\n    }\n  ],\n  \"activeViewId\": \"v1\",\n  \"pages\": {\n    \"p1\": \"Website.md\"\n  }\n}\n"
+        }
+      }
+    },
+    {
+      "id": "record-links-outlast-a-change-to-the-fields",
+      "vault": "recordLinks",
+      "flags": {
+        "access": "write"
+      },
+      "calls": [
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Work",
+            "fields": [
+              {
+                "field": "Steps",
+                "name": "Parts"
+              },
+              {
+                "name": "Notes"
+              }
+            ]
+          },
+          "expect": {
+            "match": {
+              "fields": [
+                {
+                  "name": "Name"
+                },
+                {
+                  "name": "Parts",
+                  "type": "relation",
+                  "linksTo": {
+                    "title": "Milestones"
+                  }
+                },
+                {
+                  "name": "Total",
+                  "totals": {
+                    "through": "Parts"
+                  }
+                },
+                {
+                  "name": "Last"
+                },
+                {
+                  "name": "Notes",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "tool": "update_record",
+          "args": {
+            "database": "Work",
+            "id": "p2",
+            "values": {
+              "Parts": [
+                "Design",
+                "m2"
+              ]
+            }
+          },
+          "expect": {
+            "match": {
+              "values": {
+                "Total": 350,
+                "Last": "2027-02-01"
+              }
+            }
+          }
+        },
+        {
+          "tool": "delete_field",
+          "args": {
+            "database": "Work",
+            "field": "Last"
+          },
+          "expect": {
+            "match": {
+              "deleted": "Last"
+            }
+          }
+        }
+      ],
+      "disk": {
+        "equals": {
+          "Plans/Milestones.base/data.csv": "id,Name,Cost,Due\nm1,Design,100,2027-01-05\nm2,Build,250,2027-02-01\n",
+          "Projects/Work.base/data.csv": "id,Name,Parts,Total,Notes\np1,Website,m1 m2,350,\np2,App,m1 m2,350,\n",
+          "Projects/Work.base/Website.md": "---\nParts: Design, Build\nTotal: 350\nNotes:\n---\n# Website\n\nSite notes\n"
+        }
+      }
+    },
+    {
+      "id": "a-linked-database-out-of-scope-is-neither-named-nor-lost",
+      "vault": "recordLinks",
+      "flags": {
+        "access": "write",
+        "allow": [
+          "Projects"
+        ]
+      },
+      "calls": [
+        {
+          "tool": "describe_database",
+          "args": {
+            "database": "Work"
+          },
+          "expect": {
+            "match": {
+              "fields": [
+                {
+                  "name": "Name"
+                },
+                {
+                  "name": "Steps",
+                  "linksTo": null
+                },
+                {
+                  "name": "Total",
+                  "totals": {
+                    "total": "sum",
+                    "through": "Steps",
+                    "field": null
+                  }
+                },
+                {
+                  "name": "Last"
+                }
+              ]
+            },
+            "excludes": [
+              "Milestones"
+            ]
+          }
+        },
+        {
+          "tool": "read_record",
+          "args": {
+            "database": "Work",
+            "id": "p1"
+          },
+          "expect": {
+            "match": {
+              "values": {
+                "Steps": [
+                  {
+                    "id": "m1"
+                  },
+                  {
+                    "id": "m2"
+                  }
+                ],
+                "Total": 350
+              }
+            },
+            "excludes": [
+              "Design",
+              "Milestones"
+            ]
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Work",
+            "fields": [
+              {
+                "field": "Steps",
+                "name": "Parts"
+              }
+            ]
+          },
+          "expect": {
+            "match": {
+              "fields": [
+                {
+                  "name": "Name"
+                },
+                {
+                  "name": "Parts",
+                  "linksTo": null
+                },
+                {
+                  "name": "Total"
+                },
+                {
+                  "name": "Last"
+                }
+              ]
+            },
+            "excludes": [
+              "Design",
+              "Milestones"
+            ]
+          }
+        }
+      ],
+      "disk": {
+        "equals": {
+          "Projects/Work.base/data.csv": "id,Name,Parts,Total,Last\np1,Website,m1 m2,350,2027-02-01\np2,App,,0,\n",
+          "Projects/Work.base/Website.md": "---\nParts: Design, Build\nTotal: 350\nLast: 2027-02-01\n---\n# Website\n\nSite notes\n"
         }
       }
     }

@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { DatabaseDoc, DbField, DbRow } from '@shared/databases'
-import { linkedDatabasesFrom } from '@shared/database-relations'
+import { linkedDatabasesFrom, totalsDates } from '@shared/database-relations'
 import {
   fieldsToTotal,
   linkFieldTo,
   totalField,
   totalInWords,
   totalProblem,
-  totalsDates,
   typedCells,
   unlinkField,
   withDatabase,

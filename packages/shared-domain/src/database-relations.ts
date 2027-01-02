@@ -376,6 +376,17 @@ export async function loadLinkedDatabases(
   return loaded
 }
 
+/** Whether a total answers with dates, which filters and sorts read as dates. */
+export function totalsDates(doc: DatabaseDoc, field: DbField, links: LinkedDatabases, depth = 0): boolean {
+  const rollup = rollupOf(field)
+  if (!rollup || (rollup.total !== 'min' && rollup.total !== 'max') || depth > 5) return false
+  const path = linkedCsvPath(doc.fields.find((f) => f.id === rollup.relation) ?? field)
+  const target = path ? links(path) : undefined
+  if (!target || target === 'missing') return false
+  const source = target.fields.find((f) => f.id === rollup.field)
+  return source?.type === 'date' || (source?.type === 'rollup' && totalsDates(target, source, links, depth + 1))
+}
+
 /** Hand over databases that are already read. */
 export function linkedDatabasesFrom(docs: Record<string, DatabaseDoc>): LinkedDatabases {
   let missing: Set<string> | undefined

@@ -40,7 +40,7 @@ function projects(): DatabaseDoc {
 }
 
 let files: Record<string, DatabaseDoc | null>
-const openDatabase = vi.fn(async (path: string) => files[path] ?? null)
+const openDatabase = vi.fn(async (path: string, _options?: { pageFlags?: boolean }) => files[path] ?? null)
 const writeDatabaseRows = vi.fn(async () => undefined)
 const writeDatabaseSchema = vi.fn(async () => undefined)
 
@@ -243,5 +243,102 @@ describe('linked databases that arrive, leave or are edited meanwhile', () => {
     await store.getState().loadDatabase(P)
     expect(store.getState().databases[M].rows[0].cells.name).toBe('Other')
     expect(total(store.getState().databases)).toBe('5')
+  })
+})
+
+describe('a linked database changed on disk', () => {
+  const costing = (cost: string): DatabaseDoc => ({
+    ...milestones(),
+    rows: milestones().rows.map((row) => (row.id === 'm1' ? { ...row, cells: { ...row.cells, cost } } : row))
+  })
+  const changed = (path: string) => ({ kind: 'change', path, folder: 'inbox', scope: 'database' }) as never
+  /** As the disk has it after the app wrote it. */
+  const written = (doc: DatabaseDoc): DatabaseDoc => {
+    const { linkedOnly: _linked, ...rest } = JSON.parse(JSON.stringify(doc)) as DatabaseDoc
+    return rest
+  }
+
+  it('reaches the totals, opened or only linked to, and writes nothing', async () => {
+    for (const opened of [false, true]) {
+      files = { [M]: milestones(), [P]: projects() }
+      const store = await loadStore()
+      await store.getState().loadDatabase(P)
+      if (opened) await store.getState().loadDatabase(M)
+      files[M] = costing('1000')
+      await store.getState().applyChange(changed(M))
+      expect(total(store.getState().databases)).toBe('1250')
+      expect(store.getState().databases[M].linkedOnly).toBe(opened ? undefined : true)
+    }
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(writeDatabaseRows).not.toHaveBeenCalled()
+  })
+
+  it('reaches the totals right behind an edit of either one', async () => {
+    for (const path of [M, P]) {
+      files = { [M]: milestones(), [P]: projects() }
+      const store = await loadStore()
+      await store.getState().loadDatabase(P)
+      await store.getState().loadDatabase(M)
+      const doc = store.getState().databases[path]
+      const named = { ...doc, rows: doc.rows.map((row, i) => (i ? row : { ...row, cells: { ...row.cells, name: 'Edited' } })) }
+      store.getState().updateDatabaseRows(path, named)
+      await vi.advanceTimersByTimeAsync(400)
+      files[path] = written(named)
+      const held = files[M]!
+      files[M] = { ...held, rows: held.rows.map((row) => (row.id === 'm1' ? { ...row, cells: { ...row.cells, cost: '1000' } } : row)) }
+      openDatabase.mockClear()
+      await Promise.all([store.getState().applyChange(changed(M)), store.getState().applyChange(changed(P))])
+      expect(openDatabase.mock.calls).toContainEqual([path, { pageFlags: false }])
+      expect(total(store.getState().databases)).toBe('1250')
+      expect(store.getState().databases[path].rows[0].cells.name).toBe('Edited')
+    }
+  })
+
+  it('counts once for every change that came in during a read', async () => {
+    const store = await loadStore()
+    await store.getState().loadDatabase(P)
+    openDatabase.mockClear()
+    const answers: ((doc: DatabaseDoc) => void)[] = []
+    openDatabase.mockImplementation(() => new Promise((resolve) => answers.push(resolve)))
+    const syncs = Array.from({ length: 20 }, () => store.getState().syncDatabaseFromDisk(M))
+    await vi.advanceTimersByTimeAsync(0)
+    answers[0](costing('500'))
+    await vi.advanceTimersByTimeAsync(0)
+    answers[1](costing('1000'))
+    await Promise.all(syncs)
+    openDatabase.mockImplementation(async (path) => files[path] ?? null)
+    expect(openDatabase).toHaveBeenCalledTimes(2)
+    expect(total(store.getState().databases)).toBe('1250')
+  })
+
+  it('leaves both as they are for an echo, whose file has the totals of its last save', async () => {
+    const store = await loadStore()
+    await store.getState().loadDatabase(P)
+    const doc = store.getState().databases[P]
+    store.getState().updateDatabaseRows(P, { ...doc, rows: [...doc.rows] })
+    await vi.advanceTimersByTimeAsync(400)
+    const before = store.getState().databases
+    openDatabase.mockClear()
+    await store.getState().applyChange(changed(P))
+    await store.getState().applyChange(changed(M))
+    expect(store.getState().databases).toBe(before)
+    // The file of P still says 7. Its echo alone was read, without its pages.
+    expect(openDatabase.mock.calls).toEqual([[P, { pageFlags: false }], [M]])
+  })
+
+  it('is found behind an echo that changed nothing', async () => {
+    openDatabase.mockImplementation(async (path) => {
+      if (path === M) throw new Error('Server unreachable')
+      return files[path] ?? null
+    })
+    const store = await loadStore()
+    await store.getState().loadDatabase(P)
+    const doc = store.getState().databases[P]
+    store.getState().updateDatabaseRows(P, { ...doc, rows: [...doc.rows] })
+    await vi.advanceTimersByTimeAsync(400)
+    openDatabase.mockImplementation(async (path) => files[path] ?? null)
+    expect(total(store.getState().databases)).toBe('7')
+    await store.getState().syncDatabaseFromDisk(P)
+    expect(total(store.getState().databases)).toBe('350')
   })
 })

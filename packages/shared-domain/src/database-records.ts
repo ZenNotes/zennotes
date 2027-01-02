@@ -76,7 +76,7 @@ export function composePageBody(doc: DatabaseDoc, row: DbRow, body: string, link
   return `${lines.join('\n')}\n${body.replace(/^\n+/, '')}`
 }
 
-function frontmatterLine(text: string, name: string): string | undefined {
+export function frontmatterLine(text: string, name: string): string | undefined {
   const lines = text.split(/\r?\n/)
   const end = lines[0] === '---' ? lines.indexOf('---', 1) : -1
   return lines.slice(1, Math.max(end, 1)).find((line) => line.startsWith(`${name}: `))

@@ -688,4 +688,105 @@ describe('record links and linked totals', () => {
     const client = await connect()
     expect(await refused(client, 'update_record', set({ Steps: 'Design' }))).toContain('no saved id yet')
   })
+
+  describe('in the tools that shape a database', () => {
+    const schema = async () => JSON.parse(await read(`${DB}/schema.json`))
+    const files = async () => [await read(`${DB}/data.csv`), await read(`${DB}/schema.json`)]
+    const shape = (fields: unknown[], views?: unknown[]) => ({ database: 'Work', fields, ...(views ? { views } : {}) })
+
+    it('are not made by them, nor turned into another type', async () => {
+      const client = await connect()
+      const before = await files()
+      for (const type of ['relation', 'rollup']) {
+        for (const entry of [{ name: 'New', type }, { field: 'Name', type }]) {
+          expect(await refused(client, 'update_database', shape([entry]))).toContain('are set up in ZenNotes')
+        }
+        expect(
+          await refused(client, 'create_database', { title: 'Other', fields: [{ name: 'Name' }, { name: 'New', type }] })
+        ).toContain('are set up in ZenNotes')
+      }
+      expect(await refused(client, 'update_database', shape([{ field: 'Steps', type: 'text' }]))).toBe(
+        'Steps is a relation field. Its type is changed in ZenNotes, from the menu of its column.'
+      )
+      expect(await refused(client, 'update_database', shape([{ field: 'Cost', type: 'number' }]))).toContain('is a rollup field')
+      expect(await refused(client, 'update_database', shape([{ field: 'Cost', formula: '=1' }]))).toContain('takes no formula')
+      expect(await refused(client, 'update_database', shape([{ field: 'Steps', options: ['a'] }]))).toContain('has no options')
+      expect(await files()).toEqual(before)
+      expect(await exists('Other.base')).toBe(false)
+    })
+
+    it('keep their links and totals when they or another field is changed', async () => {
+      const client = await connect()
+      const before = (await schema()).fields
+      const described = await ok(client, 'update_database', shape([
+        { field: 'Steps', name: 'Milestones' }, { field: 'Cost', name: 'Budget', type: 'rollup' }, { name: 'Notes' }
+      ]))
+      expect(described.fields).toEqual(expect.arrayContaining([
+        expect.objectContaining({ name: 'Milestones', linksTo: { title: 'Milestones', path: `${TARGET}/data.csv` } }),
+        expect.objectContaining({ name: 'Budget', totals: { total: 'sum', through: 'Milestones', field: 'Cost' } })
+      ]))
+      const after = await schema()
+      expect(after.fields.slice(0, 5)).toEqual([
+        before[0], before[1], { ...before[2], name: 'Milestones' }, { ...before[3], name: 'Budget' }, before[4]
+      ])
+      expect((await read(`${DB}/data.csv`)).split('\n').slice(0, 3)).toEqual([
+        'id,Name,Milestones,Budget,Last,Notes', 'p1,Website,m1,100,2027-01-05,', 'p2,App,m1 gone,100,2027-01-05,'
+      ])
+      expect(await read(`${TARGET}/data.csv`)).toBe(MILESTONES)
+    })
+
+    it('stay as they are for a client that cannot see the linked database, or when it is gone', async () => {
+      const before = await schema()
+      const client = await connect({ access: 'write', allow: ['Projects'] })
+      await ok(client, 'update_database', shape([{ name: 'Notes' }]))
+      expect(await row()).toBe('p1,Website,m1,7,,')
+      await fsp.rm(at(TARGET), { recursive: true })
+      await ok(client, 'update_database', shape([{ name: 'More' }]))
+      expect(await row()).toBe('p1,Website,m1,#REF!,#REF!,,')
+      const after = await schema()
+      expect(after.fields.slice(0, 5)).toEqual(before.fields)
+      // That it is missing is found again at each read, never saved.
+      expect(Object.keys(after).sort()).toEqual(Object.keys(before).sort())
+    })
+
+    it('can be deleted, but not the link a total needs', async () => {
+      const client = await connect()
+      const before = await files()
+      expect(await refused(client, 'delete_field', { database: 'Work', field: 'Steps' })).toBe(
+        'Steps is used by the linked total of: Cost, Last. Delete that first.'
+      )
+      expect(await files()).toEqual(before)
+      await ok(client, 'delete_field', { database: 'Work', field: 'Cost' })
+      await ok(client, 'delete_field', { database: 'Work', field: 'Last' })
+      expect(await ok(client, 'delete_field', { database: 'Work', field: 'Steps' })).toMatchObject({ deleted: 'Steps', valuesDeleted: 2 })
+      expect(await read(`${DB}/data.csv`)).toBe('id,Name\np1,Website\np2,App\n')
+    })
+
+    it('filter as the app filters them', async () => {
+      const client = await connect()
+      const filters = [
+        { field: 'Steps', op: 'contains', value: 'Design' }, { field: 'Cost', op: 'gt', value: 50 }, { field: 'Last', op: 'before', value: '2027-02-01' }
+      ]
+      await ok(client, 'update_database', shape([], [{ view: 'Table', filters, sorts: [{ field: 'Cost' }] }]))
+      expect((await schema()).views[0].filters).toEqual([
+        { fieldId: 'steps', op: 'contains', value: 'Design' }, { fieldId: 'cost', op: 'gt', value: '50' }, { fieldId: 'last', op: 'before', value: '2027-02-01' }
+      ])
+      const bad = (filter: unknown) => refused(client, 'update_database', shape([], [{ view: 'Table', filters: [filter] }]))
+      expect(await bad({ field: 'Steps', op: 'is', value: 'Design' })).toContain('has no filter "is"')
+      expect(await bad({ field: 'Last', op: 'gt', value: 3 })).toContain('has no filter "gt"')
+    })
+
+    it('stay named on the pages, for a client that sees them and one that does not', async () => {
+      const all = await connect()
+      await ok(all, 'create_record', { database: 'Work', values: { Name: 'Shop', Steps: ['m1', 'm2'] }, page: true })
+      await ok(all, 'update_database', shape([{ field: 'Steps', name: 'Milestones' }]))
+      expect(await read(`${DB}/Shop.md`)).toContain('\nMilestones: Design, Build\nCost: 350\n')
+      const client = await connect({ access: 'write', allow: ['Projects'] })
+      const answer = await ok(client, 'update_database', shape([{ field: 'Milestones', name: 'Parts' }, { name: 'Notes' }]))
+      expect(JSON.stringify(answer)).not.toContain('Design')
+      expect(await read(`${DB}/Shop.md`)).toContain('\nParts: Design, Build\nCost: 350\n')
+      await ok(client, 'delete_field', { database: 'Work', field: 'Notes' })
+      expect(await read(`${DB}/Shop.md`)).toContain('\nParts: Design, Build\nCost: 350\n')
+    })
+  })
 })

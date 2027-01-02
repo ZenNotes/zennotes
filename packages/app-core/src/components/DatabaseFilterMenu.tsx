@@ -9,9 +9,9 @@ import type {
   FilterOp,
   FilterRule
 } from '@shared/databases'
-import type { LinkedDatabases } from '@shared/database-relations'
+import { totalsDates, type LinkedDatabases } from '@shared/database-relations'
 import { updateView } from '../lib/database-cells'
-import { totalsDates, useLinkedDatabases } from '../lib/database-relations'
+import { useLinkedDatabases } from '../lib/database-relations'
 import { useStore } from '../store'
 import { IconButton } from './ui/Button'
 import { CloseIcon, PlusIcon } from './icons'

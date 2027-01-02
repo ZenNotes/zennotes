@@ -16,6 +16,7 @@ import {
   formulaReaders,
   groupField,
   isFieldType,
+  isLinkedType,
   isSelectType,
   OPTION_COLORS,
   optionUses,
@@ -28,6 +29,7 @@ import {
   pageAfterDesign,
   pageProperties,
   takenProperty,
+  totalReaders,
   withView,
   withWholeViews
 } from '@shared/database-design'
@@ -41,7 +43,7 @@ import {
   takesFormulas
 } from '@shared/database-formulas'
 import { renameSelectOption, selectOptionNamed, setSelectOptionColor } from '@shared/database-records'
-import { noLinkedDatabases } from '@shared/database-relations'
+import { noLinkedDatabases, totalsDates, type LinkedDatabases } from '@shared/database-relations'
 import { isCheckboxTrue, splitNoteLinks } from '@shared/database-transforms'
 import {
   formDirContaining,
@@ -70,6 +72,7 @@ import {
   mirrorPage,
   NUMBER_RE,
   openDatabase,
+  openLinked,
   optionValue,
   shown,
   type Database
@@ -207,7 +210,9 @@ class Designer {
     public doc: DatabaseDoc,
     /** The view a new database begins with, which makes way for the views the call
      *  gives. */
-    private readonly starter?: string
+    private readonly starter?: string,
+    /** The databases its record links reach. */
+    private readonly links: (doc: DatabaseDoc) => LinkedDatabases = () => noLinkedDatabases
   ) {}
 
   /** The views a client can name. */
@@ -280,7 +285,7 @@ class Designer {
       if (typed !== undefined) formulas.push({ id, typed })
     }
     for (const { id, typed } of formulas) this.applyFormula(id, typed)
-    this.doc = recalcDatabase(this.doc)
+    this.doc = recalcDatabase(this.doc, new Date(), this.links(this.doc))
     const after = circularFields(this.doc)
     const circular = this.doc.fields.find((f) => after.has(f.id) && !before.has(f.id))
     if (circular) throw new Error(`The formula for ${circular.name} depends on its own result.`)
@@ -292,6 +297,19 @@ class Designer {
     const type = entry.text('type')
     if (type !== undefined && !isFieldType(type)) {
       throw new Error(`Unknown field type "${type}". Types: ${FIELD_TYPES.join(', ')}`)
+    }
+    const was = key === undefined ? undefined : findField(this.doc, this.doc.title, key)
+    if (type !== undefined && type !== was?.type) {
+      if (isLinkedType(type)) {
+        throw new Error(
+          'Record links (relation) and linked totals (rollup) are set up in ZenNotes, from the menu of a column.'
+        )
+      }
+      if (was && isLinkedType(was.type)) {
+        throw new Error(
+          `${was.name} is a ${was.type} field. Its type is changed in ZenNotes, from the menu of its column.`
+        )
+      }
     }
     const newFormula = entry.text('formula') !== undefined
     let id: string
@@ -526,7 +544,9 @@ class Designer {
     const field = this.viewField(key)
     needKnown(field)
     const op = (entry.text('op') ?? '') as FilterOp
-    const ops = FILTER_OPS[field.type]
+    // A total is compared as what it answers with: a number, or a date.
+    const total: FieldType = totalsDates(this.doc, field, this.links(this.doc)) ? 'date' : 'number'
+    const ops = FILTER_OPS[field.type === 'rollup' ? total : field.type]
     if (!ops.includes(op)) {
       throw new Error(
         `A ${field.type} field such as ${field.name} has no filter "${op}". Filters: ${ops.join(', ')}`
@@ -538,13 +558,15 @@ class Designer {
       return { fieldId: field.id, op }
     }
     // One value, whatever the field holds: an option of a list, or text to look for
-    // in a note link.
+    // in a note link or the title of a linked record.
     const as: FieldType =
       field.type === 'multiSelect'
         ? 'select'
-        : field.type === 'note' || field.type === 'noteMulti'
+        : field.type === 'note' || field.type === 'noteMulti' || field.type === 'relation'
           ? 'text'
-          : field.type
+          : field.type === 'rollup'
+            ? total
+            : field.type
     const value = cellFor({ ...field, type: as }, raw).cell
     if (!value.trim()) throw new Error(`The filter "${op}" on ${field.name} needs a value.`)
     if (isSelectType(field.type) && !field.optionsSource) needOption(field, value)
@@ -619,14 +641,15 @@ async function mirrorPages(
   access: DatabaseAccess,
   backend: VaultBackend,
   before: DatabaseDoc,
-  doc: DatabaseDoc
+  doc: DatabaseDoc,
+  links: LinkedDatabases
 ): Promise<string[]> {
   const names = pageProperties(before)
   let failed = 0
   for (const { row, page } of recordPages(doc, doc.path)) {
     try {
-      await mirrorPage(access, backend, doc, row, page, noLinkedDatabases, (text) => {
-        const next = pageAfterDesign(doc, names, row, text)
+      await mirrorPage(access, backend, doc, row, page, links, (text) => {
+        const next = pageAfterDesign(doc, names, row, text, links, before)
         if (next === null) failed += 1
         return next
       })
@@ -663,7 +686,8 @@ const FIELDS_ARG = {
       type: {
         type: 'string',
         enum: FIELD_TYPES,
-        description: 'Default for a new field: text. Changing it keeps every stored value.'
+        description:
+          'Default for a new field: text. Changing it keeps every stored value. Record links (relation) and linked totals (rollup) are set up in ZenNotes.'
       },
       options: {
         type: 'array',
@@ -717,7 +741,7 @@ const VIEWS_ARG = {
             op: {
               type: 'string',
               description:
-                'text: is, isNot, contains, notContains, isEmpty, isNotEmpty. number: is, isNot, gt, lt, isEmpty, isNotEmpty. date: is, before, after, isEmpty, isNotEmpty. select and multiSelect: is, isNot, isEmpty, isNotEmpty. checkbox: checked, unchecked. note and noteMulti: contains, notContains, isEmpty, isNotEmpty.'
+                'text: is, isNot, contains, notContains, isEmpty, isNotEmpty. number: is, isNot, gt, lt, isEmpty, isNotEmpty. date: is, before, after, isEmpty, isNotEmpty. select and multiSelect: is, isNot, isEmpty, isNotEmpty. checkbox: checked, unchecked. note, noteMulti and relation: contains, notContains, isEmpty, isNotEmpty. rollup: as number, or as date when it answers with dates.'
             },
             value: {
               type: ['string', 'number'],
@@ -834,8 +858,9 @@ export const DATABASE_DESIGN_TOOLS: ToolDef[] = [
       const access = await databaseAccess(backend, 'write')
       const db = await findDatabase(access, requireString(args, 'database'))
       return await databaseTurn(backend, db, async () => {
-        const opened = withWholeViews(await openDatabase(access, db))
-        const design = new Designer(opened)
+        const { doc: read, links } = await openLinked(access, db)
+        const opened = withWholeViews(read)
+        const design = new Designer(opened, undefined, links)
         if (fields.length === 0 && views.length === 0) {
           throw new Error('Give fields or views to change.')
         }
@@ -843,8 +868,8 @@ export const DATABASE_DESIGN_TOOLS: ToolDef[] = [
         design.applyViews(views)
         await needFreeProperties(access, opened, design.doc)
         const written = await writeDesign(access, db, design.doc)
-        const pages = fields.length > 0 ? await mirrorPages(access, backend, opened, written) : []
-        return withNotes(describeDatabase(written), [...design.notes, ...pages])
+        const pages = fields.length > 0 ? await mirrorPages(access, backend, opened, written, links(written)) : []
+        return withNotes(describeDatabase(written, links(written)), [...design.notes, ...pages])
       })
     }
   },
@@ -852,7 +877,7 @@ export const DATABASE_DESIGN_TOOLS: ToolDef[] = [
     schema: {
       name: 'delete_field',
       description:
-        "Delete a field of a database and its value in every record. This cannot be undone, so ask the user first when records have values in it. Filters, sorts and grouping that use the field go with it. Refused while another field's formula reads it. Returns the field's name, how many records had a value in it, and the views that used it.",
+        "Delete a field of a database and its value in every record. This cannot be undone, so ask the user first when records have values in it. Filters, sorts and grouping that use the field go with it. Refused while another field's formula reads it, or a linked total needs it. Returns the field's name, how many records had a value in it, and the views that used it.",
       inputSchema: {
         type: 'object',
         properties: {
@@ -867,7 +892,8 @@ export const DATABASE_DESIGN_TOOLS: ToolDef[] = [
       const access = await databaseAccess(backend, 'write')
       const db = await findDatabase(access, requireString(args, 'database'))
       return await databaseTurn(backend, db, async () => {
-        const doc = withWholeViews(await openDatabase(access, db))
+        const { doc: read, links } = await openLinked(access, db)
+        const doc = withWholeViews(read)
         const field = findField(doc, doc.title, key)
         if (field.id === doc.idFieldId) throw new Error('The id field cannot be deleted.')
         needKnown(field)
@@ -876,6 +902,12 @@ export const DATABASE_DESIGN_TOOLS: ToolDef[] = [
         if (readers.length > 0) {
           throw new Error(
             `${field.name} is read by the formula of: ${readers.map((f) => f.name).join(', ')}. Change that first.`
+          )
+        }
+        const totals = totalReaders(doc, field.id)
+        if (totals.length > 0) {
+          throw new Error(
+            `${field.name} is used by the linked total of: ${totals.map((f) => f.name).join(', ')}. Delete that first.`
           )
         }
         const values = doc.rows.filter((row) => (row.cells[field.id] ?? '').trim() !== '').length
@@ -887,7 +919,7 @@ export const DATABASE_DESIGN_TOOLS: ToolDef[] = [
         const written = await writeDesign(access, db, deleteDesignField(doc, field.id))
         return withNotes(
           { deleted: field.name, valuesDeleted: values, viewsChanged: used.map((v) => v.name) },
-          await mirrorPages(access, backend, doc, written)
+          await mirrorPages(access, backend, doc, written, links(written))
         )
       })
     }

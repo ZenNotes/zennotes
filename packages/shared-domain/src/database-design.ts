@@ -9,7 +9,8 @@
 import { defaultGenId } from './database-csv'
 import { setViewTotal } from './database-format'
 import { cellFormula, formulaReferences, storeFormula, takesFormulas } from './database-formulas'
-import { composePageBody, ensureSelectOption } from './database-records'
+import { composePageBody, ensureSelectOption, frontmatterLine } from './database-records'
+import { linkedCsvPath, rollupOf, type LinkedDatabases } from './database-relations'
 import { splitMultiSelect } from './database-transforms'
 import type {
   DatabaseDoc,
@@ -38,8 +39,17 @@ export const FILTER_OPS: Record<FieldType, FilterOp[]> = {
   rollup: ['is', 'isNot', 'gt', 'lt', 'isEmpty', 'isNotEmpty']
 }
 
-/** Every type a field can be given. */
-export const FIELD_TYPES = Object.keys(FILTER_OPS) as FieldType[]
+/** Record links and the totals over them (zennotes#1218). They take another database
+ *  to set up, and turning one into something else turns ids into titles, so the app
+ *  does both. The tools read them, rename them and use them in views. */
+export const LINKED_TYPES: readonly FieldType[] = ['relation', 'rollup']
+
+export function isLinkedType(type: string): boolean {
+  return (LINKED_TYPES as readonly string[]).includes(type)
+}
+
+/** Every type the tools can give a field. */
+export const FIELD_TYPES = (Object.keys(FILTER_OPS) as FieldType[]).filter((type) => !isLinkedType(type))
 
 /** Filters that compare with nothing. */
 export const VALUELESS_FILTERS: ReadonlySet<string> = new Set<FilterOp>([
@@ -232,6 +242,20 @@ export function formulaReaders(doc: DatabaseDoc, id: string): DbField[] {
   )
 }
 
+/** The linked totals of this database that need a field: they total the records it
+ *  links to or, in a database that links to itself, the field. */
+export function totalReaders(doc: DatabaseDoc, id: string): DbField[] {
+  return doc.fields.filter((f) => {
+    const rollup = f.id === id ? null : rollupOf(f)
+    if (!rollup) return false
+    const relation = doc.fields.find((r) => r.id === rollup.relation)
+    return (
+      rollup.relation === id ||
+      (rollup.field === id && !!relation && linkedCsvPath(relation) === doc.path)
+    )
+  })
+}
+
 /** The columns that depend on their own result: through the column formulas alone,
  *  which a database with no records has too, or in a cell that works out to #CIRC!.
  *  The rows must be worked out. */
@@ -309,22 +333,37 @@ export function takenProperty(
   return undefined
 }
 
+/** The lines a page has for its record links, under the names the fields have now. */
+function standingLinks(doc: DatabaseDoc, before: DatabaseDoc, text: string): string {
+  const lines = doc.fields.flatMap((field) => {
+    const was = field.type === 'relation' && before.fields.find((f) => f.id === field.id)?.name
+    const line = was ? frontmatterLine(text, was) : undefined
+    return was && line ? [`${field.name}${line.slice(was.length)}`] : []
+  })
+  return ['---', ...lines, '---', ''].join('\n')
+}
+
 /**
  * A record's page after a change to the fields. Its database properties are written
  * anew, and a property the database did not write is someone's own, so it stays: one
  * call reaches every page. `names` are the database's properties as they were. Null
- * when a field would take the place of a person's own (takenProperty).
+ * when a field would take the place of a person's own (takenProperty). Record links
+ * read as titles, by `links`; where those are out of reach, the page keeps the ones it
+ * has, under the name the field had in `before`.
  */
 export function pageAfterDesign(
   doc: DatabaseDoc,
   names: string[],
   row: DbRow,
-  text: string
+  text: string,
+  links?: LinkedDatabases,
+  before: DatabaseDoc = doc
 ): string | null {
   if (takenProperty(doc, names, text) !== undefined) return null
   const { own, body } = ownProperties(text, names)
-  if (own.length === 0) return composePageBody(doc, row, body)
-  const properties = composePageBody(doc, row, '').slice(0, -'---\n'.length)
+  const standing = standingLinks(doc, before, text)
+  if (own.length === 0) return composePageBody(doc, row, body, links, standing)
+  const properties = composePageBody(doc, row, '', links, standing).slice(0, -'---\n'.length)
   return `${properties}${own.join('\n')}\n---\n${body.replace(/^\n+/, '')}`
 }
 
