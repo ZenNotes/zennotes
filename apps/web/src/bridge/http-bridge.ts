@@ -848,9 +848,12 @@ const {
  *  The shared ops throw "Database not found" for it instead, which the grid
  *  showed as an error. Anything else (a file that cannot be read, a schema
  *  that cannot be parsed) still throws. */
-async function openDatabase(relPath: string): ReturnType<ZenBridge['openDatabase']> {
+async function openDatabase(
+  relPath: string,
+  options?: { pageFlags?: boolean }
+): ReturnType<ZenBridge['openDatabase']> {
   try {
-    return await openDatabaseOrThrow(relPath)
+    return await openDatabaseOrThrow(relPath, options)
   } catch (err) {
     if (err instanceof Error && err.message.startsWith('Database not found')) return null
     throw err

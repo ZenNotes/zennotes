@@ -494,8 +494,10 @@ export interface ZenBridge {
   writeAgentEdit?(relPath: string, record: AgentEditRecord | null): Promise<void>
   scanTasks(): Promise<VaultTask[]>
   scanTasksForPath(relPath: string): Promise<VaultTask[]>
-  /** Resolves to null when the `.csv` no longer exists (e.g. a stale tab). */
-  openDatabase(relPath: string): Promise<DatabaseDoc | null>
+  /** Resolves to null when the `.csv` no longer exists (e.g. a stale tab).
+   *  `pageFlags: false` lets a bridge skip reading the record pages for
+   *  `pageHasContent`. One that reads them anyway is right too. */
+  openDatabase(relPath: string, options?: { pageFlags?: boolean }): Promise<DatabaseDoc | null>
   writeDatabaseRows(relPath: string, rows: DbRow[]): Promise<DatabaseDoc>
   writeDatabaseSchema(relPath: string, sidecar: DatabaseSidecar, rows: DbRow[]): Promise<DatabaseDoc>
   /** Create a `<title>.base` database under `folder`/`subpath`. Empty (an `id`

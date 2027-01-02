@@ -5587,10 +5587,10 @@ function registerIpc(): void {
     return ops;
   };
 
-  handle(IPC.VAULT_OPEN_DATABASE, async (_e, relPath: string) => {
+  handle(IPC.VAULT_OPEN_DATABASE, async (_e, relPath: string, options?: { pageFlags?: boolean }) => {
     try {
       if (isRemoteWorkspaceActive())
-        return await databaseOpsForRemote().openDatabase(relPath);
+        return await databaseOpsForRemote().openDatabase(relPath, options);
       return await readDatabase(requireVault().root, relPath);
     } catch (err) {
       // A missing database isn't exceptional — its tab can simply outlive the

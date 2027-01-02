@@ -5052,6 +5052,40 @@ const databaseWriteKind = new Map<string, 'rows' | 'schema'>()
 /** When we last wrote a database; used to ignore the watcher echo of our own write. */
 const lastDatabaseWriteAt = new Map<string, number>()
 
+/** One read of a database at a time, and one more for whatever came in meanwhile. A
+ *  change to a field rewrites every record page, and each page is an event. */
+function oneDatabaseSync(
+  read: (csvPath: string) => Promise<void>
+): (csvPath: string) => Promise<void> {
+  const syncs = new Map<string, { again: boolean; run: Promise<void> }>()
+  return (csvPath) => {
+    const running = syncs.get(csvPath)
+    if (running) {
+      running.again = true
+      return running.run
+    }
+    const sync = { again: true, run: Promise.resolve() }
+    syncs.set(csvPath, sync)
+    sync.run = (async () => {
+      try {
+        while (sync.again) {
+          sync.again = false
+          await read(csvPath)
+        }
+      } finally {
+        syncs.delete(csvPath)
+      }
+    })()
+    return sync.run
+  }
+}
+
+/** Whether two reads hold the same database, whatever its record pages hold. */
+function sameDatabase(a: DatabaseDoc, b: DatabaseDoc | undefined): boolean {
+  const plain = (doc?: DatabaseDoc): string => JSON.stringify({ ...doc, pageHasContent: undefined })
+  return plain(a) === plain(b)
+}
+
 function databaseToSidecar(doc: DatabaseDoc): DatabaseSidecar {
   return {
     version: 1,
@@ -8153,7 +8187,7 @@ export const useStore = create<Store>((set, get) => {
     scheduleDatabaseWrite(csvPath, 'schema', () => get().databases[csvPath])
     remirrorOpenRecordPages(csvPath, get)
   },
-  syncDatabaseFromDisk: async (csvPath) => {
+  syncDatabaseFromDisk: oneDatabaseSync(async (csvPath) => {
     if (!get().databases[csvPath] || databaseRowActions.has(csvPath) || folderMutationBlocks(csvPath)) return
     const contextIsCurrent = captureFolderActionContext(get)
     const version = databaseLoadVersions.get(csvPath) ?? 0
@@ -8161,6 +8195,12 @@ export const useStore = create<Store>((set, get) => {
     // Don't clobber edits that are still mid-debounce.
     if (databaseWriteKind.has(csvPath) || databaseWriteQueues.has(csvPath)) return
     try {
+      // Right behind an edit this is mostly its echo. Finding that out does not take
+      // reading every record page, which over a network is a request each.
+      if (Date.now() - (lastWrite ?? 0) < 1500) {
+        const echo = await window.zen.openDatabase(csvPath, { pageFlags: false })
+        if (echo && sameDatabase(echo, get().databases[csvPath])) return
+      }
       const doc = await window.zen.openDatabase(csvPath)
       if (!contextIsCurrent() || databaseRowActions.has(csvPath) || (databaseLoadVersions.get(csvPath) ?? 0) !== version || databaseWriteKind.has(csvPath) || databaseWriteQueues.has(csvPath)) return
       // A write of ours overtook this read. Its own echo reads again.
@@ -8177,7 +8217,7 @@ export const useStore = create<Store>((set, get) => {
     } catch (err) {
       console.error('syncDatabaseFromDisk failed', err)
     }
-  },
+  }),
   forgetDatabase: async (csvPath) => {
     // Close the database's tab in every pane that holds it. A .csv can be open
     // either as a `zen://database/…` tab or as a `.csv` asset tab that renders

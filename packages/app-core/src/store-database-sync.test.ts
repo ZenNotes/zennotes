@@ -184,6 +184,31 @@ describe('a change on disk right behind an edit in the app', () => {
     expect(useStore.getState().databases[CSV]).toBe(before)
   })
 
+  it('reads no record page to find the echo of our own write', async () => {
+    const useStore = await afterAnEdit()
+    const held = { ...edited(), pageHasContent: { row1: true } }
+    useStore.setState({ databases: { [CSV]: held as never } })
+    window.zen.openDatabase = vi.fn().mockResolvedValue(edited())
+    await useStore.getState().syncDatabaseFromDisk(CSV)
+    expect(vi.mocked(window.zen.openDatabase).mock.calls).toEqual([[CSV, { pageFlags: false }]])
+    expect(useStore.getState().databases[CSV]).toBe(held)
+  })
+
+  it('reads once more for all the events that come in during a read', async () => {
+    const { useStore } = await loadStore()
+    useStore.setState({ vault: { root: '/test', name: 'Test' }, databases: { [CSV]: doc as never }, noteContents: {} })
+    const answers: ((doc: unknown) => void)[] = []
+    window.zen.openDatabase = vi.fn().mockImplementation(() => new Promise((resolve) => answers.push(resolve)))
+    const syncs = Array.from({ length: 50 }, () => useStore.getState().syncDatabaseFromDisk(CSV))
+    await vi.advanceTimersByTimeAsync(0)
+    answers[0](doc)
+    await vi.advanceTimersByTimeAsync(0)
+    answers[1](edited())
+    await Promise.all(syncs)
+    expect(window.zen.openDatabase).toHaveBeenCalledTimes(2)
+    expect(useStore.getState().databases[CSV].rows[0].cells.f_a).toBe('new')
+  })
+
   it('never puts an older read over a newer edit', async () => {
     const useStore = await afterAnEdit()
     let answer: (doc: unknown) => void = () => {}
