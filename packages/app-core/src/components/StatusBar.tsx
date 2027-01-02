@@ -1,12 +1,8 @@
 import { useEffect, useState } from "react";
 import { useStore } from "../store";
 import type { NoteContent } from "@shared/ipc";
-import {
-  backlinkCountLabel,
-  selectedWordCountLabel,
-  useNoteStats,
-  wordCountLabel,
-} from "../lib/note-stats";
+import { backlinkCountLabel, useNoteStats } from "../lib/note-stats";
+import { WordCountText } from "./WordCountText";
 import { useClearHoveredLink, useHoveredLinkStore } from "../lib/hovered-link";
 import {
   cloudSyncAttentionLabel,
@@ -78,9 +74,7 @@ export function StatusBar({ note }: { note: NoteContent | null }): JSX.Element {
               {backlinkCountLabel(backlinks)}
             </Stat>
             <Stat className="hidden lg:inline">
-              {selectedWords === null
-                ? wordCountLabel(words)
-                : selectedWordCountLabel(selectedWords, words)}
+              <WordCountText words={words} selected={selectedWords} />
             </Stat>
             <Stat className="hidden lg:inline">
               {characters.toLocaleString()} characters

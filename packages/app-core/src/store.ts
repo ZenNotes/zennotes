@@ -4786,7 +4786,11 @@ interface Store {
    *  Resolves to the new note, or null when it could not be made. */
   createNoteInPlace: (folder: NoteFolder, subpath: string, title: string) => Promise<NoteMeta | null>
   setEditorViewRef: (view: EditorView | null) => void
-  setEditorCursorPosition: (position: EditorCursorPosition | null) => void
+  /** Both figures in one write: dragging a selection changes them on every move. */
+  setEditorCursorPosition: (
+    position: EditorCursorPosition | null,
+    selectionWords: number | null
+  ) => void
   setEditorSelectionWords: (words: number | null) => void
 
   /* ---- Pane tree actions ---- */
@@ -12343,7 +12347,8 @@ export const useStore = create<Store>((set, get) => {
       editorCursorPosition: view ? editorCursorPosition(view.state) : null,
       editorSelectionWords: view ? editorSelectionWords(view.state) : null
     }),
-  setEditorCursorPosition: (position) => set({ editorCursorPosition: position }),
+  setEditorCursorPosition: (position, selectionWords) =>
+    set({ editorCursorPosition: position, editorSelectionWords: selectionWords }),
   setEditorSelectionWords: (words) => {
     if (get().editorSelectionWords !== words) set({ editorSelectionWords: words })
   },
