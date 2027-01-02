@@ -482,7 +482,12 @@ export class RemoteClient {
    *  and Content-Type out of the extra ones, so nothing here is replaced. */
   private headers(): Record<string, string> {
     const headers: Record<string, string> = {}
-    for (const { name, value } of this.extraHeaders) headers[name] = value
+    for (const { name, value } of this.extraHeaders) {
+      if (name.toLowerCase() !== 'cache-control') headers[name] = value
+    }
+    // iOS keeps an answer on disk together with the request it belongs to,
+    // headers and all, unless the request says not to. These are secrets.
+    if (this.extraHeaders.length > 0) headers['Cache-Control'] = 'no-store'
     if (this.token) headers.Authorization = `Bearer ${this.token}`
     return headers
   }

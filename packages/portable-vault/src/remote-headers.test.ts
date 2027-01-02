@@ -78,7 +78,18 @@ describe('every request to the server carries the extra headers', () => {
       assert.equal(request.headers?.Authorization, 'Bearer made-up-token', request.url)
       // Never in the address, where a proxy would log it.
       assert.ok(!request.url.includes(SECRET))
+      // iOS would write the answer to its cache on disk, this request's
+      // headers beside it.
+      assert.equal(request.headers?.['Cache-Control'], 'no-store', request.url)
     }
+  })
+
+  it('a Cache-Control of the user\'s own does not put them back on disk', async () => {
+    const http = new RecordingHttp(server)
+    installTestHost({ http })
+    await new RemoteClient({ baseUrl: BASE, headers: [...HEADERS, { name: 'cache-control', value: 'max-age=60' }] }).listNotes()
+    const sent = Object.entries(http.requests[0]!.headers ?? {}).filter(([name]) => /^cache-control$/i.test(name))
+    assert.deepEqual(sent, [['Cache-Control', 'no-store']])
   })
 
   it('the connect handshake and the live-change poll too', async () => {
