@@ -191,15 +191,15 @@ describe('the manual on each host', () => {
   })
 })
 
-// zennotesios#131: extra headers reached the iPhone, and its manual has to say
-// where they are there. Android's has nothing to say until its shell has them.
+// zennotesios#131: extra headers reached the phones, and their manual has to say
+// where they are there. An older Android app, without them, has no card.
 describe('the gateway card', () => {
   const TITLE = 'Reach a server behind Cloudflare Access or another gateway'
   const body = (host: HelpHost): string | undefined =>
     helpForHost(host).howTo.find((card) => card.title === TITLE)?.body
 
-  it('tells the iPhone where the headers are, without the desktop\'s places', () => {
-    const shown = body({ ...IPAD, supportsRemoteHeaders: true })!
+  it.each([IPAD, ANDROID])('tells a phone where the headers are, without the desktop\'s places: $hostKind', (host) => {
+    const shown = body({ ...host, supportsRemoteHeaders: true })!
     expect(shown).toContain('In Vaults (on a tablet: Settings → Vault → Manage), tap Add Remote Vault: after the server URL, the Auth Token step has **Add extra headers**')
     expect(shown).toContain('then Edit Connection')
     expect(shown).toContain('CF-Access-Client-Secret: <client secret>')
@@ -218,6 +218,7 @@ describe('the gateway card', () => {
     expect(shown).toContain('with every request, live updates included. In Connect to Remote Vault, after the server URL')
     expect(shown).toContain('Saved Remote Workspaces → Edit')
     expect(shown).toContain('ZENNOTES_REMOTE_HEADERS')
+    expect(shown).toContain('The iPhone, iPad and Android apps send extra headers as well')
   })
 })
 
