@@ -84,6 +84,15 @@ describe('editing a saved server from a phone (zennotesios#131)', () => {
     expect(reconnect).not.toHaveBeenCalled()
   })
 
+  it('asks for a name when the label is left blank, and claims no more for the token than is so', async () => {
+    const { done } = await open()
+    expect(dialog().textContent).toContain('A token is already saved for this remote.')
+    await type(dialog().querySelector('input')!, '')
+    await press('Save Changes')
+    await done
+    expect(save.mock.calls[0]![0].name).toBe('')
+  })
+
   it('removes them when asked', async () => {
     const { done } = await open()
     const remove = [...dialog().querySelectorAll('label')].find((label) =>

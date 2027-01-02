@@ -84,7 +84,8 @@ export async function editRemoteProfile(id: string): Promise<void> {
     hasStoredCredential: profile.hasCredential,
     storedHeaderNames: profile.headerNames ?? [],
     submitLabel: 'Save Changes'
-  }, async input => { await useStore.getState().saveRemoteWorkspaceProfile(input) })
+    // A label left blank is sent as such: it asks for a name, as the hint says.
+  }, async input => { await useStore.getState().saveRemoteWorkspaceProfile({ ...input, name: input.name ?? '' }) })
   if (!saved || !wasOpen) return
   const reconnect = saved.headers !== undefined || !!saved.authToken || !!saved.clearAuthToken ||
     saved.baseUrl !== profile.baseUrl || (saved.vaultPath ?? null) !== profile.vaultPath

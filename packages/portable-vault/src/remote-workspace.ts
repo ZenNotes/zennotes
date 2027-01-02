@@ -21,7 +21,14 @@ import type {
 } from '@zennotes/shared-domain/ipc'
 import type { RemoteHeader } from '@zennotes/shared-domain/remote-headers'
 import { RemoteClient, normalizeBaseUrl } from './remote-client'
-import { loadRemoteHeaders, readRemoteHeaderInput, saveRemoteHeaders } from './remote-header-store'
+import {
+  loadRemoteHeaders,
+  readRemoteHeaderEntry,
+  readRemoteHeaderInput,
+  remoteHeadersFor,
+  saveRemoteHeaders,
+  writeRemoteHeaderEntry
+} from './remote-header-store'
 import { randomUUID } from './uuid'
 import { RemoteVault } from './remote-vault'
 
@@ -191,6 +198,14 @@ export async function listProfiles(): Promise<RemoteWorkspaceProfile[]> {
   return (await readProfiles()).map(toPublicProfile)
 }
 
+/** The name of a remote nobody named: its vault folder and host, like the one
+ *  given when it was first connected. */
+function defaultProfileName(baseUrl: string, vaultPath: string | null): string {
+  const host = new URL(baseUrl).host
+  const folder = vaultPath?.replace(/\\/g, '/').split('/').filter(Boolean).pop()
+  return folder ? `${folder} (${host})` : host
+}
+
 export async function saveProfile(
   input: RemoteWorkspaceProfileInput
 ): Promise<RemoteWorkspaceProfile> {
@@ -199,15 +214,20 @@ export async function saveProfile(
   const existing = input.id ? profiles.find((p) => p.id === input.id) : undefined
   const headers = readRemoteHeaderInput(input.headers)
   const headerNames = headers ? headers.map((header) => header.name) : existing?.headerNames
+  const vaultPath = input.vaultPath !== undefined ? input.vaultPath : (existing?.vaultPath ?? null)
   const next: StoredRemoteProfile = {
     id: existing?.id ?? randomUUID(),
-    name: input.name?.trim() || existing?.name || new URL(baseUrl).host,
+    // No name given keeps the old one; a name left blank asks for a new one.
+    name:
+      input.name?.trim() ||
+      (input.name === undefined && existing?.name) ||
+      defaultProfileName(baseUrl, vaultPath),
     baseUrl,
     authToken: input.clearAuthToken
       ? null
       : (input.authToken?.trim() || existing?.authToken || null),
     ...(headerNames?.length ? { headerNames } : {}),
-    vaultPath: input.vaultPath !== undefined ? input.vaultPath : (existing?.vaultPath ?? null),
+    vaultPath,
     lastConnectedAt: existing?.lastConnectedAt ?? null
   }
   const merged = existing
@@ -215,27 +235,47 @@ export async function saveProfile(
     : [...profiles, next]
   // The secure store first: a profile never names headers that were not kept.
   // An empty list on a remote that had none has nothing to remove.
-  if (headers && (headers.length > 0 || existing?.headerNames?.length)) {
-    await saveRemoteHeaders(next.id, headers)
+  // Kept headers follow the remote to a new address the user gave it.
+  const moved = !headers && existing?.headerNames?.length && existing.baseUrl !== baseUrl
+  const writesHeaders = headers
+    ? headers.length > 0 || Boolean(existing?.headerNames?.length)
+    : Boolean(moved)
+  const before = writesHeaders && existing?.headerNames?.length ? await readRemoteHeaderEntry(next.id) : null
+  if (writesHeaders) {
+    const kept = headers ?? remoteHeadersFor(before, existing!.baseUrl)
+    // None left to keep (a restored backup): connecting says so.
+    if (headers || kept.length > 0) await saveRemoteHeaders(next.id, baseUrl, kept)
   }
-  await writeProfiles(merged)
-  if (active && active.profileId === next.id) {
-    if (active.client.baseUrl !== next.baseUrl) {
-      // The open connection is still to the old address, so it is no longer
-      // this remote, and must not be sent what was entered for the new one.
-      active.profileId = null
-    } else if (headers || input.clearAuthToken || input.authToken?.trim()) {
-      active.client.setCredentials(
-        next.authToken,
-        headers ?? (next.headerNames ? await loadRemoteHeaders(next.id, next.name) : [])
-      )
-    }
+  try {
+    await writeProfiles(merged)
+  } catch (error) {
+    // The remote is as it was, so its headers have to be too, and a new one
+    // must not leave any behind. Were this to fail as well, the address stored
+    // with them still keeps them from the old server.
+    if (writesHeaders) await writeRemoteHeaderEntry(next.id, before).catch(() => {})
+    throw error
   }
+  // The open connection is still to the old address, so it is no longer this
+  // remote, and must not be sent what was entered for the new one.
+  if (active?.profileId === next.id && active.client.baseUrl !== next.baseUrl) active.profileId = null
   // Adopt the saved profile as the current one when it matches the live
-  // connection (the store saves right after a successful quick-connect).
-  if (active && active.client.baseUrl === next.baseUrl && !active.profileId) {
-    active.profileId = next.id
-    await writeMode({ mode: 'remote', profileId: next.id })
+  // connection (the store saves right after a successful quick-connect, and a
+  // remote can come back to the address it had). Either way the connection
+  // goes on with what is saved now, not with what it was opened with.
+  const open = active
+  if (open && open.client.baseUrl === next.baseUrl && (!open.profileId || open.profileId === next.id)) {
+    const adopted = !open.profileId
+    if (adopted || headers || input.clearAuthToken || input.authToken?.trim()) {
+      const current =
+        headers ?? (next.headerNames ? remoteHeadersFor(await readRemoteHeaderEntry(next.id), baseUrl) : [])
+      // Saved ones that are gone (a restored backup) change nothing here: this
+      // connection works, and the next connect says what is missing.
+      if (headers || !next.headerNames || current.length > 0) open.client.setCredentials(next.authToken, current)
+    }
+    if (adopted) {
+      open.profileId = next.id
+      await writeMode({ mode: 'remote', profileId: next.id })
+    }
   }
   return toPublicProfile(next)
 }
@@ -244,7 +284,7 @@ export async function deleteProfile(id: string): Promise<void> {
   const profiles = await readProfiles()
   // First, so a secure store that fails leaves the remote there to remove
   // again rather than secrets nothing points at.
-  if (profiles.find((p) => p.id === id)?.headerNames?.length) await saveRemoteHeaders(id, [])
+  if (profiles.find((p) => p.id === id)?.headerNames?.length) await writeRemoteHeaderEntry(id, null)
   await writeProfiles(profiles.filter((p) => p.id !== id))
   if (active?.profileId === id) active.profileId = null
 }
@@ -298,7 +338,7 @@ export async function connectRemoteProfile(
   return connectRemote(profile.baseUrl, profile.authToken, {
     profileId: profile.id,
     vaultPath: profile.vaultPath,
-    headers: profile.headerNames?.length ? await loadRemoteHeaders(profile.id, profile.name) : null
+    headers: profile.headerNames?.length ? await loadRemoteHeaders(profile.id, profile.name, profile.baseUrl) : null
   })
 }
 

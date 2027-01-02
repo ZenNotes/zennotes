@@ -32,21 +32,56 @@ export function readRemoteHeaderInput(
   return parsed.headers
 }
 
-/** Saves a remote's headers, or removes the entry for an empty list. */
+/** What the secure store holds for a remote. The address is beside the values,
+ *  so they can never be sent to one they were not entered for: the saved server
+ *  is written separately, and the two can come apart (a write that fails, an
+ *  app closed between them, a connect in the middle of a save). */
+interface StoredRemoteHeaders {
+  origin: string
+  headers: RemoteHeader[]
+}
+
+/** Saves a remote's headers for its address, or removes the entry for an empty
+ *  list. */
 export async function saveRemoteHeaders(
   profileId: string,
+  baseUrl: string,
   headers: readonly RemoteHeader[]
 ): Promise<void> {
+  const entry: StoredRemoteHeaders = { origin: new URL(baseUrl).origin, headers: [...headers] }
+  await writeRemoteHeaderEntry(profileId, headers.length === 0 ? null : JSON.stringify(entry))
+}
+
+/** The entry as it is stored, to put back when a save fails half way. */
+export async function readRemoteHeaderEntry(profileId: string): Promise<string | null> {
+  const store = portableHost().secrets
+  if (!store.available()) return null
+  await secureStorageReady()
+  return store.get(storageKey(profileId))
+}
+
+export async function writeRemoteHeaderEntry(profileId: string, entry: string | null): Promise<void> {
   const store = portableHost().secrets
   if (!store.available()) {
-    if (headers.length === 0) return
+    if (entry === null) return
     throw new Error(
       'ZenNotes could not store the extra headers securely, because no secure storage is available.'
     )
   }
   await secureStorageReady()
-  if (headers.length === 0) await store.remove(storageKey(profileId))
-  else await store.set(storageKey(profileId), JSON.stringify(headers))
+  if (entry === null) await store.remove(storageKey(profileId))
+  else await store.set(storageKey(profileId), entry)
+}
+
+/** The headers in an entry, when they were entered for this address. */
+export function remoteHeadersFor(entry: string | null, baseUrl: string): RemoteHeader[] {
+  if (!entry) return []
+  try {
+    const stored = JSON.parse(entry) as Partial<StoredRemoteHeaders> | null
+    return stored?.origin === new URL(baseUrl).origin ? sanitizeRemoteHeaders(stored.headers ?? []) : []
+  } catch {
+    return []
+  }
 }
 
 /**
@@ -57,28 +92,14 @@ export async function saveRemoteHeaders(
  */
 export async function loadRemoteHeaders(
   profileId: string,
-  profileName: string
+  profileName: string,
+  baseUrl: string
 ): Promise<RemoteHeader[]> {
-  const store = portableHost().secrets
-  let stored: string | null = null
-  if (store.available()) {
-    await secureStorageReady()
-    stored = await store.get(storageKey(profileId))
-  }
-  const headers = parseStored(stored)
+  const headers = remoteHeadersFor(await readRemoteHeaderEntry(profileId), baseUrl)
   if (headers.length === 0) {
     throw new Error(
       `The extra headers saved for “${profileName}” are not on this device anymore. Edit this remote and enter them again.`
     )
   }
   return headers
-}
-
-function parseStored(stored: string | null): RemoteHeader[] {
-  if (!stored) return []
-  try {
-    return sanitizeRemoteHeaders(JSON.parse(stored))
-  } catch {
-    return []
-  }
 }

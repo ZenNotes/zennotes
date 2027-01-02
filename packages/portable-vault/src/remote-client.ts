@@ -42,6 +42,7 @@ import {
 } from '@zennotes/shared-domain/remote-gateway'
 import { sanitizeRemoteHeaders, type RemoteHeader } from '@zennotes/shared-domain/remote-headers'
 import { importedAssetFilename } from './imported-assets'
+import { localAssetTargetKind } from './vault-core'
 
 export interface RemoteClientOptions {
   baseUrl: string
@@ -447,8 +448,10 @@ export class RemoteClient {
         connectTimeout: TIMEOUT_MS,
         readTimeout: TIMEOUT_MS
       },
-      // An attachment can be a web page itself.
-      { mayBeHtml: /\.x?html?$/i.test(assetPath) }
+      // An attachment can be a web page itself, and the server calls any file
+      // it does not know HTML when it starts like some (a .vue, a README). Only
+      // an image, a PDF, a sound or a video never is.
+      { mayBeHtml: ['file', null].includes(localAssetTargetKind(assetPath)) }
     )
     if (response.status < 200 || response.status >= 300 || typeof response.data !== 'string') {
       throw new Error(`Remote asset request failed (${response.status}) for ${assetPath}`)
@@ -512,17 +515,19 @@ export class RemoteClient {
         : await this.request(request)
     if (options.mayBeHtml && response.status >= 200 && response.status < 300) return response
     if (!isHtmlContentType(responseHeader(response, 'content-type'))) return response
+    // An app that cannot be given the headers must not ask for them.
+    const takesHeaders = Boolean(portableHost().shell.capabilities?.supportsRemoteHeaders)
     const redirected =
       this.extraHeaders.length === 0 &&
-      gatewayRedirectMessage(this.baseUrl, { redirected: true, url: response.url ?? '' })
+      gatewayRedirectMessage(this.baseUrl, { redirected: true, url: response.url ?? '' }, takesHeaders)
     if (redirected) throw new RemoteRequestError(redirected, 403)
     if (response.status === 401 || response.status === 403) {
-      throw new RemoteRequestError(gatewayRefusedMessage(this.baseUrl), response.status)
+      throw new RemoteRequestError(gatewayRefusedMessage(this.baseUrl, takesHeaders), response.status)
     }
     // 403, not the page's own 2xx: what reads a status (the absence-aware
     // database reader) must take this as a refusal, never as an answer.
     if (response.status >= 200 && response.status < 300) {
-      throw new RemoteRequestError(gatewayPageMessage(this.baseUrl), 403)
+      throw new RemoteRequestError(gatewayPageMessage(this.baseUrl, takesHeaders), 403)
     }
     // A proxy's error page (a 502) keeps its status; its markup is only noise.
     return { ...response, data: '' }

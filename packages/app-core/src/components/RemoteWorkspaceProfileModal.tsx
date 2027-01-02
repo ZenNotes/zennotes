@@ -38,6 +38,7 @@ export function RemoteWorkspaceProfileModal({
   const [clearHeaders, setClearHeaders] = useState(false)
   const [headersError, setHeadersError] = useState<string | null>(null)
   const showHeaders = useMemo(() => supportsRemoteHeaders(), [])
+  const onDesktop = useMemo(() => window.zen.getAppInfo().runtime === 'desktop', [])
   // A saved remote only: the copy is kept per remote, and a new one has none.
   const savedProfileId = options.initialValue?.id ?? null
   const showOfflineCopy = useMemo(() => savedProfileId !== null && supportsRemoteOfflineCopy(), [savedProfileId])
@@ -190,7 +191,8 @@ export function RemoteWorkspaceProfileModal({
           />
           {options.hasStoredCredential && !authToken.trim() && (
             <div className="form-hint mt-1 leading-5">
-              A token is already stored securely for this remote. Leave this blank to keep it, or enter a new one to replace it.
+              {/* Only the desktop app has the token in the system keychain. */}
+              A token is already {onDesktop ? 'stored securely' : 'saved'} for this remote. Leave this blank to keep it, or enter a new one to replace it.
             </div>
           )}
           {options.hasStoredCredential && (

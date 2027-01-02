@@ -14,7 +14,11 @@ import {
   listProfiles,
   saveProfile
 } from './remote-workspace'
-import { MemorySecrets, RecordingHttp, installTestHost, type TestHost } from '../test/test-host'
+import { MemorySecrets, RecordingHttp, installTestHost as installHost, type TestHost } from '../test/test-host'
+
+// A phone that offers the headers, as the iPhone does.
+const installTestHost: typeof installHost = (overrides = {}) =>
+  installHost({ ...overrides, shell: { ...overrides.shell, capabilities: { supportsRemoteHeaders: true } } })
 
 // zennotesios#131, the phones' half of #1091: a self-hosted server behind an
 // access gateway is only reachable with extra headers on every request.
@@ -199,6 +203,27 @@ describe('a gateway in the way is named', () => {
     assert.equal(asset.mimeType, 'text/html')
   })
 
+  // The server guesses the type of a file it does not know from how it starts.
+  it('so is one that only starts like a web page', async () => {
+    for (const path of ['assets/App.vue', 'assets/page.shtml', 'assets/README', 'assets/notes.hbs']) {
+      assert.equal((await without(html(200)).fetchAssetBase64(path)).mimeType, 'text/html', path)
+    }
+  })
+
+  it('an app with no place for extra headers does not ask for them', async () => {
+    for (const [response, says] of [
+      [html(403), /refused the request/],
+      [html(200), /web page instead of ZenNotes data/],
+      [html(200, { url: 'https://team.cloudflareaccess.test/login' }), /sign-in page at team/]
+    ] as const) {
+      installHost({ http: new RecordingHttp(() => response) })
+      const text = await message(new RemoteClient({ baseUrl: BASE }).getCapabilities())
+      assert.match(text, says)
+      assert.match(text, /headers this app cannot send yet/)
+      assert.doesNotMatch(text, /this remote/)
+    }
+  })
+
   it('the server\'s own answers read as before', async () => {
     const plain = (status: number, data: string) => without({ status, headers: { 'content-type': 'text/plain' }, data })
     assert.match(await message(plain(401, 'unauthorized').getCapabilities()), /Check the auth token/)
@@ -272,6 +297,79 @@ describe('the headers of a saved server', () => {
     await activeRemote()!.client.listNotes()
     assert.equal(host.http.requests.at(-1)!.headers?.['X-Api-Key'], undefined)
     assert.equal(activeRemote()!.profileId, null)
+  })
+
+  const MOVED = 'https://moved.example.test'
+  const NEW = [{ name: 'X-Api-Key', value: 'made-up-new' }]
+  const sentTo = (origin: string): string =>
+    JSON.stringify(host.http.requests.filter((request) => request.url.startsWith(origin)).map((request) => request.headers))
+
+  it('a save that fails half way leaves the server and its headers as they were', async () => {
+    const { id } = await saveProfile({ baseUrl: BASE, headers: HEADERS })
+    const write = host.preferences.write.bind(host.preferences)
+    host.preferences.write = async () => { throw new Error('the disk is full') }
+    assert.match(await message(saveProfile({ id, baseUrl: MOVED, headers: NEW })), /disk is full/)
+    assert.match(await message(saveProfile({ baseUrl: MOVED, headers: NEW })), /disk is full/)
+    host.preferences.write = write
+    assert.equal(host.secrets.values.size, 1)
+    await connectRemoteProfile(id)
+    assert.ok(host.http.requests.every(passes))
+  })
+
+  it('a connect in the middle of a save never takes the new headers to the old address', async () => {
+    const { id } = await saveProfile({ baseUrl: BASE, headers: HEADERS })
+    const write = host.preferences.write.bind(host.preferences)
+    let text = ''
+    host.preferences.write = async (key, value) => {
+      host.preferences.write = write
+      text = await message(connectRemoteProfile(id))
+      await write(key, value)
+    }
+    await saveProfile({ id, baseUrl: MOVED, headers: NEW })
+    assert.match(text, /enter them again/)
+    assert.equal(sentTo(BASE), '[]')
+    await connectRemoteProfile(id).catch(() => {})
+    assert.match(sentTo(MOVED), /made-up-new/)
+    assert.ok(!sentTo(MOVED).includes(SECRET))
+  })
+
+  it('kept headers go along to a new address', async () => {
+    const { id } = await saveProfile({ baseUrl: BASE, headers: HEADERS })
+    await saveProfile({ id, baseUrl: MOVED })
+    await connectRemoteProfile(id)
+    assert.ok(host.http.requests.length >= 2 && host.http.requests.every(passes))
+    assert.ok(host.http.requests.every((request) => request.url.startsWith(MOVED)))
+  })
+
+  it('an address changed and changed back uses what was saved last', async () => {
+    for (const headers of [NEW, []]) {
+      const { id } = await saveProfile({ baseUrl: BASE, headers: HEADERS })
+      await connectRemoteProfile(id)
+      await saveProfile({ id, baseUrl: MOVED })
+      await saveProfile({ id, baseUrl: BASE, headers })
+      assert.equal(activeRemote()!.profileId, id)
+      await activeRemote()!.client.listNotes().catch(() => {})
+      const sent = host.http.requests.at(-1)!.headers ?? {}
+      assert.equal(sent['CF-Access-Client-Secret'], undefined)
+      assert.equal(sent['X-Api-Key'], headers[0]?.value)
+      await disconnectRemote()
+    }
+  })
+
+  it('a connection that works is saved even when its old headers are gone', async () => {
+    const { id } = await saveProfile({ baseUrl: BASE, headers: HEADERS })
+    host.secrets.values.clear()
+    await connectRemote(BASE, null, { headers: HEADERS })
+    await saveProfile({ id, baseUrl: BASE })
+    assert.equal(activeRemote()!.profileId, id)
+    await activeRemote()!.client.listNotes()
+    assert.ok(host.http.requests.every(passes))
+  })
+
+  it('a blank label names the server, and none at all keeps the one it has', async () => {
+    const { id } = await saveProfile({ name: 'Home', baseUrl: BASE, vaultPath: '/srv/notes/' })
+    assert.equal((await saveProfile({ id, baseUrl: BASE })).name, 'Home')
+    assert.equal((await saveProfile({ id, name: '', baseUrl: BASE })).name, 'notes (notes.example.test)')
   })
 
   it('says so when this device no longer has them, instead of connecting without', async () => {
