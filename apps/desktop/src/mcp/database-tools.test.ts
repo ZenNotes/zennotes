@@ -675,6 +675,14 @@ describe('record links and linked totals', () => {
     expect(page).not.toContain('m1')
   })
 
+  it('stay named on a page edited by a client that cannot see them', async () => {
+    const all = await connect()
+    const made = await ok(all, 'create_record', { database: 'Work', values: { Name: 'Shop', Steps: ['m1', 'm2'] }, page: true })
+    const client = await connect({ access: 'write', allow: ['Projects'] })
+    await ok(client, 'update_record', { database: 'Work', id: made.id, values: { Name: 'Store' } })
+    expect(await read(`${DB}/Shop.md`)).toContain('Steps: Design, Build')
+  })
+
   it('will not link to a record whose id is not saved yet', async () => {
     await write({ [`${TARGET}/data.csv`]: 'id,Name,Cost,Due\n,Design,100,\n' })
     const client = await connect()

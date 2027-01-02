@@ -85,10 +85,11 @@ describe('the loaded databases', () => {
     expect(withDatabase(all, M, milestones())[other.path]).toBe(other)
   })
 
-  it('name the ones whose links could not be read, but not those only linked to', () => {
+  it('name the ones whose links could not be read, those only linked to for their totals', () => {
     expect(withUnreadLinks({ [P]: projects() })).toEqual([P])
     expect(withUnreadLinks({ [P]: projects(), [M]: milestones() })).toEqual([])
-    expect(withUnreadLinks({ [P]: { ...projects(), linkedOnly: true } })).toEqual([])
+    expect(withUnreadLinks({ [P]: { ...projects(), linkedOnly: true } })).toEqual([P])
+    expect(withUnreadLinks({ [P]: { ...projects([LINKS]), linkedOnly: true } })).toEqual([])
   })
 
   it('follow a linked folder that was renamed, and keep a link to one that is gone', () => {
@@ -190,5 +191,43 @@ describe('a Linked total', () => {
     expect(totalProblem(projects(), { ...COST, rollup: { relation: 'gone', total: 'count' } }, links)).toBe('The link column this total reads is gone')
     expect(totalProblem(projects(), { ...COST, rollup: { relation: 'links', field: 'gone', total: 'sum' } }, links)).toBe('The field this total reads is gone')
     expect(totalProblem(projects(), COST, () => 'missing')).toBe('Milestones is not in this vault')
+  })
+})
+
+describe('setting a field up again', () => {
+  const links = (docs: DatabaseDoc[]) => linkedDatabasesFrom(Object.fromEntries(docs.map((d) => [d.path, d])))
+
+  it('keeps the records of a link whose database was gone', () => {
+    const lost = projects([{ ...LINKS, relation: { database: 'Gone.base', key: 'x' } }])
+    const result = linkFieldTo(lost, 'links', milestones(), links([lost, milestones()]))!
+    expect(result.unmatched).toEqual([])
+    expect(cell(result.doc, 'p1', 'links')).toBe('m1 m2')
+  })
+
+  it('links a column of row ids, and prefers a title', () => {
+    const text = projects([{ id: 'links', name: 'Milestones', type: 'text' }])
+    const result = linkFieldTo(text, 'links', milestones(), links([milestones()]))!
+    expect(cell(result.doc, 'p1', 'links')).toBe('m1 m2')
+    const named = { ...milestones(), rows: [...milestones().rows, { id: 'm9', cells: { id: 'm9', name: 'm1 m2' } }] }
+    expect(cell(linkFieldTo(text, 'links', named, links([named]))!.doc, 'p1', 'links')).toBe('m9')
+  })
+
+  it('looks titles up once for a long table', () => {
+    const many = (path: string, key: string) =>
+      database(path, [{ id: key, name: key, type: 'text' }], Array.from({ length: 10_000 }, (_, i) => ({ id: `r${i}`, [key]: `Name ${i}` })))
+    const target = many(M, 'name')
+    const start = performance.now()
+    expect(linkFieldTo(many(P, 'links'), 'links', target, links([target]))!.unmatched).toEqual([])
+    // It took over two seconds looking through every record for each name.
+    expect(performance.now() - start).toBeLessThan(1000)
+  })
+
+  it('gives a count back no currency, and keeps a format someone chose', () => {
+    const all = links([milestones()])
+    const sum = totalField(projects([LINKS, { id: 'total', name: 'T', type: 'number' }]), 'total', COST.rollup!, all)
+    expect(sum.fields[3].format).toEqual({ number: 'currency', currency: 'EUR' })
+    expect(totalField(sum, 'total', { relation: 'links', total: 'count' }, all).fields[3].format).toBeUndefined()
+    const chosen = { ...sum, fields: sum.fields.map((f) => (f.id === 'total' ? { ...f, format: { number: 'percent' as const } } : f)) }
+    expect(totalField(chosen, 'total', { relation: 'links', total: 'count' }, all).fields[3].format).toEqual({ number: 'percent' })
   })
 })

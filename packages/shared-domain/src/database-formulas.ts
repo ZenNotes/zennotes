@@ -30,6 +30,9 @@ const MAX_DEPTH = 64
 const MAX_STEPS = 200
 /** The same across the columns that formulas read from each other. */
 const MAX_NESTING = 1000
+/** How deep a linked total may still start. Beyond it the chain is taken up
+ *  again from there, so what rows say of each other has no limit of its own. */
+const MAX_TOTAL_NESTING = 500
 /** The longest text a formula makes, which is what a spreadsheet cell holds. */
 const MAX_TEXT = 32_767
 
@@ -1021,7 +1024,16 @@ class Session {
   }
 }
 
+/** A chain of linked totals too long to follow in one go: each row of a ledger that
+ *  links to the row before it. The cell it stopped at is worked out first. */
+class TooDeep extends Error {
+  constructor(readonly at: Calculation, readonly field: DbField, readonly row: number) {
+    super()
+  }
+}
+
 class Calculation {
+  private readonly linked = new Map<string, string[][]>()
   private readonly fields = new Map<string, DbField>()
   private readonly done = new Map<string, Scalar[]>()
   private readonly running = new Set<string>()
@@ -1038,24 +1050,54 @@ class Calculation {
     for (const field of doc.fields) this.fields.set(field.id, field)
   }
 
+  /** `cell`, however long the chain it ends. */
+  result(field: DbField, row: number): Scalar {
+    const waiting: TooDeep[] = [new TooDeep(this, field, row)]
+    for (;;) {
+      const next = waiting[waiting.length - 1]
+      try {
+        const value = next.at.cell(next.field, next.row)
+        waiting.pop()
+        if (waiting.length === 0) return value
+      } catch (stop) {
+        if (!(stop instanceof TooDeep)) throw stop
+        if (waiting.some((w) => w.at === stop.at && w.field === stop.field && w.row === stop.row)) {
+          stop.at.settle(stop.field, stop.row, this.circle())
+        } else waiting.push(stop)
+      }
+    }
+  }
+
+  private settle(field: DbField, row: number, value: Scalar): Scalar {
+    let column = this.done.get(field.id)
+    if (!column) this.done.set(field.id, (column = []))
+    return (column[row] = value)
+  }
+
   cell(field: DbField, row: number): Scalar {
     const { id: rowId, cells } = this.doc.rows[row]
     const formula = takesFormulas(this.doc, field) ? cellFormula(field, rowId) : null
     if (formula === null && field.type !== 'rollup') return readCell(field, cells[field.id] ?? '')
-    let column = this.done.get(field.id)
-    if (!column) this.done.set(field.id, (column = []))
-    if (row in column) return column[row]
+    const column = this.done.get(field.id)
+    if (column && row in column) return column[row]
     const key = `${row}|${field.id}`
     if (this.running.has(key)) return this.circle()
+    if (formula === null && this.session.nesting >= MAX_TOTAL_NESTING) throw new TooDeep(this, field, row)
     this.running.add(key)
-    let value: Scalar
-    if (formula === null) value = this.linkedTotal(field, row)
-    else {
+    try {
+      if (formula === null) return this.settle(field, row, this.linkedTotal(field, row))
       const node = this.parse(formula)
-      value = node ? one(this.evaluate(node, row, false)) : fail('#ERROR!')
+      return this.settle(field, row, node ? one(this.evaluate(node, row, false)) : fail('#ERROR!'))
+    } finally {
+      this.running.delete(key)
     }
-    this.running.delete(key)
-    return (column[row] = value)
+  }
+
+  /** The rows a `relation` cell names, read once for all the totals over it. */
+  private linksOf(relation: DbField, row: number): string[] {
+    let rows = this.linked.get(relation.id)
+    if (!rows) this.linked.set(relation.id, (rows = []))
+    return (rows[row] ??= splitRecordLinks(this.doc.rows[row].cells[relation.id] ?? ''))
   }
 
   /** A `rollup` cell: one total over the rows this row links to. */
@@ -1069,13 +1111,20 @@ class Calculation {
     // Out of reach is not gone: the last result stands until it can be read.
     if (target === undefined) return readCell(field, cells[field.id] ?? '')
     if (target === 'missing') return fail('#REF!')
-    if (this.session.nesting >= MAX_NESTING) return fail('#ERROR!')
     this.session.nesting++
     try {
-      return target.totalRows(rollup.total, rollup.field, splitRecordLinks(cells[relation.id] ?? ''))
+      return target.totalRows(rollup.total, rollup.field, this.linksOf(relation, row))
     } finally {
       this.session.nesting--
     }
+  }
+
+  /** A cell as its column holds it: a date column shows a formula's 20798 as a
+   *  day, and its latest is a day too. */
+  private held(field: DbField, row: number): Scalar {
+    const value = this.cell(field, row)
+    if (isFailure(value) || field.type === 'rollup' || cellFormula(field, this.doc.rows[row].id) === null) return value
+    return readCell(field, writeCell(field, value))
   }
 
   private totalRows(total: DbTotal, fieldId: string | undefined, ids: string[]): Scalar {
@@ -1084,12 +1133,13 @@ class Calculation {
     if (total === 'count') return rows.length
     const field = fieldId === undefined ? undefined : this.fields.get(fieldId)
     if (!field) return fail('#REF!')
-    const values = rows.map((row) => this.cell(field, row))
+    const values = rows.map((row) => this.held(field, row))
     const numbers = numbersIn([values])
     if (!Array.isArray(numbers)) return numbers
-    if (total === 'sum') return finite(sum(numbers))
+    const added = total === 'sum' || total === 'average' ? numbers.reduce(addNumbers, 0) : 0
+    if (total === 'sum') return finite(added)
     if (numbers.length === 0) return null
-    if (total === 'average') return finite(sum(numbers) / numbers.length)
+    if (total === 'average') return finite(added / numbers.length)
     const result = largest(numbers, total === 'max' ? 1 : -1)
     return onlyDays([values]) ? { day: result } : result
   }
@@ -1115,8 +1165,11 @@ class Calculation {
       // call deeper for every row.
       if (this.collecting.has(field.id)) return [this.circle()]
       this.collecting.add(field.id)
-      values = this.doc.rows.map((_, row) => this.cell(field, row))
-      this.collecting.delete(field.id)
+      try {
+        values = this.doc.rows.map((_, row) => this.cell(field, row))
+      } finally {
+        this.collecting.delete(field.id)
+      }
       this.columns.set(field.id, values)
     }
     return values
@@ -1273,7 +1326,7 @@ export function recalcDatabase(
     let cells = row.cells
     for (const field of fields) {
       if (field.type !== 'rollup' && cellFormula(field, row.id) === null) continue
-      const text = writeCell(field, calculation.cell(field, index))
+      const text = writeCell(field, calculation.result(field, index))
       if ((cells[field.id] ?? '') === text) continue
       if (cells === row.cells) cells = { ...cells }
       cells[field.id] = text

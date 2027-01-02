@@ -158,6 +158,16 @@
       "name": "two rows with one id: the first is the one linked to",
       "databases": {"Projects.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"name","name":"name","type":"text"},{"id":"ms","name":"ms","type":"relation","relation":{"database":"Milestones.base","key":"id"}},{"id":"n","name":"n","type":"rollup","rollup":{"relation":"ms","total":"count"}},{"id":"x","name":"x","type":"rollup","rollup":{"relation":"ms","field":"c","total":"sum"}}],"rows":[{"id":"p1","cells":{"id":"p1","name":"P","ms":"m1"}}]},"Milestones.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"name","name":"name","type":"text"},{"id":"c","name":"c","type":"number"}],"rows":[{"id":"m1","cells":{"id":"m1","name":"M","c":"1"}},{"id":"m1","cells":{"id":"m1","name":"M copied","c":"10"}}]}},
       "results": {"Projects.base/data.csv":[{"n":"1","x":"1"}]}
+    },
+    {
+      "name": "a date worked out by a formula is totalled as the date its column shows",
+      "databases": {"Work/Projects.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"links","name":"links","type":"relation","relation":{"database":"Work/Milestones.base","key":"id"}},{"id":"min","name":"min","type":"rollup","rollup":{"relation":"links","field":"due","total":"min"}},{"id":"max","name":"max","type":"rollup","rollup":{"relation":"links","field":"due","total":"max"}}],"rows":[{"id":"p1","cells":{"id":"p1","links":"m1 m2"}}]},"Work/Milestones.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"start","name":"start","type":"date"},{"id":"due","name":"due","type":"date","formula":"=ROUND({@start}+7,0)"}],"rows":[{"id":"m1","cells":{"id":"m1","start":"2026-12-04"}},{"id":"m2","cells":{"id":"m2","start":"2026-12-20"}}]}},
+      "results": {"Work/Projects.base/data.csv":[{"min":"2026-12-11","max":"2026-12-27"}]}
+    },
+    {
+      "name": "amounts that cancel out leave nothing behind",
+      "databases": {"Work/Projects.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"links","name":"links","type":"relation","relation":{"database":"Work/Milestones.base","key":"id"}},{"id":"sum","name":"sum","type":"rollup","rollup":{"relation":"links","field":"cost","total":"sum"}},{"id":"avg","name":"avg","type":"rollup","rollup":{"relation":"links","field":"cost","total":"average"}}],"rows":[{"id":"p1","cells":{"id":"p1","links":"m1 m2 m3"}}]},"Work/Milestones.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"cost","name":"cost","type":"number"}],"rows":[{"id":"m1","cells":{"id":"m1","cost":"1200.10"}},{"id":"m2","cells":{"id":"m2","cost":"-1000.05"}},{"id":"m3","cells":{"id":"m3","cost":"-200.05"}}]}},
+      "results": {"Work/Projects.base/data.csv":[{"sum":"0","avg":"0"}]}
     }
   ]
 }

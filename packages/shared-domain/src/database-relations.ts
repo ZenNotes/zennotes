@@ -184,32 +184,46 @@ export type CellText = (field: DbField, cell: string) => string
 /** `relationText`, each cell worked out once: a sort asks for the same one many
  *  times over. */
 export function linkedCellText(links: LinkedDatabases): CellText {
-  const known = new Map<string, string>()
+  const known = new Map<DbField, Map<string, string>>()
   return (field, cell) => {
     if (field.type !== 'relation' || cell === '') return cell
-    const key = `${field.id}|${cell}`
-    let text = known.get(key)
-    if (text === undefined) known.set(key, (text = relationText(field, cell, links)))
+    let texts = known.get(field)
+    if (!texts) known.set(field, (texts = new Map()))
+    let text = texts.get(cell)
+    if (text === undefined) texts.set(cell, (text = relationText(field, cell, links)))
     return text
   }
 }
 
-/** The records called `title`. Capitals decide only between two that differ in
- *  nothing else. */
-export function recordsTitled(target: DatabaseDoc, title: string, links?: LinkedDatabases): DbRow[] {
-  const wanted = title.trim()
-  if (!wanted) return []
-  const named = target.rows.map((row) => ({ row, title: plainRecordTitle(target, row, links) }))
-  const exact = named.filter((entry) => entry.title === wanted)
-  const found = exact.length > 0 ? exact : named.filter((entry) => entry.title.toLowerCase() === wanted.toLowerCase())
-  return found.map((entry) => entry.row)
+/** Finds the records of a title, for many titles at once. Capitals decide only
+ *  between two that differ in nothing else. A row whose id belongs to one before
+ *  it is left out: a link to it would find the other. */
+export function recordsByTitle(target: DatabaseDoc, links?: LinkedDatabases): (title: string) => DbRow[] {
+  const index = rowsById(target.rows)
+  const exact = new Map<string, DbRow[]>()
+  const loose = new Map<string, DbRow[]>()
+  const add = (to: Map<string, DbRow[]>, key: string, row: DbRow): void => {
+    const rows = to.get(key)
+    if (rows) rows.push(row)
+    else to.set(key, [row])
+  }
+  target.rows.forEach((row, i) => {
+    const title = plainRecordTitle(target, row, links)
+    if (!title || index.get(row.id) !== i) return
+    add(exact, title, row)
+    add(loose, title.toLowerCase(), row)
+  })
+  return (title) => {
+    const wanted = title.trim()
+    return exact.get(wanted) ?? loose.get(wanted.toLowerCase()) ?? []
+  }
 }
 
 /** The records `ref` can mean, by id first and then by title. One is an answer;
  *  none or several are for whoever asked to explain. */
 export function recordsMeant(target: DatabaseDoc, ref: string, links?: LinkedDatabases): DbRow[] {
   const at = rowsById(target.rows).get(ref)
-  return at === undefined ? recordsTitled(target, ref, links) : [target.rows[at]]
+  return at === undefined ? recordsByTitle(target, links)(ref) : [target.rows[at]]
 }
 
 /**
@@ -293,7 +307,7 @@ export async function findLinkedDatabases(doc: DatabaseDoc, reader: LinkTargetRe
         continue
       }
       const all = await list()
-      const elsewhere = relation.key ? await databaseKeyed(relation.key, doc.path, all, schema) : null
+      const elsewhere = relation.key ? await databaseKeyed(relation.key, all, schema) : null
       if (elsewhere) {
         moved = true
         fields.push({ ...field, relation: { ...field.relation!, database: formDirFromCsvPath(elsewhere)! } })
@@ -317,11 +331,10 @@ export async function findLinkedDatabases(doc: DatabaseDoc, reader: LinkTargetRe
 }
 
 /** The one database whose id field is `key`. Two are a copied folder, and no
- *  guess between them is safe, except that a database linking out of itself to
- *  a copy of itself means the other one. */
+ *  guess between them is safe, not even where one is the database that links:
+ *  it may have meant itself or its copy. */
 async function databaseKeyed(
   key: string,
-  ownPath: string,
   all: DatabaseSummary[],
   schema: (csvPath: string) => Promise<DatabaseSidecar | null>
 ): Promise<string | null> {
@@ -329,8 +342,7 @@ async function databaseKeyed(
   const keyed = await Promise.all(
     paths.map((path) => schema(path).then((found) => found?.idFieldId === key, () => false))
   )
-  let matches = paths.filter((_, i) => keyed[i])
-  if (matches.length > 1) matches = matches.filter((path) => path !== ownPath)
+  const matches = paths.filter((_, i) => keyed[i])
   return matches.length === 1 ? matches[0] : null
 }
 

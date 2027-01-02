@@ -195,6 +195,8 @@ A `relation` field (Record links in the app) names the database it links to, and
 - `count` counts the linked records that exist. The others read `rollup.field`; `min` and
   `max` of a date field answer with a date.
 - An id that no row has stays in the cell and counts for nothing.
+- A record's page mirrors a link as the linked records' titles. Whoever can read the page
+  can read them, also an assistant whose folder scope leaves the linked database out.
 - `data.csv` holds the result. The app works it out again as it opens the database, and
   saves it with the next change made to that database, so changing a linked record never
   rewrites the files of the databases that total it. Another program may read the older

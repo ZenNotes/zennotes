@@ -10,7 +10,7 @@ import {
   linkedDatabasesFrom,
   linkedRecords,
   loadLinkedDatabases,
-  recordsTitled,
+  recordsByTitle,
   relationOf,
   rollupOf
 } from './database-relations'
@@ -69,9 +69,14 @@ describe('a field that links to records', () => {
   })
 
   it('finds records by title, capitals only between two that differ in nothing else', () => {
-    expect(recordsTitled(milestones, ' design ').map((r) => r.id)).toEqual(['m4'])
-    expect(recordsTitled(milestones, 'DESIGN').map((r) => r.id)).toEqual(['m1', 'm4'])
-    expect(recordsTitled(milestones, '')).toEqual([])
+    expect(recordsByTitle(milestones)(' design ').map((r) => r.id)).toEqual(['m4'])
+    expect(recordsByTitle(milestones)('DESIGN').map((r) => r.id)).toEqual(['m1', 'm4'])
+    expect(recordsByTitle(milestones)('')).toEqual([])
+  })
+
+  it('never answers with a row whose id finds another', () => {
+    const twice = { ...milestones, rows: [...milestones.rows, { id: 'm1', cells: { mk: 'm1', name: 'Copied' } }] }
+    expect(recordsByTitle(twice)('Copied')).toEqual([])
   })
 
   it('filters and sorts by title, and calls a broken link a link', () => {
@@ -93,6 +98,32 @@ describe('a field that links to records', () => {
 })
 
 describe('working totals out', () => {
+  // A ledger: each row links to the one before it and adds its own amount.
+  const ledger = (n: number, newestFirst: boolean, balance = '={@amt}+{@before}'): DatabaseDoc => {
+    const rows = Array.from({ length: n }, (_, i) => ({ id: `r${i}`, amt: '1', prev: i ? `r${i - 1}` : '' }))
+    return database('Ledger.base', 'lk', [
+      field('amt', 'number'),
+      field('prev', 'relation', { relation: { database: 'Ledger.base', key: 'lk' } }),
+      field('before', 'rollup', { rollup: { relation: 'prev', field: 'bal', total: 'sum' } }),
+      field('bal', 'number', { formula: balance })
+    ], newestFirst ? rows.reverse() : rows)
+  }
+  const worked = (doc: DatabaseDoc): DatabaseDoc => recalcDatabase(doc, new Date(), linkedDatabasesFrom({ [doc.path]: doc }))
+
+  it.each([false, true])('follows a chain of rows however long, newest first: %s', (newestFirst) => {
+    for (const balance of ['={@amt}+{@before}', '=IFERROR(SUM({@before},1),0)']) {
+      const doc = worked(ledger(3000, newestFirst, balance))
+      expect(doc.rows.find((r) => r.id === 'r2999')!.cells.bal).toBe('3000')
+      expect(doc.rows.find((r) => r.id === 'r400')!.cells.bal).toBe('401')
+    }
+  })
+
+  it('ends a circle of rows too long to walk in one go', () => {
+    const doc = ledger(1700, true)
+    const round = { ...doc, rows: doc.rows.map((r) => (r.id === 'r0' ? { ...r, cells: { ...r.cells, prev: 'r1699' } } : r)) }
+    expect(new Set(worked(round).rows.map((r) => r.cells.bal))).toEqual(new Set(['#CIRC!']))
+  })
+
   it('leaves them alone where no other database is at hand, as the writers do', () => {
     const stale = { ...projects, rows: [{ id: 'p1', cells: { pk: 'p1', name: 'W', ms: 'm1', sum: '99' } }] }
     expect(recalcDatabase(stale)).toBe(stale)
@@ -162,6 +193,12 @@ describe('finding a database that moved', () => {
     const doc = await findLinkedDatabases(projects, reader({ 'A.base/data.csv': 'mk', 'B.base/data.csv': 'mk' }))
     expect(target(doc)).toBe('Milestones.base')
     expect(doc.linksMissing).toEqual(['Milestones.base'])
+  })
+  it('does not take a database that links to itself to its copy', async () => {
+    const self = { ...projects, path: 'Journal.base/data.csv', idFieldId: 'mk' }
+    const doc = await findLinkedDatabases(self, reader({ 'Journal.base/data.csv': 'mk', 'Notes copy.base/data.csv': 'mk' }))
+    expect(target(doc)).toBe('Milestones.base')
+    expect(target(await findLinkedDatabases(self, reader({ 'Journal.base/data.csv': 'mk' })))).toBe('Journal.base')
   })
   it('keeps to the path when the schema there was made again', async () => {
     const doc = await findLinkedDatabases(projects, reader({ 'Milestones.base/data.csv': 'new' }))

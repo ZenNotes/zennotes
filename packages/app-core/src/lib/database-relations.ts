@@ -15,10 +15,12 @@ import {
   linkedCsvPaths,
   linkedDatabasesFrom,
   linkedRecords,
-  recordsTitled,
+  recordsByTitle,
   relationOf,
   relationTo,
   rollupOf,
+  rowsById,
+  splitRecordLinks,
   type LinkedDatabases
 } from '@shared/database-relations'
 import { joinNoteLinks, noteLinkTitle, splitMultiSelect, splitNoteLinks } from '@shared/database-transforms'
@@ -31,12 +33,12 @@ type Databases = Record<string, DatabaseDoc>
 // The store's record of databases
 // ---------------------------------------------------------------------------
 
-/** The loaded databases whose totals read `csvPath`, however far off. */
-function dependentsOf(databases: Databases, csvPath: string): string[] {
+/** The loaded databases whose totals read one of `changed`, however far off. */
+function dependentsOf(databases: Databases, changed: string[]): string[] {
+  const reached = new Set(changed)
   const needs = Object.entries(databases)
-    .filter(([path, doc]) => path !== csvPath && doc.fields.some((field) => field.type === 'rollup'))
+    .filter(([path, doc]) => !reached.has(path) && doc.fields.some((field) => field.type === 'rollup'))
     .map(([path, doc]) => ({ path, reads: linkedCsvPaths(doc, true) }))
-  const reached = new Set([csvPath])
   for (let grew = true; grew; ) {
     grew = false
     for (const { path, reads } of needs) {
@@ -45,24 +47,35 @@ function dependentsOf(databases: Databases, csvPath: string): string[] {
       grew = true
     }
   }
-  reached.delete(csvPath)
-  return [...reached]
+  return [...reached].filter((path) => !changed.includes(path))
 }
 
 /**
  * Put a database in the record, worked out, and work out again every loaded one
  * that totals it. Only in memory: a database is written when it is changed
  * itself, or one edit would rewrite the files of every database that reads it.
- * `settled` = nothing a result depends on has changed.
+ * `settled` = nothing a result depends on has changed. `linked` were read with
+ * it, for which others may have been waiting too.
  */
-export function withDatabase(databases: Databases, csvPath: string, doc: DatabaseDoc, settled = false): Databases {
-  const next: Databases = { ...databases, [csvPath]: doc }
+export function withDatabase(databases: Databases, csvPath: string, doc: DatabaseDoc, settled = false, linked: Databases = {}): Databases {
+  const next: Databases = { ...linked, ...databases, [csvPath]: doc }
   if (settled) return next
   const now = new Date()
   const links = linkedDatabasesFrom(next)
   next[csvPath] = recalcDatabase(doc, now, links)
-  for (const path of dependentsOf(next, csvPath)) next[path] = recalcDatabase(next[path], now, links)
+  const changed = [csvPath, ...Object.keys(linked).filter((path) => path !== csvPath && !databases[path])]
+  for (const path of dependentsOf(next, changed)) next[path] = recalcDatabase(next[path], now, links)
   return next
+}
+
+/** Whether opening a database leaves every result as it is: it has none that
+ *  reach out, and no loaded one waited for it. */
+export function opensSettled(databases: Databases, csvPath: string, doc: DatabaseDoc): boolean {
+  return (
+    !databases[csvPath] &&
+    !doc.fields.some((field) => field.type === 'relation' || field.type === 'rollup') &&
+    !Object.values(databases).some((other) => linkedCsvPaths(other).includes(csvPath))
+  )
 }
 
 /** What is saved with the next write is no longer pending on the doc. */
@@ -101,7 +114,7 @@ export function withMovedLinks(doc: DatabaseDoc, rewrite: (database: string) => 
  *  vault, or did not answer, when they were read. */
 export function withUnreadLinks(databases: Databases): string[] {
   return Object.entries(databases)
-    .filter(([, doc]) => !doc.linkedOnly && linkedCsvPaths(doc).some((path) => !databases[path]))
+    .filter(([, doc]) => linkedCsvPaths(doc, doc.linkedOnly).some((path) => !databases[path]))
     .map(([path]) => path)
 }
 
@@ -125,7 +138,8 @@ function plainField(field: DbField, type: FieldType): DbField {
   return { ...rest, type }
 }
 
-/** The names a cell holds, as its type writes several. */
+/** The names a cell holds, as its type writes several. A linked record that
+ *  cannot be found is named by its id. */
 function namesIn(field: DbField, cell: string, links: LinkedDatabases): string[] {
   if (cell.trim() === '') return []
   switch (field.type) {
@@ -143,8 +157,9 @@ function namesIn(field: DbField, cell: string, links: LinkedDatabases): string[]
 
 /**
  * Turn a field into Record links to `target`. Text that names one record there
- * becomes a link to it. `unmatched` is what names none, or several, and is
- * cleared: the caller asks first, since a database has no undo.
+ * becomes a link to it, and so do row ids: a link whose database was gone keeps
+ * its records when the right one is chosen. `unmatched` is what names none, or
+ * several, and is cleared: the caller asks first, since a database has no undo.
  */
 export function linkFieldTo(
   doc: DatabaseDoc,
@@ -160,18 +175,24 @@ export function linkFieldTo(
     return { doc: withField(doc, fieldId, (f) => ({ ...f, relation })), unmatched: [] }
   }
   const unmatched = new Set<string>()
-  const known = new Map<string, string | null>()
+  const known = new Map<string, string[] | null>()
+  const titled = recordsByTitle(target, links)
+  const byId = rowsById(target.rows)
+  const idsFor = (name: string): string[] | null => {
+    const found = titled(name)
+    if (found.length > 0) return found.length === 1 ? [found[0].id] : null
+    if (byId.has(name)) return [name]
+    const ids = splitRecordLinks(name)
+    return ids.length > 0 && ids.every((id) => byId.has(id)) ? ids : null
+  }
   const cells = new Map<string, string>()
   for (const row of doc.rows) {
     const ids: string[] = []
     for (const name of namesIn(field, row.cells[fieldId] ?? '', links)) {
-      let id = known.get(name)
-      if (id === undefined) {
-        const found = recordsTitled(target, name, links)
-        known.set(name, (id = found.length === 1 ? found[0].id : null))
-      }
-      if (id === null) unmatched.add(name)
-      else ids.push(id)
+      let found = known.get(name)
+      if (found === undefined) known.set(name, (found = idsFor(name)))
+      if (found === null) unmatched.add(name)
+      else ids.push(...found)
     }
     cells.set(row.id, joinRecordLinks(ids))
   }
@@ -211,7 +232,8 @@ export function typedCells(doc: DatabaseDoc, field: DbField): number {
  *  with no number format of its own takes the one it adds up. */
 export function totalField(doc: DatabaseDoc, fieldId: string, rollup: DbRollup, links: LinkedDatabases): DatabaseDoc {
   const source = rollup.total === 'count' ? undefined : rollupSource({ ...doc }, rollup, links)
-  return withField(doc, fieldId, (field) => {
+  return withField(doc, fieldId, (before) => {
+    const field = withoutBorrowed(doc, before, links)
     const own = columnFormat(field)
     const { number, currency, decimals } = source ? columnFormat(source) : {}
     const format = { ...field.format, ...(number ? { number } : {}), ...(currency ? { currency } : {}), ...(decimals !== undefined ? { decimals } : {}) }
@@ -221,6 +243,20 @@ export function totalField(doc: DatabaseDoc, fieldId: string, rollup: DbRollup, 
       rollup
     }
   })
+}
+
+/** A total that is set up again gives back the format it took from the field it
+ *  added up until now: a count is not money. */
+function withoutBorrowed(doc: DatabaseDoc, field: DbField, links: LinkedDatabases): DbField {
+  const rollup = rollupOf(field)
+  const source = rollup && rollup.total !== 'count' ? rollupSource(doc, rollup, links) : undefined
+  if (!source || !field.format) return field
+  const theirs = columnFormat(source)
+  const mine = columnFormat(field)
+  if (mine.number !== theirs.number || mine.currency !== theirs.currency || mine.decimals !== theirs.decimals) return field
+  const { number: _n, currency: _c, decimals: _d, ...format } = field.format
+  const { format: _f, ...rest } = field
+  return Object.keys(format).length > 0 ? { ...rest, format } : rest
 }
 
 function rollupSource(doc: DatabaseDoc, rollup: DbRollup, links: LinkedDatabases): DbField | undefined {
@@ -271,7 +307,10 @@ export function totalInWords(doc: DatabaseDoc, field: DbField, links: LinkedData
   if (!rollup || !database) return 'Its link column is gone'
   if (rollup.total === 'count') return `Count of ${database}`
   const source = rollupSource(doc, rollup, links)
-  return `${TOTAL_WORDS[rollup.total]} of ${source?.name ?? 'a field that is gone'} in ${database}`
+  const path = relation ? linkedCsvPath(relation) : null
+  const target = path ? links(path) : undefined
+  const unnamed = target && target !== 'missing' ? 'a field that is gone' : 'a field'
+  return `${TOTAL_WORDS[rollup.total]} of ${source?.name ?? unnamed} in ${database}`
 }
 
 /** Why a total shows `#REF!`, which a formula's own explanation would not fit. */

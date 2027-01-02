@@ -53,19 +53,33 @@ function pageProperty(name: string, cell: string): string {
  * title field are omitted — the title is the page's `# heading`, so repeating
  * it as a `Name:` property would be redundant. Empty values render as a blank
  * `key:` rather than `key: ""`. Record links read as the records' titles, and as
- * the ids they are where `links` cannot name them.
+ * the ids they are where `links` cannot name them, unless `standing`, the page as
+ * it is, already has a line for the field: a writer that may not see the other
+ * database must not turn names it cannot read into ids.
  */
-export function composePageBody(doc: DatabaseDoc, row: DbRow, body: string, links?: LinkedDatabases): string {
+export function composePageBody(doc: DatabaseDoc, row: DbRow, body: string, links?: LinkedDatabases, standing?: string): string {
   const titleFieldId = doc.fields.find((f) => f.id !== doc.idFieldId)?.id
   const lines = ['---']
   for (const f of doc.fields) {
     if (f.id === doc.idFieldId || f.id === titleFieldId) continue
     const cell = row.cells[f.id] ?? ''
-    const v = (f.type === 'relation' && links && relationText(f, cell, links)) || cell
+    const named = f.type === 'relation' && links ? relationText(f, cell, links) : ''
+    const kept = f.type === 'relation' && cell && !named && standing ? frontmatterLine(standing, f.name) : undefined
+    if (kept) {
+      lines.push(kept)
+      continue
+    }
+    const v = named || cell
     lines.push(v ? `${f.name}: ${pageProperty(f.name, v)}` : `${f.name}:`)
   }
   lines.push('---')
   return `${lines.join('\n')}\n${body.replace(/^\n+/, '')}`
+}
+
+function frontmatterLine(text: string, name: string): string | undefined {
+  const lines = text.split(/\r?\n/)
+  const end = lines[0] === '---' ? lines.indexOf('---', 1) : -1
+  return lines.slice(1, Math.max(end, 1)).find((line) => line.startsWith(`${name}: `))
 }
 
 /**

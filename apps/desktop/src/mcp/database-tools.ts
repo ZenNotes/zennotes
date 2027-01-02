@@ -523,7 +523,7 @@ export async function mirrorPage(
   page: string,
   links: LinkedDatabases,
   compose: (text: string) => string | null = (text) =>
-    composePageBody(doc, row, parseFrontmatter(text).body, links)
+    composePageBody(doc, row, parseFrontmatter(text).body, links, text)
 ): Promise<boolean> {
   if (!access.writablePage(page) || leavesFolder(page)) return false
   return await pageTurn(backend, page, async () => {

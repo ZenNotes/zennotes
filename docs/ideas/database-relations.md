@@ -88,10 +88,17 @@ Finding the target:
    is a target renamed or moved, in the app, in a file manager or by sync. The
    field is corrected in memory and the correction is saved with the next change.
    Two matches (a copied folder, or a schema written by hand with `"f-id"`) are no
-   match: guessing would link to the wrong records.
+   match: guessing would link to the wrong records. That holds for a database that
+   links to itself and has a copy too.
 3. Otherwise, whatever is at `database`. A target whose `schema.json` was deleted
-   and made again has a new key and the same row ids.
+   and made again has a new key and the same row ids. The app stores that new key
+   with the next record picked, so the new links do not go back to the old database
+   if it returns. The MCP tools do not store it yet.
 4. Otherwise it is missing.
+
+One limit: with a single copy of a database in the vault, trashing the original
+looks the same as renaming it, so the links move to the copy. The ids stay valid,
+and choosing the original again after restoring it puts the field back.
 
 | The target is | The cell shows | On disk |
 | --- | --- | --- |
@@ -146,7 +153,8 @@ Rules, which a shared fixture file will pin down for every program:
 - Text in the other field is skipped, as SUM skips it. An error there is the answer
   here.
 - With nothing linked, count and sum are `0`, and average, min and max are empty.
-- Min and max of dates give a date.
+- Min and max of dates give a date, also of dates a formula works out.
+- Amounts that cancel out give `0`, with no leftover from binary fractions.
 - A missing database, link field or target field gives `#REF!`.
 
 ### Circles
@@ -156,6 +164,11 @@ one at a time, each database once, so what matters is whether a **cell** depends
 itself, not whether two databases point at each other. A `Tasks` database whose
 tasks link to subtasks can total the subtasks' totals. A cell that does depend on
 itself answers `#CIRC!`, as in formulas today.
+
+A chain of linked totals, such as a ledger where each row adds to the one before it,
+has no limit of its own: past 500 deep it is taken up again from there. Formulas that
+only read each other keep the limit they share with the Go programs, which need the
+same rule for linked totals when they learn them.
 
 ### When results change, and when they are saved
 
@@ -184,7 +197,8 @@ is a line two devices can disagree on. The cost is that a program that reads
 Nothing loses data: field keys it does not know survive every program's save.
 
 A client given only some folders over MCP sees the ids of records it may not see,
-never their titles, and results as last saved.
+never their titles, and results as last saved. The exception is a record's page: the
+app writes the linked titles into it, and whoever can read the page reads them.
 
 ## Releasing it before the other programs know it
 
@@ -278,7 +292,7 @@ Waiting, each possible later without changing what is stored:
 
 There is no undo in a database, so nothing is lost without asking.
 
-- To Record links: text that matches one record's title becomes a link to it. Anything
+- To Record links: text that matches one record's title, or its id, becomes a link to it. Anything
   that matches none is listed in a confirmation before it is cleared.
 - From Record links: the cells become the titles they showed.
 - To Linked total: asks first when typed values would be replaced, as filling a column
