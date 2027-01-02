@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, it, vi } from 'vitest'
 import type { HttpTransportRequest, HttpTransportResponse } from './host'
-import { RemoteClient, RemoteRequestError } from './remote-client'
+import { RemoteClient, RemoteRequestError, normalizeBaseUrl } from './remote-client'
 import { RemoteVault } from './remote-vault'
 import { createPortableBridge } from './portable-bridge'
 import {
@@ -294,5 +294,16 @@ describe('a server saved without headers', () => {
     assert.equal(after!.authToken, 'made-up-token')
     await deleteProfile('old')
     assert.deepEqual(await listProfiles(), [])
+  })
+})
+
+describe('the address of a server', () => {
+  it('loses its trailing slashes, however many there are', () => {
+    assert.equal(normalizeBaseUrl(' notes.example.test/zen// '), 'http://notes.example.test/zen')
+    assert.equal(normalizeBaseUrl(BASE), BASE)
+    const long = `${BASE}/${'/'.repeat(200_000)}x`
+    const started = performance.now()
+    assert.equal(normalizeBaseUrl(long), long)
+    assert.ok(performance.now() - started < 1000, 'a long run of slashes is slow')
   })
 })

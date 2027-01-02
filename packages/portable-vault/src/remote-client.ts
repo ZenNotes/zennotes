@@ -177,7 +177,10 @@ function responseHeader(response: HttpResponse, name: string): string {
 export function normalizeBaseUrl(value: string): string {
   const trimmed = value.trim()
   const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`
-  return normalized.replace(/\/+$/, '')
+  // A loop and not /\/+$/, which is slow on a long run of slashes.
+  let end = normalized.length
+  while (normalized[end - 1] === '/') end -= 1
+  return normalized.slice(0, end)
 }
 
 export class RemoteClient {
