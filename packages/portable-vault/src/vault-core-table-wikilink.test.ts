@@ -59,7 +59,11 @@ describe('the note metadata cache', () => {
     assert.equal(await loaded({ version: 3, entries: { 'a.md': {} } }), 0)
   })
 
+  it('invalidates version 4 entries, which miss aliases in some YAML forms', async () => {
+    assert.equal(await loaded({ version: 4, entries: { 'a.md': {} } }), 0)
+  })
+
   it('keeps what this build wrote', async () => {
-    assert.equal(await loaded({ version: 4, entries: { 'a.md': {} } }), 1)
+    assert.equal(await loaded({ version: 5, entries: { 'a.md': {} } }), 1)
   })
 })

@@ -39,10 +39,16 @@ export function noteLinkTitle(target: string): string {
  * cell pasted from a Markdown table writes the separator as `\|`.
  */
 export function splitNoteLinks(cell: string): string[] {
-  const out: string[] = []
-  for (const m of cell.matchAll(/\[\[([^\]|]+?)(?:\\?\|[^\]]*)?\]\]/g)) {
+  return noteCellLinks(cell).map((link) => link.target)
+}
+
+/** The links of a note / noteMulti cell with the text each one shows, which is
+ *  null for a plain `[[target]]`. */
+export function noteCellLinks(cell: string): Array<{ target: string; label: string | null }> {
+  const out: Array<{ target: string; label: string | null }> = []
+  for (const m of cell.matchAll(/\[\[([^\]|]+?)(?:\\?\|([^\]]*))?\]\]/g)) {
     const target = m[1].trim()
-    if (target && target !== '\\') out.push(target)
+    if (target && target !== '\\') out.push({ target, label: m[2]?.trim() || null })
   }
   return out
 }

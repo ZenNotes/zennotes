@@ -12,6 +12,7 @@ import { resolveTemplateFolder } from '@shared/template-folder'
 import { useStore } from '../store'
 import {
   linkCandidates,
+  linkCandidateText,
   notesMatchingSource,
   type LinkCandidate
 } from '../lib/link-candidates'
@@ -22,6 +23,7 @@ export function useNoteSuggestions(
     enabled: boolean
     source?: SelectOptionsSource | null
     limit?: number
+    onePerNote?: boolean
   }
 ): LinkCandidate[] {
   const notes = useStore((s) => s.notes)
@@ -33,9 +35,10 @@ export function useNoteSuggestions(
       notes: notesMatchingSource(notes, opts.source, resolveTemplateFolder(vaultSettings)),
       vaultSettings: vaultSettings as VaultSettings | null,
       activePath,
-      limit: opts.limit ?? 8
+      limit: opts.limit ?? 8,
+      onePerNote: opts.onePerNote
     })
-  }, [query, notes, vaultSettings, activePath, opts.enabled, opts.source, opts.limit])
+  }, [query, notes, vaultSettings, activePath, opts.enabled, opts.source, opts.limit, opts.onePerNote])
 }
 
 /** Move an active index by delta across `length` rows, wrapping, -1 aware. */
@@ -58,8 +61,8 @@ export function NoteSuggestRows({
   items: LinkCandidate[]
   activeIndex: number
   onPick: (candidate: LinkCandidate) => void
-  /** Values rendered with a ✓ — matched against target (note fields) or
-   *  label (select fields store the plain title). */
+  /** Values rendered with a ✓, matched against the link's text (note fields:
+   *  `target` or `target|alias`) or the title (select fields store it plain). */
   checkedValues?: ReadonlySet<string>
   /** The `data-db-suggest-idx` base when rows sit under other entries. */
   indexOffset?: number
@@ -79,7 +82,7 @@ export function NoteSuggestRows({
         const active = idx === activeIndex
         return (
           <button
-            key={`${candidate.kind}:${candidate.target}`}
+            key={`${candidate.kind}:${linkCandidateText(candidate)}`}
             type="button"
             data-db-suggest-idx={idx}
             onMouseDown={(e) => e.preventDefault()}
@@ -95,7 +98,8 @@ export function NoteSuggestRows({
                 <span className="ml-2 text-2xs text-ink-400">{candidate.subtitle}</span>
               )}
             </span>
-            {(checkedValues?.has(candidate.target) || checkedValues?.has(candidate.label)) && (
+            {(checkedValues?.has(linkCandidateText(candidate)) ||
+              (candidate.kind === 'note' && checkedValues?.has(candidate.note.title) && !candidate.alias)) && (
               <span className="text-accent">✓</span>
             )}
           </button>

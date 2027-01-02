@@ -7,7 +7,7 @@
  */
 import { defaultGenId } from './database-csv'
 import { cellFormula, setCellFormula } from './database-formulas'
-import { yamlValue } from './frontmatter'
+import { yamlListItems, yamlValue } from './frontmatter'
 import { formDirFromCsvPath, type DatabaseDoc, type DbField, type DbRow, type DbView, type SelectOption } from './databases'
 
 export function fieldsById(doc: DatabaseDoc): Map<string, DbField> {
@@ -19,6 +19,29 @@ export function recordTitle(doc: DatabaseDoc, row: DbRow): string {
   const titleField = doc.fields.find((f) => f.id !== doc.idFieldId)
   const v = titleField ? (row.cells[titleField.id] ?? '').trim() : ''
   return v || 'Untitled'
+}
+
+const LIST_PROPERTIES = new Set(['aliases', 'alias', 'tags'])
+
+/**
+ * A cell as its property on the record's page. Frontmatter wants quotes around
+ * a link and brackets around a list, so people type them in the cell as well,
+ * and quoting that text again gave `"\"[[Sam]]\""` and `"[\"Sam\", \"Samwise\"]"`:
+ * doubled quotes, and aliases no reader could use. A cell of links drops the
+ * quotes it was typed with, and a list typed into `aliases` or `tags` is written
+ * as that list. The cell itself keeps its text. (#1219)
+ */
+function pageProperty(name: string, cell: string): string {
+  const value = cell.trim()
+  if (LIST_PROPERTIES.has(name.trim().toLowerCase()) && /^(?:\[(?!\[).*\]|["'].*)$/.test(value)) {
+    const items = yamlListItems(value)
+    return `[${items.map((item) => (/[,[\]{}]/.test(item) ? JSON.stringify(item) : yamlValue(item))).join(', ')}]`
+  }
+  const links = value.replace(/(["'])(\[\[[^\]\n]+\]\])\1/g, '$2')
+  if (links !== value && /^[\s,[\]]*$/.test(links.replace(/\[\[[^\]\n]+\]\]/g, ''))) {
+    return yamlValue(links.replace(/^\[(?=\s*\[\[)(.*\]\]\s*)\]$/, '$1').trim())
+  }
+  return yamlValue(cell)
 }
 
 /**
@@ -34,7 +57,7 @@ export function composePageBody(doc: DatabaseDoc, row: DbRow, body: string): str
   for (const f of doc.fields) {
     if (f.id === doc.idFieldId || f.id === titleFieldId) continue
     const v = row.cells[f.id] ?? ''
-    lines.push(v ? `${f.name}: ${yamlValue(v)}` : `${f.name}:`)
+    lines.push(v ? `${f.name}: ${pageProperty(f.name, v)}` : `${f.name}:`)
   }
   lines.push('---')
   return `${lines.join('\n')}\n${body.replace(/^\n+/, '')}`

@@ -298,6 +298,34 @@ describe('editing an existing link keeps its section and alias (#686)', () => {
     done()
   })
 
+  it('leaves the caret after a finished link, so writing continues (#1219)', async () => {
+    const { view, done } = editor('[[Courty]] is')
+    await pickNote(view, '[[Courty'.length, 'Courtyard')
+    expect(view.state.sliceDoc(view.state.selection.main.head)).toBe(' is')
+    done()
+  })
+
+  it('escapes the separator of an alias in a table row written as text', async () => {
+    const doc = '| a | b |\n| --- | --- |\n| [[Courty | x |'
+    const parent = document.createElement('div')
+    const view = new EditorView({
+      parent,
+      state: EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage })] })
+    })
+    await pickNote(view, doc.indexOf('Courty') + 'Courty'.length, 'Courtyard')
+    expect(view.state.doc.line(3).text).toBe('| [[Zen Garden\\|Courtyard]] | x |')
+    view.destroy()
+  })
+
+  it('@ writes the alias it was picked by', () => {
+    const { view, done } = editor('met @Courty')
+    const result = atNoteSource(new CompletionContext(view.state, 11, true))
+    const option = result!.options.find((o) => o.label === 'Courtyard')!
+    ;(option.apply as (v: EditorView, c: unknown, f: number, t: number) => void)(view, option, result!.from, 11)
+    expect(view.state.doc.toString()).toBe('met [[Zen Garden|Courtyard]]')
+    done()
+  })
+
   it('changing the note keeps #section|alias and replaces the whole old name', async () => {
     // The user has typed the new name over the old one; the caret sits at the
     // end of what they typed, with the section and alias still ahead.
@@ -385,11 +413,11 @@ describe('editing an existing link keeps its section and alias (#686)', () => {
     later.done()
   })
 
-  it('leaves the caret before an auto-paired ]] as before', async () => {
+  it('lands past an auto-paired ]], the same as when the pick closes the link (#1219)', async () => {
     const { view, done } = editor('[[Zen G]]')
     await pickNote(view, '[[Zen G'.length, 'Zen Garden')
     expect(view.state.doc.toString()).toBe('[[Zen Garden]]')
-    expect(view.state.selection.main.head).toBe('[[Zen Garden'.length)
+    expect(view.state.selection.main.head).toBe('[[Zen Garden]]'.length)
     done()
   })
 })

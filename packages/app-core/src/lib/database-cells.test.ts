@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { DatabaseDoc } from '@shared/databases'
-import { FRONTMATTER_BLOCK_RE, parseFrontmatterFields } from '@shared/frontmatter'
+import { FRONTMATTER_BLOCK_RE, frontmatterAliases, parseFrontmatterFields } from '@shared/frontmatter'
 import { parseFrontmatter } from '@shared/template-files'
 import {
   addRowInView,
@@ -105,6 +105,36 @@ describe('composePageBody — YAML-unsafe cell values (#500 groundwork)', () => 
     expect(page2.data.B).toBe('[[Project X]]')
     expect(page2.data.C).toBe('- agenda item')
     expect(page2.body).toBe('Body\n')
+  })
+})
+
+describe('composePageBody: quotes and brackets typed into a cell (#1219)', () => {
+  const property = (name: string, cell: string): string => {
+    const doc = makeDoc()
+    doc.fields = doc.fields.map((f) => (f.id === 'f_b' ? { ...f, name } : f))
+    const row = { id: 'r1', cells: { f_id: 'r1', f_a: 'Sam', f_b: cell } } as unknown as Parameters<typeof composePageBody>[1]
+    return composePageBody(doc, row, '').split('\n').find((line) => line.startsWith(name))!
+  }
+
+  it('does not quote a quoted link twice', () => {
+    expect(property('B', '"[[Sam]]"')).toBe('B: "[[Sam]]"')
+    expect(property('B', '"[[A|x]]", "[[B]]"')).toBe('B: "[[A|x]], [[B]]"')
+    expect(property('B', '["[[A]]", "[[B]]"]')).toBe('B: "[[A]], [[B]]"')
+  })
+
+  it('writes a list of aliases or tags as a list', () => {
+    expect(property('aliases', '["Sam", "Samwise"]')).toBe('aliases: [Sam, Samwise]')
+    expect(property('aliases', '[Sam, "Gamgee, Samwise"]')).toBe('aliases: [Sam, "Gamgee, Samwise"]')
+    expect(property('Aliases', '"Sam", "Samwise"')).toBe('Aliases: [Sam, Samwise]')
+    expect(property('tags', '["a", "b"]')).toBe('tags: [a, b]')
+    expect(frontmatterAliases(`---\n${property('aliases', '["Sam", "Gamgee, Samwise"]')}\n---\n`)).toEqual(['Sam', 'Gamgee, Samwise'])
+  })
+
+  it('leaves every other value as it was', () => {
+    expect(property('aliases', 'Sam, Samwise')).toBe('aliases: Sam, Samwise')
+    expect(property('B', '["a", "b"]')).toBe('B: ' + JSON.stringify('["a", "b"]'))
+    expect(property('B', 'he said "[[Sam]]"')).toBe('B: ' + JSON.stringify('he said "[[Sam]]"'))
+    expect(property('B', '[[A|"x"]] [[B]]')).toBe('B: ' + JSON.stringify('[[A|"x"]] [[B]]'))
   })
 })
 

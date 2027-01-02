@@ -20,6 +20,18 @@ export function closedLinkTail(state: EditorState, pos: number): string | null {
 }
 
 /**
+ * Where the target of a link a pick just filled in ends: inside the `]]` the
+ * pick closed, and before the `|alias` it wrote. A `#heading` goes there, and
+ * the display text starts there. `pos` is the caret the pick left behind.
+ */
+export function pickedTargetEnd(text: string, pos: number, alias?: string): number {
+  const inside = text.slice(pos - 2, pos) === ']]' ? pos - 2 : pos
+  if (!alias || !text.slice(0, inside).endsWith(`|${alias}`)) return inside
+  const bar = inside - alias.length - 1
+  return text[bar - 1] === '\\' ? bar - 1 : bar
+}
+
+/**
  * The edit that starts the display text of the wikilink a pick just filled in,
  * for the picker's `|` key (#804). `pos` is the caret the pick left behind:
  * past the `]]` when the pick closed the link itself, otherwise right after

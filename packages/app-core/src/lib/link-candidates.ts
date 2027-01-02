@@ -225,6 +225,78 @@ function scoreAsset(asset: AssetMeta, query: string, activePath: string | null):
   return score
 }
 
+/** How much nearer the top a note close to the one being written sits. */
+function nearbyBoost(note: NoteMeta, activePath: string | null): number {
+  if (!activePath) return 0
+  const activeParent = activePath.split('/').slice(0, -1).join('/')
+  const noteParent = note.path.split('/').slice(0, -1).join('/')
+  if (noteParent === activeParent) return 18
+  return note.folder === activePath.split('/')[0] ? 6 : 0
+}
+
+interface AliasText {
+  alias: string
+  name: string
+  words: string[]
+  compact: string
+  initials: string
+}
+
+/** Each note's aliases ready to match, built once per index entry: a large
+ *  vault holds thousands, and the picker reads them on every key. Aliases a
+ *  link cannot hold, and repeats, are left out. */
+const aliasTexts = new WeakMap<readonly string[], AliasText[]>()
+
+function aliasTextsOf(aliases: readonly string[]): AliasText[] {
+  let texts = aliasTexts.get(aliases)
+  if (!texts) {
+    const byName = new Map<string, AliasText>()
+    for (const alias of aliases) {
+      const name = normalize(alias)
+      if (!name || byName.has(name) || /[\[\]|\r\n]/.test(alias)) continue
+      byName.set(name, {
+        alias,
+        name,
+        words: name.split(/[\s/_-]+/),
+        compact: compact(alias),
+        initials: initials(alias)
+      })
+    }
+    texts = [...byName.values()]
+    aliasTexts.set(aliases, texts)
+  }
+  return texts
+}
+
+interface QueryText {
+  q: string
+  compact: string
+  tokens: string[]
+}
+
+/**
+ * How well one alias answers the query, on the title's own scale and a step
+ * behind the same kind of title match, or null when it does not match. Only the
+ * fit counts, never the alias's length or its place in the list. An exact alias
+ * comes before every partial match, and after a note that really has the name.
+ */
+function scoreAlias(text: AliasText, query: QueryText): number | null {
+  const { name, words } = text
+  const { q, tokens } = query
+  if (name.includes(q)) {
+    if (name === q) return ALIAS_EXACT
+    if (name.startsWith(q)) return -88
+    return words.some((word) => word.startsWith(q)) ? -76 : -58
+  }
+  if (query.compact && text.compact.includes(query.compact)) return -40
+  if (tokens.length > 1 && tokens.every((token) => words.some((word) => word.startsWith(token)))) {
+    return -30
+  }
+  return query.compact.length >= 2 && text.initials.startsWith(query.compact) ? -15 : null
+}
+
+const ALIAS_EXACT = -115
+
 function scoreNote(note: NoteMeta, query: string, activePath: string | null): number {
   const title = normalize(note.title)
   const path = normalize(stripMdExtension(note.path))
@@ -251,14 +323,7 @@ function scoreNote(note: NoteMeta, query: string, activePath: string | null): nu
     }
   }
 
-  if (activePath) {
-    const activeParent = activePath.split('/').slice(0, -1).join('/')
-    const noteParent = note.path.split('/').slice(0, -1).join('/')
-    if (noteParent === activeParent) score -= 18
-    else if (note.folder === activePath.split('/')[0]) score -= 6
-  }
-
-  return score
+  return score - nearbyBoost(note, activePath)
 }
 
 function matchesDatabase(db: DatabaseLinkTarget, query: string): boolean {
@@ -309,6 +374,16 @@ export type LinkCandidate =
   | { kind: 'asset'; label: string; subtitle: string; target: string; score: number; asset: AssetMeta }
   | { kind: 'database'; label: string; subtitle: string; target: string; score: number; db: DatabaseLinkTarget }
 
+/** What a link to `candidate` holds between its brackets: the target, and the
+ *  alias it was picked by as the text to show. `bar` is the separator, which a
+ *  Markdown table row writes as `\|`. */
+export function linkCandidateText(
+  candidate: { target: string; alias?: string },
+  bar = '|'
+): string {
+  return candidate.alias ? `${candidate.target}${bar}${candidate.alias}` : candidate.target
+}
+
 export interface LinkCandidateContext {
   notes: NoteMeta[]
   /** Omit (or pass []) to exclude assets from the results. */
@@ -320,12 +395,18 @@ export interface LinkCandidateContext {
   activePath?: string | null
   /** Result cap after ranking; the editor completion uses the default 24. */
   limit?: number
+  /** List a note once, by its best match, for a picker that stores the title. */
+  onePerNote?: boolean
 }
+
+/** `localeCompare`'s own order, without looking the locale up per pair. */
+const byLabel = new Intl.Collator()
 
 /**
  * Ranked link candidates for `query`, merged across notes, assets, and
  * databases exactly the way the editor's `[[` completion ranks them: lower
  * score first, ties broken by label. Trash and the active note never appear.
+ * Every alias that matches is a candidate of its own, beside the title's. (#1219)
  */
 export function linkCandidates(query: string, ctx: LinkCandidateContext): LinkCandidate[] {
   const activePath = ctx.activePath ?? null
@@ -336,20 +417,40 @@ export function linkCandidates(query: string, ctx: LinkCandidateContext): LinkCa
 
   const ranked: LinkCandidate[] = []
   const q = normalize(query)
+  const queryText: QueryText = { q, compact: compact(query), tokens: queryTokens(query) }
   for (const note of notes) {
-    const alias = q && !normalize(note.title).includes(q)
-      ? note.aliases?.find((name) => !/[\[\]|\r\n]/.test(name) && normalize(name).includes(q))
-      : undefined
-    if (!alias && !matchesNote(note, query)) continue
-    ranked.push({
-      kind: 'note',
-      ...(alias ? { alias } : {}),
-      label: alias ?? note.title,
-      subtitle: (alias ? note.title + ' · ' : '') + noteSubtitle(note, ctx.vaultSettings),
-      target: note.title,
-      score: alias ? (normalize(alias) === q ? -115 : -75) : scoreNote(note, query, activePath),
-      note
-    })
+    const own: LinkCandidate[] = []
+    if (matchesNote(note, query)) {
+      own.push({
+        kind: 'note',
+        label: note.title,
+        subtitle: '',
+        target: note.title,
+        score: scoreNote(note, query, activePath),
+        note
+      })
+    }
+    if (q && note.aliases?.length) {
+      for (const text of aliasTextsOf(note.aliases)) {
+        const fit = scoreAlias(text, queryText)
+        if (fit === null || text.name === normalize(note.title)) continue
+        // Nearness only orders equal names here: it never lifts a borrowed
+        // name over a note that has it.
+        const nearby = nearbyBoost(note, activePath) / (fit === ALIAS_EXACT ? 6 : 1)
+        own.push({
+          kind: 'note',
+          alias: text.alias,
+          label: text.alias,
+          subtitle: '',
+          target: note.title,
+          score: fit - nearby,
+          note
+        })
+      }
+    }
+    if (ctx.onePerNote && own.length > 1) {
+      ranked.push(own.reduce((best, item) => (item.score < best.score ? item : best)))
+    } else ranked.push(...own)
   }
 
   for (const asset of ctx.assetFiles ?? []) {
@@ -382,11 +483,16 @@ export function linkCandidates(query: string, ctx: LinkCandidateContext): LinkCa
   return ranked
     .sort((a, b) => {
       if (a.score !== b.score) return a.score - b.score
-      return a.label.localeCompare(b.label)
+      return byLabel.compare(a.label, b.label)
     })
     .slice(0, limit)
-    // Only the visible suggestions need disambiguated paths.
+    // Only the visible suggestions need disambiguated paths and a subtitle,
+    // which says whose alias it is.
     .map((item) => item.kind === 'note'
-      ? { ...item, target: noteLinkTarget(item.note, ctx.notes, ctx.vaultSettings) }
+      ? {
+          ...item,
+          subtitle: (item.alias ? `${item.note.title} · ` : '') + noteSubtitle(item.note, ctx.vaultSettings),
+          target: noteLinkTarget(item.note, ctx.notes, ctx.vaultSettings)
+        }
       : item)
 }

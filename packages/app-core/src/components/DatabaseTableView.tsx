@@ -35,7 +35,7 @@ import { viewRows } from '@shared/database-transforms'
 import { useKeyboardCursor } from '../lib/keyboard-cursor'
 import { resolveTemplateFolder } from '@shared/template-folder'
 import { useStore } from '../store'
-import { tagSourceSuggestions } from '../lib/link-candidates'
+import { linkCandidateText, tagSourceSuggestions, type LinkCandidate } from '../lib/link-candidates'
 import {
   addRowInView,
   setCell,
@@ -59,7 +59,7 @@ import {
   formatDate,
   optionLabel,
   splitMultiSelect,
-  splitNoteLinks,
+  noteCellLinks,
   joinNoteLinks,
   isCheckboxTrue
 } from '../lib/database-cells'
@@ -1769,6 +1769,12 @@ function Cell(props: TypedCellProps): JSX.Element {
   )
 }
 
+/** What a select field stores for a picked note: its title, also when an alias
+ *  found it, so one note never becomes two options. */
+function noteTitleOf(candidate: LinkCandidate): string {
+  return candidate.kind === 'note' ? candidate.note.title : candidate.label
+}
+
 function SelectCell({ field, value, format, editing, onStartEdit, onEndEdit, onCommit }: CellProps): JSX.Element {
   const multi = field.type === 'multiSelect'
   const selected = multi ? splitMultiSelect(value) : value ? [value] : []
@@ -1822,8 +1828,9 @@ function SelectCell({ field, value, format, editing, onStartEdit, onEndEdit, onC
   const noteSuggestions = useNoteSuggestions(draft, {
     enabled: editing && !!field.optionsSource,
     source: field.optionsSource,
-    limit: 6
-  }).filter((c) => !(field.options ?? []).some((o) => o.value === c.label))
+    limit: 6,
+    onePerNote: true
+  }).filter((c) => !(field.options ?? []).some((o) => o.value === noteTitleOf(c)))
   const rowCount = options.length + noteSuggestions.length
   useEffect(() => {
     setActiveIdx(-1)
@@ -1833,7 +1840,7 @@ function SelectCell({ field, value, format, editing, onStartEdit, onEndEdit, onC
     if (idx < 0) return
     if (idx < options.length) return toggle(options[idx].value)
     const candidate = noteSuggestions[idx - options.length]
-    if (candidate) toggle(candidate.label)
+    if (candidate) toggle(noteTitleOf(candidate))
   }
 
   // Keep the active row visible as arrows move it (rows live in two groups).
@@ -1914,7 +1921,7 @@ function SelectCell({ field, value, format, editing, onStartEdit, onEndEdit, onC
                     items={noteSuggestions}
                     activeIndex={activeIdx}
                     indexOffset={options.length}
-                    onPick={(c) => toggle(c.label)}
+                    onPick={(c) => toggle(noteTitleOf(c))}
                     checkedValues={new Set(selected)}
                   />
                 </div>
@@ -1973,12 +1980,14 @@ function SelectCell({ field, value, format, editing, onStartEdit, onEndEdit, onC
 /**
  * Cell editor for `note` / `noteMulti` fields (#500). The cell stores
  * `[[wikilink]]` targets; editing opens a searchable note picker, display
- * chips show resolved titles and follow their link on click (the empty cell
- * area starts the edit). Unresolvable targets render muted, not broken.
+ * chips show the link's own text or the resolved title, and follow their link
+ * on click (the empty cell area starts the edit). Unresolvable targets render muted, not broken.
  */
 function NoteCell({ field, value, format, editing, onStartEdit, onEndEdit, onCommit }: CellProps): JSX.Element {
   const multi = field.type === 'noteMulti'
-  const targets = splitNoteLinks(value)
+  const links = noteCellLinks(value)
+  const linkText = (link: (typeof links)[number]): string =>
+    linkCandidateText({ target: link.target, alias: link.label ?? undefined })
   const notes = useStore((s) => s.notes)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const panelRef = useRef<HTMLDivElement | null>(null)
@@ -2008,25 +2017,27 @@ function NoteCell({ field, value, format, editing, onStartEdit, onEndEdit, onCom
     return () => window.removeEventListener('mousedown', onDown, true)
   }, [editing, onEndEdit])
 
-  const pick = (candidate: { target: string }): void => {
-    const target = candidate.target
+  // Picking the link a cell already holds takes it out. Another name of a note
+  // it holds only changes what that link reads as.
+  const pick = (candidate: LinkCandidate): void => {
+    const text = linkCandidateText(candidate)
+    const current = links.map(linkText)
     if (multi) {
-      const next = targets.includes(target)
-        ? targets.filter((t) => t !== target)
-        : [...targets, target]
-      onCommit(joinNoteLinks(next))
+      const at = links.findIndex((link) => link.target === candidate.target)
+      if (current.includes(text)) onCommit(joinNoteLinks(current.filter((t) => t !== text)))
+      else onCommit(joinNoteLinks(at < 0 ? [...current, text] : current.map((t, i) => (i === at ? text : t))))
     } else {
-      onCommit(targets[0] === target ? '' : joinNoteLinks([target]))
+      onCommit(current[0] === text ? '' : joinNoteLinks([text]))
       onEndEdit()
     }
   }
 
   const chips = (
     <div className={['flex flex-wrap gap-1', justifyClass(format)].join(' ')}>
-      {targets.length === 0 ? (
+      {links.length === 0 ? (
         <span className="text-ink-400">None</span>
       ) : (
-        targets.map((target) => {
+        links.map(({ target, label }) => {
           const note = resolveWikilinkTarget(notes, target)
           return (
             <span
@@ -2044,7 +2055,7 @@ function NoteCell({ field, value, format, editing, onStartEdit, onEndEdit, onCom
                   : 'bg-paper-200/70 text-ink-400 ring-paper-300'
               ].join(' ')}
             >
-              {note?.title ?? target}
+              {label ?? note?.title ?? target}
             </span>
           )
         })
@@ -2105,7 +2116,7 @@ function NoteCell({ field, value, format, editing, onStartEdit, onEndEdit, onCom
                 items={suggestions}
                 activeIndex={activeIdx}
                 onPick={pick}
-                checkedValues={new Set(targets)}
+                checkedValues={new Set(links.map(linkText))}
               />
               {suggestions.length === 0 && (
                 <div className="px-3 py-2 text-xs text-ink-500">No matching notes.</div>

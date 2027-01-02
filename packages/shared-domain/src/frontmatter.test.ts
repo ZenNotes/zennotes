@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   FRONTMATTER_BLOCK_RE,
   composeTaskFile,
+  frontmatterAliases,
   parseFrontmatterFields,
   updateFrontmatterFields,
   yamlValue
@@ -65,5 +66,40 @@ describe('yamlValue callers', () => {
     const file = composeTaskFile({ title: '[urgent] fix the roof' })
     const m = FRONTMATTER_BLOCK_RE.exec(file)
     expect(parseFrontmatterFields(m?.[1] ?? '').title).toBe('[urgent] fix the roof')
+  })
+})
+
+describe('frontmatterAliases (#1219)', () => {
+  const read = (block: string): string[] => frontmatterAliases(`---\n${block}\n---\nBody\n`)
+
+  it('reads a list, indented or not, and the older singular field', () => {
+    expect(read('aliases:\n  - Sam\n  - "Mr. Gamgee"\ntitle: x')).toEqual(['Sam', 'Mr. Gamgee'])
+    expect(read('aliases:\n- Sam\n- Samwise\ntitle: x')).toEqual(['Sam', 'Samwise'])
+    expect(read('tags:\n- hobbit\nAlias: Sam')).toEqual(['Sam'])
+    expect(read('aliases:\ntags:\n  - hobbit')).toEqual([])
+  })
+
+  it('keeps a comma that is inside quotes, and splits one that is not', () => {
+    expect(read('aliases: [Sam, "Gamgee, Samwise", \'The gardener\']')).toEqual(['Sam', 'Gamgee, Samwise', 'The gardener'])
+    expect(read('aliases: Sam, Samwise')).toEqual(['Sam', 'Samwise'])
+    expect(read('aliases: "Gamgee, Samwise"')).toEqual(['Gamgee, Samwise'])
+    expect(read('aliases: Mr. Gamgee')).toEqual(['Mr. Gamgee'])
+    expect(read("aliases: Tom O'Bedlam, D'Artagnan")).toEqual(["Tom O'Bedlam", "D'Artagnan"])
+  })
+
+  it('reads escaped quotes as quotes', () => {
+    expect(read('aliases:\n  - "Sam \\"the brave\\" Gamgee"\n  - \'Sam\'\'s\'')).toEqual(['Sam "the brave" Gamgee', "Sam's"])
+  })
+
+  it('still reads a list that was saved as quoted text', () => {
+    expect(read('aliases: "[\\"Sam\\", \\"Samwise\\"]"')).toEqual(['Sam', 'Samwise'])
+    expect(read('aliases: "[Sam, Samwise]"')).toEqual(['Sam', 'Samwise'])
+    expect(read('aliases: "\\"Sam\\""')).toEqual(['Sam'])
+  })
+
+  it('reads CRLF notes, and nothing outside the frontmatter', () => {
+    expect(read('aliases: [Sam, "Bob, Jr"] # short names')).toEqual(['Sam', 'Bob, Jr'])
+    expect(frontmatterAliases('---\r\naliases:\r\n  - Sam\r\n---\r\n- Other\r\n')).toEqual(['Sam'])
+    expect(frontmatterAliases('aliases: Sam\n')).toEqual([])
   })
 })

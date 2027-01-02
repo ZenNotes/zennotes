@@ -14,6 +14,7 @@ import { isImeComposing } from '../lib/ime'
 import { isPaletteNextKey, isPalettePreviousKey } from '../lib/palette-nav'
 import { applyFormulaSuggestion, formulaCompletionAt } from '../lib/database-formula-complete'
 import { NoteSuggestRows, useNoteSuggestions } from './DatabaseNoteSuggest'
+import { linkCandidateText } from '../lib/link-candidates'
 
 const SELECT_PANEL_WIDTH = 224
 
@@ -177,7 +178,7 @@ export const DatabaseCellInput = forwardRef<DatabaseCellInputHandle, Props>(func
     if (!live || !candidate) return false
     const after = liveText.slice(liveCaret)
     const rest = after.startsWith(']]') ? after.slice(2) : after
-    const inserted = `[[${candidate.target}]]`
+    const inserted = `[[${linkCandidateText(candidate)}]]`
     replaceText(`${liveText.slice(0, live.open)}${inserted}${rest}`, live.open + inserted.length)
     return true
   }

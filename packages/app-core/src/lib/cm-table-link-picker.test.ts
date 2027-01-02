@@ -84,6 +84,28 @@ describe('cell link edits', () => {
     const edit = startDisplayText(cellLinkPick('[[Ex|shown]]', 4, aliased!, note))
     expect(edit.text.slice(edit.from, edit.to)).toBe('shown')
   })
+
+  it('an alias becomes the text of the link, in every way of picking it (#1219)', () => {
+    const sam = { kind: 'note' as const, target: 'Samwise Gamgee', alias: 'Sam' }
+    const match = cellLinkQueryAt('[[Sa', 4)!
+    const text = '[[Samwise Gamgee|Sam]]'
+    expect(cellLinkPick('[[Sa', 4, match, sam)).toEqual({ text, from: text.length, to: text.length })
+    const tab = keepCaretInsideLink(cellLinkPick('[[Sa', 4, match, sam), 'Sam')
+    expect(tab).toEqual({ text, from: '[[Samwise Gamgee'.length, to: '[[Samwise Gamgee'.length })
+    const bar = startDisplayText(cellLinkPick('[[Sa', 4, match, sam), 'Sam')
+    expect([bar.text, bar.text.slice(bar.from, bar.to)]).toEqual([text, 'Sam'])
+  })
+
+  it('keeps the text a link already has, and gives an embed none', () => {
+    const sam = { kind: 'note' as const, target: 'Samwise Gamgee', alias: 'Sam' }
+    expect(cellLinkPick('[[Sa|he]]', 4, cellLinkQueryAt('[[Sa|he]]', 4)!, sam).text).toBe('[[Samwise Gamgee|he]]')
+    expect(cellLinkPick('![[Sa', 5, cellLinkQueryAt('![[Sa', 5)!, sam).text).toBe('![[Samwise Gamgee]]')
+  })
+
+  it('lands past brackets that were closed for it', () => {
+    const edit = cellLinkPick('[[Ex]] on', 4, cellLinkQueryAt('[[Ex]] on', 4)!, note)
+    expect([edit.text, edit.text.slice(edit.from)]).toEqual(['[[Expressions]] on', ' on'])
+  })
 })
 
 function noteMeta(path: string, title: string): unknown {

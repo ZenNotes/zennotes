@@ -10,6 +10,7 @@ import {
   splitMultiSelect,
   joinMultiSelect,
   splitNoteLinks,
+  noteCellLinks,
   noteLinkTitle,
   joinNoteLinks,
   isCheckboxTrue
@@ -24,7 +25,7 @@ import type {
   SelectOptionsSource
 } from '@shared/databases'
 
-export { splitMultiSelect, joinMultiSelect, splitNoteLinks, noteLinkTitle, joinNoteLinks, isCheckboxTrue }
+export { splitMultiSelect, joinMultiSelect, splitNoteLinks, noteCellLinks, noteLinkTitle, joinNoteLinks, isCheckboxTrue }
 // Record-level pure ops moved to shared-domain so the zn CLI shares them (#556).
 export {
   addRow,

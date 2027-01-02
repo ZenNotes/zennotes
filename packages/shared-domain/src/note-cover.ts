@@ -35,7 +35,12 @@
 // and the picture itself has to stay on images.unsplash.com (unsplash.ts).
 // The credit belongs to the picture, so a new image or a removed cover takes
 // it away with the focal point.
-import { FRONTMATTER_BLOCK_RE, unquote, updateFrontmatterFields, yamlValue } from './frontmatter'
+import {
+  FRONTMATTER_BLOCK_RE,
+  updateFrontmatterFields,
+  yamlScalarText,
+  yamlValue
+} from './frontmatter'
 
 export type NoteCoverKey = 'banner' | 'cover'
 
@@ -87,25 +92,6 @@ export function noteCoverFieldKeys(key: NoteCoverKey): readonly string[] {
   return [key, `${key}_y`, `${key}-y`, `${key}_credit`, `${key}_credit_url`]
 }
 
-/** A YAML scalar's text. A double-quoted one is JSON-compatible the way
- *  `yamlValue` writes it, a single-quoted one doubles its quotes, and only an
- *  unquoted one can carry a trailing `# comment`. */
-function scalarText(raw: string): string {
-  const trimmed = raw.trim()
-  const double = trimmed.match(/^("(?:[^"\\]|\\.)*")\s*(?:#.*)?$/)
-  if (double) {
-    try {
-      const parsed: unknown = JSON.parse(double[1])
-      if (typeof parsed === 'string') return parsed.trim()
-    } catch {
-      return double[1].slice(1, -1).trim()
-    }
-  }
-  const single = trimmed.match(/^'((?:[^']|'')*)'\s*(?:#.*)?$/)
-  if (single) return single[1].replace(/''/g, "'").trim()
-  return unquote(trimmed.replace(/\s+#.*$/, ''))
-}
-
 /**
  * What a cover value points at, in any of the shapes the banner plugins
  * accept: `[[file]]` or `![[file]]` (an alias or size after `|` is dropped),
@@ -133,7 +119,7 @@ export function parseNoteCoverTarget(value: string): NoteCoverTarget | null {
 /** A focal point as written: 0..1, a percentage, or Pixel Banner's 0..100. */
 export function parseNoteCoverY(value: string | undefined): number {
   if (value == null) return NOTE_COVER_DEFAULT_Y
-  const text = scalarText(value)
+  const text = yamlScalarText(value)
   const percent = text.endsWith('%')
   const n = Number(percent ? text.slice(0, -1) : text)
   if (!Number.isFinite(n) || text === '') return NOTE_COVER_DEFAULT_Y
@@ -150,10 +136,10 @@ export function clampNoteCoverY(y: number): number {
  *  an http(s) page is dropped: it becomes a clickable link on the cover. */
 function readNoteCoverCredit(fields: Map<string, string>, key: NoteCoverKey): NoteCoverCredit | null {
   const raw = fields.get(`${key}_credit`)
-  const name = raw == null ? '' : scalarText(raw)
+  const name = raw == null ? '' : yamlScalarText(raw)
   if (!name) return null
   const rawUrl = fields.get(`${key}_credit_url`)
-  const url = rawUrl == null ? '' : scalarText(rawUrl)
+  const url = rawUrl == null ? '' : yamlScalarText(rawUrl)
   return { name, url: /^https?:\/\/\S+$/i.test(url) ? url : null }
 }
 
@@ -163,7 +149,7 @@ export function readNoteCover(body: string): NoteCover | null {
   for (const key of NOTE_COVER_KEYS) {
     const raw = fields.get(key)
     if (raw == null) continue
-    const target = parseNoteCoverTarget(scalarText(raw))
+    const target = parseNoteCoverTarget(yamlScalarText(raw))
     if (!target) continue
     const cover: NoteCover = { key, target, y: parseNoteCoverY(fields.get(`${key}_y`) ?? fields.get(`${key}-y`)) }
     const credit = readNoteCoverCredit(fields, key)

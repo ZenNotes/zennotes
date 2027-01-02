@@ -9,7 +9,7 @@ import {
 } from '@codemirror/autocomplete'
 import { Prec } from '@codemirror/state'
 import { EditorView, keymap, type KeyBinding } from '@codemirror/view'
-import { wikilinkDisplayTextEdit } from './cm-wikilink-tail'
+import { pickedTargetEnd, wikilinkDisplayTextEdit } from './cm-wikilink-tail'
 
 /**
  * macOS AltGr-style keyboard layouts (custom Ukelele `.keylayout` files, a
@@ -86,6 +86,13 @@ export function completionNavDirection(event: KeyboardEvent): 'next' | 'previous
   }
 }
 
+/** `pickedTargetEnd` at the caret, as a document position. */
+function pickedTargetEndInView(view: EditorView, alias: string | undefined): number {
+  const pos = view.state.selection.main.head
+  const line = view.state.doc.lineAt(pos)
+  return line.from + pickedTargetEnd(line.text, pos - line.from, alias)
+}
+
 /**
  * Vim/Emacs-style navigation for autocomplete tooltips — the `[[`
  * reference picker, slash commands, date shortcuts, template variables.
@@ -154,15 +161,13 @@ export const completionNavKeymap = Prec.highest(
       if (event.key === 'Tab' && noMods) {
         if (completionStatus(view.state) !== 'active') return false
         const completion = selectedCompletion(view.state) as
-          | { _kind?: string; _target?: string }
+          | { _kind?: string; _target?: string; _alias?: string }
           | null
         if (!acceptCompletion(view)) return false
         const keepsLinkOpen = completion?._kind === 'wikilink' && completion._target != null
         if (keepsLinkOpen) {
-          const pos = view.state.selection.main.head
-          if (view.state.doc.sliceString(pos - 2, pos) === ']]') {
-            view.dispatch({ selection: { anchor: pos - 2 } })
-          }
+          const anchor = pickedTargetEndInView(view, completion._alias)
+          if (anchor !== view.state.selection.main.head) view.dispatch({ selection: { anchor } })
         }
         event.preventDefault()
         event.stopPropagation()
@@ -177,11 +182,13 @@ export const completionNavKeymap = Prec.highest(
       if (isTypedPipe(event)) {
         if (completionStatus(view.state) !== 'active') return false
         const completion = selectedCompletion(view.state) as
-          | { _kind?: string; _target?: string }
+          | { _kind?: string; _target?: string; _alias?: string }
           | null
         if (completion?._kind !== 'wikilink' || completion._target == null) return false
         if (!acceptCompletion(view)) return false
-        view.dispatch(wikilinkDisplayTextEdit(view.state, view.state.selection.main.head))
+        view.dispatch(
+          wikilinkDisplayTextEdit(view.state, pickedTargetEndInView(view, completion._alias))
+        )
         event.preventDefault()
         event.stopPropagation()
         return true

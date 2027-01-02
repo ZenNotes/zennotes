@@ -1639,7 +1639,7 @@ describe('listNotes metadata cache', () => {
     await writeFile(
       path.join(root, '.zennotes', 'note-meta-cache-v1.json'),
       `${JSON.stringify({
-        version: 6,
+        version: 8,
         // The folder the snapshot was built under (#562). A snapshot without
         // it predates the preamble exclusion, so its tags cannot be trusted.
         preambleFolder: 'typst',
@@ -1695,7 +1695,7 @@ describe('listNotes metadata cache', () => {
     await writeFile(
       path.join(root, '.zennotes', 'note-meta-cache-v1.json'),
       `${JSON.stringify({
-        version: 6,
+        version: 8,
         preambleFolder: 'SomethingElse',
         entries: [
           {

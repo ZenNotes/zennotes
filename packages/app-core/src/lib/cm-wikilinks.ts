@@ -1,12 +1,13 @@
 import type { Completion, CompletionContext, CompletionResult } from '@codemirror/autocomplete'
 import { syntaxTree } from '@codemirror/language'
+import type { SyntaxNode } from '@lezer/common'
 import type { EditorState, TransactionSpec } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
 import { useStore } from '../store'
 import { resolveWikilinkTarget } from './wikilinks'
 import { parseBlockAnchors } from './block-anchors'
 import { parseOutline } from './outline'
-import { linkCandidates, type LinkCandidate } from './link-candidates'
+import { linkCandidates, linkCandidateText, type LinkCandidate } from './link-candidates'
 import { closedLinkTail } from './cm-wikilink-tail'
 import { isInsideBlockMath } from './cm-inside-code'
 
@@ -37,6 +38,15 @@ function isInsideCode(state: EditorState, pos: number): boolean {
   return false
 }
 
+/** The `|` of a link at `pos`: a table row written out as text needs `\|`, or
+ *  the alias would start a new cell. */
+function linkBarAt(state: EditorState, pos: number): string {
+  for (let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, -1); node; node = node.parent) {
+    if (node.name === 'Table') return '\\|'
+  }
+  return '|'
+}
+
 /**
  * The edit a picker makes: replace the segment under the caret with `text`,
  * keeping whatever the link already carries after it. Picking a note inside
@@ -48,6 +58,9 @@ function isInsideCode(state: EditorState, pos: number): boolean {
  * the section and alias survive untouched. A table writes the separator as `\|`,
  * and the backslash stays with it so the cell stays whole. A link still being
  * typed gets the closing brackets, as before, and never eats text after the caret.
+ * A link with nothing after the segment is finished, so the caret lands past its
+ * `]]` whoever typed them: with Auto-close Markdown on it used to stay inside,
+ * and the next words became part of the link. (#1219)
  */
 function linkSegmentEdit(
   state: EditorState,
@@ -68,7 +81,8 @@ function linkSegmentEdit(
   }
   let stop = to + end
   if (stop > from && state.sliceDoc(stop - 1, stop + 1) === '\\|') stop--
-  return { changes: { from, to: stop, insert: text }, selection: { anchor: from + text.length } }
+  const caret = from + text.length + (end === tail.length ? 2 : 0)
+  return { changes: { from, to: stop, insert: text }, selection: { anchor: caret } }
 }
 
 const NOTE_SEGMENT_STOPS = '#^|'
@@ -103,6 +117,8 @@ type WikilinkCompletion = Completion & {
   _kind: 'wikilink'
   _target: string
   _subtitle: string
+  /** The alias the pick writes as the link's text, if it writes one. */
+  _alias?: string
 }
 
 /** The `[[` suggestions for `query`: notes, assets and databases from the live
@@ -150,6 +166,7 @@ export function wikilinkSource(context: CompletionContext): CompletionResult | n
       } as WikilinkCompletion
     }
 
+    const alias = candidate.kind === 'note' && !match.hasBangPrefix ? candidate.alias : undefined
     return {
       label: candidate.label,
       detail: subtitle,
@@ -157,10 +174,13 @@ export function wikilinkSource(context: CompletionContext): CompletionResult | n
       _kind: 'wikilink',
       _target: target,
       _subtitle: subtitle,
+      _alias: alias,
       apply: (view: EditorView, _completion: Completion, from: number, to: number) => {
-        const alias = candidate.kind === 'note' && !match.hasBangPrefix ? candidate.alias : null
         const suffix = closedLinkTail(view.state, to)
-        const text = alias && !/[#^|]/.test(suffix ?? '') ? target + '|' + alias : target
+        const text =
+          alias && !/[#^|]/.test(suffix ?? '')
+            ? linkCandidateText(candidate, linkBarAt(view.state, from))
+            : target
         view.dispatch(linkSegmentEdit(view.state, from, to, text, NOTE_SEGMENT_STOPS))
       }
     } as WikilinkCompletion
@@ -220,9 +240,10 @@ export function atNoteSource(context: CompletionContext): CompletionResult | nul
       _kind: 'wikilink',
       _target: target,
       _subtitle: subtitle,
+      _alias: candidate.kind === 'note' ? candidate.alias : undefined,
       apply: (view: EditorView, _completion: Completion, _from: number, to: number) => {
         // Replace the whole `@query` with a full `[[Note]]` wikilink.
-        const insert = `[[${target}]]`
+        const insert = `[[${linkCandidateText(candidate, linkBarAt(view.state, match.from))}]]`
         view.dispatch({
           changes: { from: match.from, to, insert },
           selection: { anchor: match.from + insert.length }

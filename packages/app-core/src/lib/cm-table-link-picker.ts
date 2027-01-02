@@ -16,10 +16,11 @@
  */
 import type { Completion } from '@codemirror/autocomplete'
 import type { EditorView } from '@codemirror/view'
-import type { LinkCandidate } from './link-candidates'
+import { linkCandidateText, type LinkCandidate } from './link-candidates'
 import { wikilinkCandidates } from './cm-wikilinks'
 import { slashCommandRender } from './cm-slash-commands'
 import { completionNavDirection, isTypedPipe } from './cm-completion-nav'
+import { pickedTargetEnd } from './cm-wikilink-tail'
 
 export interface CellLinkQuery {
   /** Offset of the `[[` in the cell text. */
@@ -79,22 +80,31 @@ function closedTail(text: string, pos: number): string | null {
   return tail.includes('[[') ? null : tail
 }
 
+type PickedCandidate = Pick<LinkCandidate, 'kind' | 'target'> & { alias?: string }
+
+/** An alias is the link's text unless the link is an embed or already goes on
+ *  with a section or a text of its own. */
+function pickWritesAlias(match: CellLinkQuery, tail: string | null): boolean {
+  return !match.bang && !/[#^|]/.test(tail ?? '')
+}
+
 /**
  * The cell after picking `candidate` for the `[[query` at `caret`, the edit
  * the editor's picker makes: a link still being typed is closed and the caret
  * lands past its `]]`; inside a closed link only the note segment is replaced,
- * so a `#section` or `|alias` after it survives (#686). An asset becomes an
- * embed.
+ * so a `#section` or `|alias` after it survives (#686). An alias becomes the
+ * link's text, and an asset an embed.
  */
 export function cellLinkPick(
   text: string,
   caret: number,
   match: CellLinkQuery,
-  candidate: Pick<LinkCandidate, 'kind' | 'target'>
+  candidate: PickedCandidate
 ): CellTextEdit {
   const from = match.open + 2
   const tail = closedTail(text, caret)
   let insert = candidate.target
+  if (pickWritesAlias(match, tail)) insert = linkCandidateText(candidate)
   let end = caret
   if (tail === null) {
     insert += ']]'
@@ -107,7 +117,9 @@ export function cellLinkPick(
     end = caret + stop
   }
   let next = text.slice(0, from) + insert + text.slice(end)
+  // Past the `]]` when the link ends there, as in the editor.
   let cursor = from + insert.length
+  if (tail !== null && next.startsWith(']]', cursor)) cursor += 2
   if (candidate.kind === 'asset' && !match.bang) {
     next = `${next.slice(0, match.open)}!${next.slice(match.open)}`
     cursor += 1
@@ -116,16 +128,16 @@ export function cellLinkPick(
 }
 
 /** Tab's pick: the caret stays inside the brackets, ready for a `#heading`. */
-export function keepCaretInsideLink(edit: CellTextEdit): CellTextEdit {
-  if (edit.text.slice(edit.from - 2, edit.from) !== ']]') return edit
-  return { ...edit, from: edit.from - 2, to: edit.from - 2 }
+export function keepCaretInsideLink(edit: CellTextEdit, alias?: string): CellTextEdit {
+  const at = pickedTargetEnd(edit.text, edit.from, alias)
+  return { ...edit, from: at, to: at }
 }
 
 /** `|`'s pick (#804): a `|` before the `]]` with the caret behind it, or the
  *  existing display text selected when the link already has one. */
-export function startDisplayText(edit: CellTextEdit): CellTextEdit {
+export function startDisplayText(edit: CellTextEdit, alias?: string): CellTextEdit {
   const { text, from: pos } = edit
-  const inside = text.slice(pos - 2, pos) === ']]' ? pos - 2 : pos
+  const inside = pickedTargetEnd(text, pos, alias)
   const tail = closedTail(text, inside) ?? ''
   const pipe = tail.indexOf('|')
   if (pipe >= 0) return { text, from: inside + pipe + 1, to: inside + tail.length }
@@ -250,8 +262,9 @@ export class TableCellLinkPicker {
     this.close()
     if (!cell || !candidate || !live || !match) return false
     let edit = cellLinkPick(live.text, live.caret, match, candidate)
-    if (mode === 'inside') edit = keepCaretInsideLink(edit)
-    if (mode === 'display') edit = startDisplayText(edit)
+    const alias = candidate.kind === 'note' ? candidate.alias : undefined
+    if (mode === 'inside') edit = keepCaretInsideLink(edit, alias)
+    if (mode === 'display') edit = startDisplayText(edit, alias)
     this.apply(cell, edit)
     return true
   }

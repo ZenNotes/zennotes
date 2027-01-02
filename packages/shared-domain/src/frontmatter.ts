@@ -30,6 +30,25 @@ export function unquote(v: string): string {
   return trimmed
 }
 
+/** A YAML scalar's text. A double-quoted one is JSON-compatible the way
+ *  `yamlValue` writes it, a single-quoted one doubles its quotes, and only an
+ *  unquoted one can carry a trailing `# comment`. */
+export function yamlScalarText(raw: string): string {
+  const trimmed = raw.trim()
+  const double = trimmed.match(/^("(?:[^"\\]|\\.)*")\s*(?:#.*)?$/)
+  if (double) {
+    try {
+      const parsed: unknown = JSON.parse(double[1])
+      if (typeof parsed === 'string') return parsed.trim()
+    } catch {
+      return double[1].slice(1, -1).trim()
+    }
+  }
+  const single = trimmed.match(/^'((?:[^']|'')*)'\s*(?:#.*)?$/)
+  if (single) return single[1].replace(/''/g, "'").trim()
+  return unquote(trimmed.replace(/\s+#.*$/, ''))
+}
+
 /** Parse a leading frontmatter block into flat fields, handling scalars, inline
  *  arrays (`tags: [a, b]`) and block lists (`tags:` then `  - a`). Keys are
  *  lower-cased; values are a string, or string[] for a list. Best-effort and
@@ -72,13 +91,72 @@ export function parseFrontmatterFields(block: string): Record<string, string | s
   return data
 }
 
-/** A scalar alias can include spaces. Accept the legacy singular field too. */
+/** The comma-separated items of an inline list (or of a bare `a, b`), as text.
+ *  A comma inside a quoted item belongs to the item. */
+export function yamlListItems(value: string): string[] {
+  const trimmed = value.trim().replace(/^(\[.*\])\s+#.*$/, '$1')
+  const inner = trimmed.startsWith('[') && trimmed.endsWith(']') ? trimmed.slice(1, -1) : trimmed
+  const items: string[] = []
+  let item = ''
+  let quote = ''
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i]
+    if (quote) {
+      if (ch === '\\' && quote === '"') item += inner[i++]
+      else if (ch === quote) quote = ''
+    } else if ((ch === '"' || ch === "'") && !item.trim()) {
+      quote = ch
+    } else if (ch === ',') {
+      items.push(item)
+      item = ''
+      continue
+    }
+    item += inner[i] ?? ''
+  }
+  items.push(item)
+  return items.map(yamlScalarText).filter(Boolean)
+}
+
+const QUOTED_SCALAR_RE = /^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')\s*(?:#.*)?$/
+
+/** A whole list typed as one value: `[Sam, "The gardener"]`, or quoted items. */
+const LIST_AS_TEXT_RE = /^(?:\[(?!\[)[^]*\]|"[^]*"|'[^]*')$/
+
+/**
+ * The note's other names, from `aliases` (or the older `alias`): a YAML list,
+ * indented or not, an inline list, or one value. An unquoted `Sam, Samwise` is
+ * two names, as in Obsidian; quotes keep a comma inside a name. A value that
+ * holds a whole list as text, which record pages were given when a database
+ * cell held `["Sam", "Samwise"]`, is read as that list. (#1219)
+ */
 export function frontmatterAliases(body: string): string[] {
   const match = FRONTMATTER_BLOCK_RE.exec(body)
   if (!match) return []
-  const fields = parseFrontmatterFields(match[1])
-  const value = fields.aliases ?? fields.alias ?? []
-  return [...new Set((Array.isArray(value) ? value : [value]).map((s) => s.trim()).filter(Boolean))]
+  const found: Record<string, string[]> = {}
+  let list: string[] | null = null
+  for (const line of match[1].split(/\r?\n/)) {
+    if (!line.trim() || line.trim().startsWith('#')) continue
+    const item = list && /^\s*-\s+(.*)$/.exec(line)
+    if (list && item) {
+      list.push(yamlScalarText(item[1]))
+      continue
+    }
+    list = null
+    const field = /^(alias(?:es)?)\s*:\s*(.*)$/i.exec(line)
+    if (!field) continue
+    const names: string[] = []
+    found[field[1].toLowerCase()] = names
+    const value = field[2].trim()
+    if (!value) {
+      list = names
+    } else if (QUOTED_SCALAR_RE.test(value)) {
+      const text = yamlScalarText(value)
+      names.push(...(LIST_AS_TEXT_RE.test(text) ? yamlListItems(text) : [text]))
+    } else {
+      names.push(...yamlListItems(value))
+    }
+  }
+  return [...new Set((found.aliases ?? found.alias ?? []).filter(Boolean))]
 }
 
 /**

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { DbField, DbRow } from './databases'
 import { EMPTY_GROUP } from './databases'
-import { boardColumns, boardOptionOrder, joinNoteLinks, pickRows, splitNoteLinks, viewRows } from './database-transforms'
+import { boardColumns, boardOptionOrder, joinNoteLinks, noteCellLinks, pickRows, splitNoteLinks, viewRows } from './database-transforms'
 
 describe('splitNoteLinks / joinNoteLinks (#500)', () => {
   it('round-trips targets, including titles with commas', () => {
@@ -119,5 +119,15 @@ describe('splitNoteLinks with an escaped pipe', () => {
     ['[[\\]]', []]
   ])('reads %s', (cell, want) => {
     expect(splitNoteLinks(cell)).toEqual(want)
+  })
+})
+
+describe('noteCellLinks (#1219)', () => {
+  it('gives each link its own text, also from a quoted or escaped cell', () => {
+    expect(noteCellLinks('[[Samwise Gamgee|Sam]] "[[Aragorn]]" [[Vimes\\|Sam]]')).toEqual([
+      { target: 'Samwise Gamgee', label: 'Sam' },
+      { target: 'Aragorn', label: null },
+      { target: 'Vimes', label: 'Sam' }
+    ])
   })
 })

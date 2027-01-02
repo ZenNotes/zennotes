@@ -3,6 +3,7 @@ import type { FolderEntry, NoteFolder, NoteMeta } from '@shared/ipc'
 import { DEFAULT_VAULT_SETTINGS } from '@shared/ipc'
 import {
   linkCandidates,
+  linkCandidateText,
   noteLinkTarget,
   noteSubtitle,
   notesMatchingSource,
@@ -183,5 +184,73 @@ describe('noteSubtitle: the [[ picker shows the folder note search shows', () =>
     )
     const rootMode = { ...settings, primaryNotesLocation: 'root' as const }
     expect(noteSubtitle(makeNote('Overview.md', 'Overview'), rootMode)).toBe('')
+  })
+})
+
+describe('every alias is a match of its own (#1219)', () => {
+  const aliased = (path: string, title: string, aliases: string[]): NoteMeta => ({
+    ...makeNote(path, title),
+    aliases
+  })
+  const find = (query: string, notes: NoteMeta[], activePath?: string): string[] =>
+    linkCandidates(query, { notes, vaultSettings: settings, activePath }).map(
+      (c) => `${c.label} -> ${linkCandidateText(c)}`
+    )
+  const obsidian = aliased('inbox/Obsidian Note Taking app.md', 'Obsidian Note Taking app', [
+    'Obsidian',
+    'Obsidian Notes'
+  ])
+
+  it('offers the short alias although the title and a longer alias start the same', () => {
+    expect(find('obs', [obsidian])).toEqual([
+      'Obsidian Note Taking app -> Obsidian Note Taking app',
+      'Obsidian -> Obsidian Note Taking app|Obsidian',
+      'Obsidian Notes -> Obsidian Note Taking app|Obsidian Notes'
+    ])
+    expect(find('obsidian', [obsidian])[0]).toBe('Obsidian -> Obsidian Note Taking app|Obsidian')
+    expect(find('obsidian notes', [obsidian])[0]).toBe(
+      'Obsidian Notes -> Obsidian Note Taking app|Obsidian Notes'
+    )
+  })
+
+  it('puts an exact alias first wherever the note lists it', () => {
+    for (const aliases of [['Strider the Ranger', 'Strider'], ['Strider', 'Strider the Ranger']]) {
+      const notes = [makeNote('inbox/Strider Road.md', 'Strider Road'), aliased('inbox/x/Aragorn.md', 'Aragorn', aliases)]
+      expect(find('strider', notes, 'inbox/Current.md')[0]).toBe('Strider -> Aragorn|Strider')
+    }
+  })
+
+  it('keeps a note that has the name ahead of a neighbor that only borrows it', () => {
+    const notes = [aliased('inbox/a/Samwise Gamgee.md', 'Samwise Gamgee', ['Sam']), makeNote('archive/Sam.md', 'Sam', 'archive')]
+    expect(find('sam', notes, 'inbox/a/Current.md').slice(0, 2)).toEqual(['Sam -> Sam', 'Sam -> Samwise Gamgee|Sam'])
+  })
+
+  it('names the note behind each alias, and lists the nearer of two first', () => {
+    const notes = [
+      aliased('inbox/People/Vimes.md', 'Vimes', ['Sam']),
+      aliased('inbox/Characters/Samwise Gamgee.md', 'Samwise Gamgee', ['Sam'])
+    ]
+    const out = linkCandidates('sam', { notes, vaultSettings: settings, activePath: 'inbox/Characters/Now.md' })
+    expect(out.filter((c) => c.label === 'Sam').map((c) => c.subtitle)).toEqual([
+      'Samwise Gamgee · Characters/',
+      'Vimes · People/'
+    ])
+  })
+
+  it('matches an alias the loose ways a title matches', () => {
+    const notes = [aliased('inbox/Samwise.md', 'Samwise', ['Mr. Gamgee', 'The gardener'])]
+    expect(find('mr gam', notes)).toEqual(['Mr. Gamgee -> Samwise|Mr. Gamgee'])
+    expect(find('gard', notes)).toEqual(['The gardener -> Samwise|The gardener'])
+  })
+
+  it('lists no alias for an empty query, none twice, none equal to the title, none a link cannot hold', () => {
+    const notes = [aliased('inbox/Sam.md', 'Sam', ['sam', 'Samwise', 'samwise', 'Sam|x', 'Sam [1]'])]
+    expect(find('', notes)).toEqual(['Sam -> Sam'])
+    expect(find('sam', notes)).toEqual(['Sam -> Sam', 'Samwise -> Sam|Samwise'])
+  })
+
+  it('lists a note once, by its best match, for a field that stores titles', () => {
+    const out = linkCandidates('obsidian', { notes: [obsidian], vaultSettings: settings, onePerNote: true })
+    expect(out.map((c) => c.label)).toEqual(['Obsidian'])
   })
 })
