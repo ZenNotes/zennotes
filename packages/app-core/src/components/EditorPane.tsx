@@ -178,6 +178,7 @@ import { copyableLink, copyableLinkAt, linkMenuItems, type CopyableLink } from '
 import { setBlockType, toggleWrap, wrapLink } from '../lib/cm-format'
 import { shouldShowSelectionToolbar } from '../lib/cm-selection-toolbar'
 import { editorCursorPosition } from '../lib/editor-cursor-position'
+import { editorSelectionWords } from '../lib/editor-selection-words'
 import { EditorSelectionToolbar } from './EditorSelectionToolbar'
 import { CloudConflictNoteBanner } from './CloudConflictNoteBanner'
 import { createPortal } from 'react-dom'
@@ -2860,7 +2861,12 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
               (upd.selectionSet || upd.docChanged) &&
               useStore.getState().editorViewRef === upd.view
             ) {
-              useStore.getState().setEditorCursorPosition(editorCursorPosition(upd.state))
+              useStore
+                .getState()
+                .setEditorCursorPosition(
+                  editorCursorPosition(upd.state),
+                  modeRef.current === 'preview' ? null : editorSelectionWords(upd.state)
+                )
             }
             if (!upd.docChanged) return
             if (upd.transactions.some((tr: Transaction) => tr.annotation(programmatic))) return
@@ -2955,12 +2961,15 @@ export function EditorPane({ pane }: { pane: PaneLeaf }): JSX.Element {
     if (!view) return
     if (isActive && content) {
       setEditorViewRef(view)
+      // Preview hides the editor and keeps its selection for the way back.
+      // Nothing looks selected there, so the count is the whole note's again.
+      if (mode === 'preview') useStore.getState().setEditorSelectionWords(null)
       return
     }
     if (useStore.getState().editorViewRef === view) {
       setEditorViewRef(null)
     }
-  }, [isActive, setEditorViewRef, activeTab, content?.path])
+  }, [isActive, setEditorViewRef, activeTab, content?.path, mode])
 
   useEffect(() => {
     const refresh = (): void => scheduleSelectionCommentAction()
