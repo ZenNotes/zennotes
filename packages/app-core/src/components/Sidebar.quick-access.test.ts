@@ -5,10 +5,12 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { NoteFolder, NoteMeta } from '@shared/ipc'
 import { revealNoteInSidebar } from '../lib/sidebar-focus'
+import { sidebarCommandPlan } from '../lib/sidebar-note-actions'
 import type { InterfaceStyle } from '../lib/interface-style'
 import { useStore } from '../store'
 import { useCloudSyncStatusStore } from '../lib/cloud-auto-sync'
 import { Sidebar } from './Sidebar'
+import { VimNav } from './VimNav'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -142,13 +144,14 @@ describe.each<InterfaceStyle>(['default', 'minimal'])('Quick access hidden, %s i
     expect(host.querySelectorAll('.vim-cursor, .vim-cursor-on-active')).toHaveLength(1)
   })
 
-  it('keeps Cloud beside the vault name, signed out included', async () => {
-    useCloudSyncStatusStore.setState({ phase: 'disconnected', error: null })
-    await render(style)
-    await hide()
-    // The default interface keeps Cloud in the status bar instead.
-    expect(host.querySelectorAll('[data-cloud-sync-compact]')).toHaveLength(style === 'minimal' ? 1 : 0)
-  })
+})
+
+// The default interface keeps Cloud in the status bar, outside the sidebar.
+it('keeps Cloud beside the vault name in the minimal interface, signed out included', async () => {
+  useCloudSyncStatusStore.setState({ phase: 'disconnected', error: null })
+  await render('minimal')
+  await hide()
+  expect(host.querySelectorAll('[data-cloud-sync-compact]')).toHaveLength(1)
 })
 
 describe('notes that lived under Quick access', () => {
@@ -169,5 +172,82 @@ describe('notes that lived under Quick access', () => {
     await render('default')
     await act(async () => revealNoteInSidebar('quick/Scratch.md'))
     expect(openQuickNotesView).toHaveBeenCalledTimes(1)
+  })
+
+  // setView alone only picks a row the sidebar no longer has.
+  describe.each(['click', 'Enter'])('a favorite Quick Notes folder, by %s', (how) => {
+    const openFavorite = async (subpath: string, showQuickAccess: boolean) => {
+      const spies = {
+        openFolderGallery: vi.fn(async () => {}),
+        openDatabase: vi.fn(async () => {}),
+        setView: vi.fn()
+      }
+      useStore.setState({
+        ...spies,
+        showQuickAccess,
+        vimMode: true,
+        folders: [{ folder: 'quick', subpath, siblingOrder: 0 }] as never,
+        vaultSettings: { ...useStore.getState().vaultSettings, favorites: [`quick:${subpath}`] }
+      })
+      useStore.setState({ interfaceStyle: 'default' })
+      await act(async () =>
+        root.render(createElement('div', null, createElement(Sidebar), createElement(VimNav)))
+      )
+      const favorite = row(`[data-sidebar-type="folder"][data-sidebar-subpath="${subpath}"]`)!
+      await act(async () => useStore.getState().setSidebarCursorIndex(Number(favorite.dataset.sidebarIdx)))
+      await act(async () => {
+        if (how === 'click') favorite.click()
+        else
+          document.body.dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true })
+          )
+      })
+      return spies
+    }
+
+    it('opens as a gallery while the section is hidden', async () => {
+      const { openFolderGallery, setView } = await openFavorite('Ideas', false)
+      expect(openFolderGallery).toHaveBeenCalledWith('quick', 'Ideas')
+      expect(setView).not.toHaveBeenCalled()
+    })
+
+    it('opens the grid when the folder is a database', async () => {
+      const { openDatabase, openFolderGallery } = await openFavorite('Books.base', false)
+      expect(openDatabase).toHaveBeenCalledWith('quick/Books.base/data.csv')
+      expect(openFolderGallery).not.toHaveBeenCalled()
+    })
+
+    it('still picks its row while the section shows', async () => {
+      const { openFolderGallery, setView } = await openFavorite('Ideas', true)
+      expect(setView).toHaveBeenCalledWith({ kind: 'folder', folder: 'quick', subpath: 'Ideas' })
+      expect(openFolderGallery).not.toHaveBeenCalled()
+    })
+  })
+
+  it('leaves a selection when they leave the sidebar, so a delete cannot take them along', async () => {
+    await render('default')
+    const select = async (path: string): Promise<void> => {
+      await act(async () =>
+        row(`[data-sidebar-path="${path}"]`)!.dispatchEvent(
+          new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true })
+        )
+      )
+    }
+    await select('quick/Scratch.md')
+    await select('inbox/One.md')
+    await select('inbox/Two.md')
+    const trashed = async (): Promise<readonly string[]> => {
+      await act(async () =>
+        useStore
+          .getState()
+          .setSidebarCursorIndex(Number(row('[data-sidebar-path="inbox/One.md"]')!.dataset.sidebarIdx))
+      )
+      const plan = sidebarCommandPlan('trash')
+      return plan && 'paths' in plan ? plan.paths : []
+    }
+    expect(await trashed()).toContain('quick/Scratch.md')
+
+    await hide()
+    expect([...(await trashed())].sort()).toEqual(['inbox/One.md', 'inbox/Two.md'])
   })
 })

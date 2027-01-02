@@ -15,6 +15,7 @@ import {
   resolveFavoriteItems,
   type FavoriteItem
 } from '../lib/vault-layout'
+import { openQuickFolderWithoutRow } from '../lib/sidebar-focus'
 import { colorGlyphClassById, resolveFolderColorGlyphClass } from './FolderColors'
 import { iconOptionById, resolveFolderIconOption } from './FolderIcons'
 import {
@@ -227,13 +228,7 @@ export function HomeView({
   // would look like nothing happened.
   const openFavoriteFolder = useCallback(
     (item: Extract<FavoriteItem, { kind: 'folder' }>) => {
-      // With Quick access hidden the sidebar has no Quick Notes tree to open
-      // the folder in, so its notes show as a gallery instead (#1217).
-      const { showQuickAccess, unifiedSidebar, openFolderGallery } = useStore.getState()
-      if (item.folder === 'quick' && !showQuickAccess && unifiedSidebar) {
-        void openFolderGallery(item.folder, item.subpath)
-        return
-      }
+      if (openQuickFolderWithoutRow(item.folder, item.subpath)) return
       if (!sidebarOpen) onShowSidebar()
       const chain = new Set([`${item.folder}:`])
       let acc = ''

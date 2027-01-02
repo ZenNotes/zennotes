@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { isQuickNotesViewActive, useStore } from '../store'
-import { ArrowUpRightIcon, PlusIcon, ZapIcon } from './icons'
+import { ArrowUpRightIcon, DatabaseIcon, PlusIcon, ZapIcon } from './icons'
 import { CollectionViewHeader } from './CollectionViewHeader'
 import { resolveQuickNoteTitle } from '../lib/quick-note-title'
 import { advanceSequence, getKeymapBinding, type KeymapId } from '../lib/keymaps'
@@ -13,6 +13,7 @@ import {
 import { getSystemFolderLabel } from '../lib/system-folder-labels'
 import { isAppOverlayOpen } from '../lib/overlay-open'
 import { excerptBesideTitle } from '../lib/note-excerpt'
+import { listDatabaseLinkTargets } from '../lib/database-links'
 
 // Every action this view answers, so a chord bound to one reaches it.
 const QUICK_NOTES_VIEW_ACTIONS: readonly KeymapId[] = [
@@ -43,6 +44,10 @@ function cssEscape(value: string): string {
 
 export function QuickNotesView(): JSX.Element {
   const notes = useStore((s) => s.notes)
+  const folders = useStore((s) => s.folders)
+  const vaultSettings = useStore((s) => s.vaultSettings)
+  const showQuickAccess = useStore((s) => s.showQuickAccess)
+  const openDatabase = useStore((s) => s.openDatabase)
   const selectNote = useStore((s) => s.selectNote)
   const closeActiveNote = useStore((s) => s.closeActiveNote)
   const createAndOpen = useStore((s) => s.createAndOpen)
@@ -81,8 +86,32 @@ export function QuickNotesView(): JSX.Element {
     )
   }, [quickNotes, filter])
 
-  const safeCursor = Math.min(cursorIndex, Math.max(0, filtered.length - 1))
-  const current = filtered[safeCursor] ?? null
+  // A database kept in Quick Notes opens from its sidebar row. With Quick access
+  // hidden it has none, so it is listed here, above the notes (#1217).
+  const databases = useMemo(
+    () =>
+      showQuickAccess
+        ? []
+        : listDatabaseLinkTargets(
+            folders.filter((entry) => entry.folder === 'quick'),
+            vaultSettings
+          ).sort((a, b) => a.title.localeCompare(b.title)),
+    [folders, showQuickAccess, vaultSettings]
+  )
+  const shownDatabases = useMemo(() => {
+    const q = filter.trim().toLowerCase()
+    return databases.filter(
+      (db) => db.title.toLowerCase().includes(q) || db.csvPath.toLowerCase().includes(q)
+    )
+  }, [databases, filter])
+  const total = databases.length + quickNotes.length
+  const rowPaths = useMemo(
+    () => [...shownDatabases.map((db) => db.csvPath), ...filtered.map((note) => note.path)],
+    [filtered, shownDatabases]
+  )
+
+  const safeCursor = Math.min(cursorIndex, Math.max(0, rowPaths.length - 1))
+  const current = rowPaths[safeCursor] ?? null
 
   useEffect(() => {
     if (safeCursor !== cursorIndex) setCursorIndex(safeCursor)
@@ -91,7 +120,7 @@ export function QuickNotesView(): JSX.Element {
   useEffect(() => {
     if (!current) return
     const el = rootRef.current?.querySelector<HTMLElement>(
-      `[data-quick-row="${cssEscape(current.path)}"]`
+      `[data-quick-row="${cssEscape(current)}"]`
     )
     el?.scrollIntoView({ block: 'nearest' })
   }, [current])
@@ -103,6 +132,14 @@ export function QuickNotesView(): JSX.Element {
       requestAnimationFrame(() => useStore.getState().editorViewRef?.focus())
     },
     [selectNote]
+  )
+  const openRow = useCallback(
+    (path: string) => {
+      if (!databases.some((db) => db.csvPath === path)) return void openNote(path)
+      setFocusedPanel('editor')
+      void openDatabase(path)
+    },
+    [databases, openDatabase, openNote, setFocusedPanel]
   )
 
   const createQuickNote = useCallback(async () => {
@@ -166,17 +203,17 @@ export function QuickNotesView(): JSX.Element {
 
       if (seq('nav.moveDown') || key === 'ArrowDown') {
         consume()
-        setCursorIndex((i) => Math.max(0, Math.min(filtered.length - 1, i + 1)))
+        setCursorIndex((i) => Math.max(0, Math.min(rowPaths.length - 1, i + 1)))
         return
       }
       if (seq('nav.moveUp') || key === 'ArrowUp') {
         consume()
-        setCursorIndex((i) => Math.max(0, Math.min(filtered.length - 1, i - 1)))
+        setCursorIndex((i) => Math.max(0, Math.min(rowPaths.length - 1, i - 1)))
         return
       }
       if (seq('nav.jumpBottom')) {
         consume()
-        setCursorIndex(filtered.length - 1)
+        setCursorIndex(rowPaths.length - 1)
         return
       }
       if (
@@ -195,7 +232,7 @@ export function QuickNotesView(): JSX.Element {
       }
       if ((key === 'Enter' || seq('nav.openResult')) && current) {
         consume()
-        void openNote(current.path)
+        openRow(current)
       }
     }
 
@@ -204,7 +241,7 @@ export function QuickNotesView(): JSX.Element {
       if (gTimer.current) clearTimeout(gTimer.current)
       window.removeEventListener('keydown', handler, true)
     }
-  }, [amActive, closeActiveNote, createQuickNote, current, filter, filtered.length, keymapOverrides, vimMode, openNote])
+  }, [amActive, closeActiveNote, createQuickNote, current, filter, rowPaths.length, keymapOverrides, vimMode, openRow])
 
   return (
     <div
@@ -241,25 +278,48 @@ export function QuickNotesView(): JSX.Element {
           ref={rootRef}
           className="overflow-hidden rounded-3xl border border-paper-300/70 bg-paper-50/34 shadow-[0_12px_42px_rgba(15,23,42,0.06)]"
         >
-          {filtered.length === 0 ? (
+          {rowPaths.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
               <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-paper-300/70 bg-paper-100/85 text-ink-500">
                 <ZapIcon width={24} height={24} />
               </div>
               <div className="text-lg font-medium text-ink-900">
-                {quickNotes.length === 0
+                {total === 0
                   ? `No ${quickLabel} yet.`
                   : `No ${quickLabel.toLowerCase()} match that filter.`}
               </div>
               <div className="max-w-xl text-sm leading-7 text-ink-500">
-                {quickNotes.length === 0
+                {total === 0
                   ? `${quickLabel} are for fast capture. Create a note and it will show up here immediately.`
                   : 'Try a different title, path, or excerpt fragment.'}
               </div>
             </div>
           ) : (
             <div className="divide-y divide-paper-300/60">
-              {filtered.map((note, index) => {
+              {shownDatabases.map((db, index) => (
+                <div
+                  key={db.csvPath}
+                  role="button"
+                  tabIndex={-1}
+                  data-quick-row={db.csvPath}
+                  onMouseMove={() => setCursorIndex(index)}
+                  onClick={() => openRow(db.csvPath)}
+                  className={[
+                    'flex w-full items-center gap-3 px-4 py-3 text-left transition-colors',
+                    index === safeCursor ? 'bg-paper-200/80' : 'hover:bg-paper-100/80'
+                  ].join(' ')}
+                >
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-paper-300/70 bg-paper-100/85 text-ink-500">
+                    <DatabaseIcon width={15} height={15} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-medium text-ink-900">{db.title}</div>
+                    <div className="mt-0.5 truncate text-xs text-ink-500">Database</div>
+                  </div>
+                </div>
+              ))}
+              {filtered.map((note, noteIndex) => {
+                const index = shownDatabases.length + noteIndex
                 const active = index === safeCursor
                 return (
                   <div

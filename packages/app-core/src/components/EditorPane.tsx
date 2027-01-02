@@ -332,6 +332,7 @@ import {
   noteFolderSubpath,
   normalizeVaultSettings
 } from '../lib/vault-layout'
+import { openQuickFolderWithoutRow } from '../lib/sidebar-focus'
 import {
   dragHasAttachmentFile,
   droppedPathsFromTransfer,
@@ -6612,12 +6613,17 @@ function Breadcrumb({
   const segments = noteFolderSubpath(note, vaultSettings)
     .split('/')
     .filter(Boolean)
+  const openCrumb = (subpath: string): void => {
+    if (!openQuickFolderWithoutRow(topFolder, subpath)) {
+      setView({ kind: 'folder', folder: topFolder, subpath })
+    }
+  }
   const ancestors: { label: string; subpath: string; onClick: () => void }[] = []
   if (!(topFolder === 'inbox' && isPrimaryNotesAtRoot(vaultSettings))) {
     ancestors.push({
       label: getSystemFolderLabel(topFolder, systemFolderLabels),
       subpath: '',
-      onClick: () => setView({ kind: 'folder', folder: topFolder, subpath: '' })
+      onClick: () => openCrumb('')
     })
   }
   let acc = ''
@@ -6627,7 +6633,7 @@ function Breadcrumb({
     ancestors.push({
       label: seg,
       subpath,
-      onClick: () => setView({ kind: 'folder', folder: topFolder, subpath })
+      onClick: () => openCrumb(subpath)
     })
   }
 

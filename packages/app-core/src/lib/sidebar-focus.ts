@@ -1,6 +1,27 @@
 import type { NoteFolder } from '@shared/ipc'
+import { csvPathForFormDir, isFormDirName } from '@shared/databases'
 import { useStore } from '../store'
-import { sidebarRevealTarget } from './vault-layout'
+import { sidebarRevealTarget, vaultRelativeFolderPath } from './vault-layout'
+
+/**
+ * Opens a Quick Notes folder in the editor while Quick access is hidden, and says
+ * whether it did (#1217). `setView` only picks the folder's row in the sidebar,
+ * and with the section gone there is none, so nothing would seem to happen. The
+ * separate note list still shows the folder, so there `setView` stays right.
+ */
+export function openQuickFolderWithoutRow(folder: NoteFolder, subpath: string): boolean {
+  const state = useStore.getState()
+  if (folder !== 'quick' || state.showQuickAccess) return false
+  if (!state.unifiedSidebar && state.noteListOpen) return false
+  if (!subpath) void state.openQuickNotesView()
+  else if (isFormDirName(subpath)) {
+    state.setFocusedPanel('editor')
+    void state.openDatabase(
+      csvPathForFormDir(vaultRelativeFolderPath(folder, subpath, state.vaultSettings))
+    )
+  } else void state.openFolderGallery(folder, subpath)
+  return true
+}
 
 /**
  * Hand the keyboard to the sidebar for real: set the focused panel AND move

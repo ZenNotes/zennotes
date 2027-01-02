@@ -28,6 +28,7 @@ import {
   shouldYieldToHomeNav
 } from '../lib/vim-nav'
 import { isCalendarToggleAvailable } from '../lib/vault-layout'
+import { openQuickFolderWithoutRow } from '../lib/sidebar-focus'
 import {
   canDownloadCurrentVault,
   canOpenCurrentVaultFolder,
@@ -2964,6 +2965,7 @@ export function VimNav(): JSX.Element | null {
       }
       const folder = el.dataset.sidebarFolder as 'inbox' | 'quick' | 'archive' | 'trash'
       const subpath = el.dataset.sidebarSubpath ?? ''
+      if (openQuickFolderWithoutRow(folder, subpath)) return
       state.setView({ kind: 'folder', folder, subpath })
       const collapseKey = el.dataset.sidebarKey
       if (collapseKey && state.collapsedFolders.includes(collapseKey)) {

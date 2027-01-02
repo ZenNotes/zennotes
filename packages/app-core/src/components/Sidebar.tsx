@@ -104,6 +104,7 @@ import {
   type DragPayload,
 } from "../lib/dnd";
 import { setSidebarDragPayload } from "../lib/sidebar-drag-preview";
+import { openQuickFolderWithoutRow } from "../lib/sidebar-focus";
 import {
   useStableSidebarIdxBase,
   type SidebarIdxCounter,
@@ -868,8 +869,13 @@ export function Sidebar(): JSX.Element {
 
   useEffect(() => {
     const availableKeys = new Set<string>();
-    for (const note of notes) availableKeys.add(noteSelectionKey(note.path));
+    for (const note of notes) {
+      // Hidden with Quick access: a move or delete must not take it along (#1217).
+      if (note.folder === "quick" && !showQuickAccess) continue;
+      availableKeys.add(noteSelectionKey(note.path));
+    }
     for (const folder of allFolders) {
+      if (folder.folder === "quick" && !showQuickAccess) continue;
       availableKeys.add(folderSelectionKey(folder.folder, folder.subpath));
     }
     setSelectedSidebarKeys((prev) => {
@@ -879,7 +885,7 @@ export function Sidebar(): JSX.Element {
     setSelectionAnchorKey((prev) =>
       prev && !availableKeys.has(prev) ? null : prev,
     );
-  }, [allFolders, notes]);
+  }, [allFolders, notes, showQuickAccess]);
 
   const getSelectableSidebarKeys = useCallback((): string[] => {
     return Array.from(
@@ -3553,6 +3559,7 @@ export function Sidebar(): JSX.Element {
                       }
                       active={isFolderActive(item.folder, item.subpath)}
                       onClick={() => {
+                        if (openQuickFolderWithoutRow(item.folder, item.subpath)) return;
                         setFocusedPanel("editor");
                         setView({
                           kind: "folder",
