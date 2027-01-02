@@ -15,6 +15,7 @@ import {
   editorCursorPosition,
   type EditorCursorPosition
 } from './lib/editor-cursor-position'
+import { editorSelectionWords } from './lib/editor-selection-words'
 import { DEFAULT_VAULT_SETTINGS } from '@shared/ipc'
 import { normalizeVaultDisplayName, resolveVaultName, vaultFolderName } from '@shared/vault-display-name'
 import {
@@ -4088,6 +4089,8 @@ interface Store {
   linkPopover: LinkPopoverState | null
   editorViewRef: EditorView | null
   editorCursorPosition: EditorCursorPosition | null
+  /** Words in the active editor's selection; null while nothing is selected. */
+  editorSelectionWords: number | null
   pendingTitleFocusPath: string | null
 
   /**
@@ -4784,6 +4787,7 @@ interface Store {
   createNoteInPlace: (folder: NoteFolder, subpath: string, title: string) => Promise<NoteMeta | null>
   setEditorViewRef: (view: EditorView | null) => void
   setEditorCursorPosition: (position: EditorCursorPosition | null) => void
+  setEditorSelectionWords: (words: number | null) => void
 
   /* ---- Pane tree actions ---- */
   /** Focus the given pane and sync active-note plumbing to its activeTab. */
@@ -7207,6 +7211,7 @@ export const useStore = create<Store>((set, get) => {
   linkPopover: null,
   editorViewRef: null,
   editorCursorPosition: null,
+  editorSelectionWords: null,
   pendingTitleFocusPath: null,
   paneLayout: initialPane,
   activePaneId: initialPane.id,
@@ -12335,9 +12340,13 @@ export const useStore = create<Store>((set, get) => {
   setEditorViewRef: (view) =>
     set({
       editorViewRef: view,
-      editorCursorPosition: view ? editorCursorPosition(view.state) : null
+      editorCursorPosition: view ? editorCursorPosition(view.state) : null,
+      editorSelectionWords: view ? editorSelectionWords(view.state) : null
     }),
   setEditorCursorPosition: (position) => set({ editorCursorPosition: position }),
+  setEditorSelectionWords: (words) => {
+    if (get().editorSelectionWords !== words) set({ editorSelectionWords: words })
+  },
   setActivePane: (paneId) => {
     const s = get()
     if (s.activePaneId === paneId) return

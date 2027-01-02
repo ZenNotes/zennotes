@@ -1,7 +1,12 @@
 import { useEffect, useState } from "react";
 import { useStore } from "../store";
 import type { NoteContent } from "@shared/ipc";
-import { backlinkCountLabel, useNoteStats, wordCountLabel } from "../lib/note-stats";
+import {
+  backlinkCountLabel,
+  selectedWordCountLabel,
+  useNoteStats,
+  wordCountLabel,
+} from "../lib/note-stats";
 import { useClearHoveredLink, useHoveredLinkStore } from "../lib/hovered-link";
 import {
   cloudSyncAttentionLabel,
@@ -40,6 +45,7 @@ import { cloudSyncRefusedPathsLabel } from "@zennotes/shared-domain/cloud-error-
  */
 export function StatusBar({ note }: { note: NoteContent | null }): JSX.Element {
   const cursorPosition = useStore((s) => s.editorCursorPosition);
+  const selectedWords = useStore((s) => s.editorSelectionWords);
   const syncSource = useCloudSyncStatusStore((state) => state.source);
   const { words, characters, minutes, backlinks } = useNoteStats(note);
 
@@ -72,7 +78,9 @@ export function StatusBar({ note }: { note: NoteContent | null }): JSX.Element {
               {backlinkCountLabel(backlinks)}
             </Stat>
             <Stat className="hidden lg:inline">
-              {wordCountLabel(words)}
+              {selectedWords === null
+                ? wordCountLabel(words)
+                : selectedWordCountLabel(selectedWords, words)}
             </Stat>
             <Stat className="hidden lg:inline">
               {characters.toLocaleString()} characters
