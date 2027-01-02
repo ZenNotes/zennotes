@@ -20,5 +20,6 @@ If you want per-platform overrides:
 ## Windows installer hooks
 
 `build/installer.nsh` is picked up by name and compiled into the Windows
-installer. It keeps an update that a security program interrupts from leaving
-half an app behind; the reasons are in the file.
+installer. When a security program stops the old version's uninstaller halfway
+through an update, it finishes the installation instead of leaving half an app
+behind; the reasons are in the file.

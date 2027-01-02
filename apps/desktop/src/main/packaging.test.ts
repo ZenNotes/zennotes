@@ -67,10 +67,13 @@ describe('desktop packaging', () => {
     const hooks = readFileSync(new URL('../../build/installer.nsh', import.meta.url), 'utf8')
 
     expect(hooks).toContain('!macro customInit')
-    expect(nsis('installer.nsi')).toContain('!insertmacro customInit')
+    // customInit counts the files in the folder that initMultiUser looks up.
+    expect(nsis('installer.nsi')).toMatch(/!insertmacro initMultiUser\s[\s\S]*!insertmacro customInit\s/)
     expect(hooks).toContain('!macro customUnInstallCheck')
     expect(nsis('include/installUtil.nsh')).toMatch(/!insertmacro customUnInstallCheck\n/)
     expect(desktopPackage.build.directories.buildResources).toBe('build')
+    // The hooks only know the per-user folder of the default installer.
+    expect(desktopPackage.build).not.toHaveProperty('nsis')
   })
 
   it('ships the CLI chunks beside the unpacked CLI launcher', () => {
