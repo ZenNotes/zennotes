@@ -82,6 +82,11 @@ export function revealNoteInSidebar(path: string): void {
     state.setView({ kind: 'folder', folder: target.folder, subpath })
     return
   }
+  // With Quick access hidden a quick note has no row: its list does (#1217).
+  if (target.folder === 'quick' && !state.showQuickAccess) {
+    void state.openQuickNotesView()
+    return
+  }
   if (!state.sidebarOpen) state.toggleSidebar()
   const closed = new Set(target.ancestors)
   const expanded = state.collapsedFolders.filter((key) => !closed.has(key))

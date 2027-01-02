@@ -2075,6 +2075,37 @@ describe('window title bar preference (#754)', () => {
   })
 })
 
+describe('Quick access and the Home greeting (#1217)', () => {
+  it.each([
+    ['showQuickAccess', 'setShowQuickAccess'],
+    ['showHomeGreeting', 'setShowHomeGreeting']
+  ] as const)('%s starts on, stays off after a restart, and refuses anything but a boolean', async (key, set) => {
+    installZen()
+    const { useStore } = await loadStore()
+    expect(useStore.getState()[key]).toBe(true)
+    useStore.getState()[set](false)
+    vi.resetModules()
+    expect((await import('./store')).useStore.getState()[key]).toBe(false)
+
+    localStorage.setItem('zen:prefs:v2', JSON.stringify({ [key]: 'no' }))
+    vi.resetModules()
+    expect((await import('./store')).useStore.getState()[key]).toBe(true)
+  })
+
+  it('takes both from config.toml, and a change made there while the app runs', async () => {
+    let onConfigChange: ((config: Record<string, unknown>) => void) | undefined
+    installZen({
+      getConfigSync: () => ({ showQuickAccess: false, showHomeGreeting: false }),
+      onConfigChange: (listener: typeof onConfigChange) => { onConfigChange = listener }
+    })
+    const { useStore, initConfigSync } = await loadStore()
+    expect(useStore.getState()).toMatchObject({ showQuickAccess: false, showHomeGreeting: false })
+    initConfigSync()
+    onConfigChange?.({ showQuickAccess: true, showHomeGreeting: false })
+    expect(useStore.getState()).toMatchObject({ showQuickAccess: true, showHomeGreeting: false })
+  })
+})
+
 describe('interface style and theme family across a restart', () => {
   it('defaults to the full layout, keeps minimal, and refuses anything else', async () => {
     installZen()

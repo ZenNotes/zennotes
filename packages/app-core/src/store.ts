@@ -869,6 +869,11 @@ interface Prefs {
   hiddenNoteToolbarButtons: NoteToolbarButton[]
   /** Show disclosure arrows for collapsible sidebar folders and sections. */
   showSidebarChevrons: boolean
+  /** The sidebar's Quick access section: Tasks, Atlas, Quick Notes and the rest
+   *  under that heading. */
+  showQuickAccess: boolean
+  /** The greeting and the date at the top of the home view. */
+  showHomeGreeting: boolean
   /** Keys of collapsed folders in the sidebar tree. */
   collapsedFolders: string[]
   /** Pinned reference pane — an always-visible companion note panel
@@ -1529,6 +1534,8 @@ export const DEFAULT_PREFS: Prefs = {
   pinnedSidePanel: null,
   hiddenNoteToolbarButtons: [],
   showSidebarChevrons: true,
+  showQuickAccess: true,
+  showHomeGreeting: true,
   collapsedFolders: [],
   pinnedRefPath: null,
   pinnedRefVisible: true,
@@ -1854,6 +1861,12 @@ function normalizePrefs(p: Partial<Prefs>): Prefs {
       typeof p.showSidebarChevrons === 'boolean'
         ? p.showSidebarChevrons
         : DEFAULT_PREFS.showSidebarChevrons,
+    showQuickAccess:
+      typeof p.showQuickAccess === 'boolean' ? p.showQuickAccess : DEFAULT_PREFS.showQuickAccess,
+    showHomeGreeting:
+      typeof p.showHomeGreeting === 'boolean'
+        ? p.showHomeGreeting
+        : DEFAULT_PREFS.showHomeGreeting,
     collapsedFolders:
       Array.isArray(p.collapsedFolders)
         ? p.collapsedFolders.filter((k): k is string => typeof k === 'string')
@@ -3047,6 +3060,8 @@ function collectPrefs(s: {
   pinnedSidePanel: SidePanelId | null
   hiddenNoteToolbarButtons: NoteToolbarButton[]
   showSidebarChevrons: boolean
+  showQuickAccess: boolean
+  showHomeGreeting: boolean
   collapsedFolders: string[]
   pinnedRefPath: string | null
   pinnedRefVisible: boolean
@@ -3189,6 +3204,8 @@ function collectPrefs(s: {
     showStatusBar: s.showStatusBar,
     hiddenNoteToolbarButtons: s.hiddenNoteToolbarButtons,
     showSidebarChevrons: s.showSidebarChevrons,
+    showQuickAccess: s.showQuickAccess,
+    showHomeGreeting: s.showHomeGreeting,
     collapsedFolders: s.collapsedFolders,
     pinnedRefPath: s.pinnedRefPath,
     pinnedRefVisible: s.pinnedRefVisible,
@@ -3865,6 +3882,8 @@ interface Store {
   pinnedSidePanel: SidePanelId | null
   hiddenNoteToolbarButtons: NoteToolbarButton[]
   showSidebarChevrons: boolean
+  showQuickAccess: boolean
+  showHomeGreeting: boolean
   /** Manual (drag-to-reorder) note order for `noteSortOrder: 'manual'`, keyed
    *  by parent directory → ordered note paths. Persisted per vault (#224). */
   manualNoteOrder: ManualNoteOrder
@@ -4643,6 +4662,8 @@ interface Store {
   setShowStatusBar: (on: boolean) => void
   setHiddenNoteToolbarButtons: (buttons: NoteToolbarButton[]) => void
   setShowSidebarChevrons: (on: boolean) => void
+  setShowQuickAccess: (on: boolean) => void
+  setShowHomeGreeting: (on: boolean) => void
   toggleCollapseFolder: (key: string) => void
   setCollapsedFolders: (keys: string[]) => void
   /* Daily/Weekly date-nav tree expand state — reachable from VimNav (#301) */
@@ -7132,6 +7153,8 @@ export const useStore = create<Store>((set, get) => {
   showStatusBar: loadPrefs().showStatusBar,
   hiddenNoteToolbarButtons: loadPrefs().hiddenNoteToolbarButtons,
   showSidebarChevrons: loadPrefs().showSidebarChevrons,
+  showQuickAccess: loadPrefs().showQuickAccess,
+  showHomeGreeting: loadPrefs().showHomeGreeting,
   collapsedFolders: DEFAULT_PREFS.collapsedFolders,
   pinnedRefPath: loadPrefs().pinnedRefPath,
   pinnedRefFragment: null,
@@ -11488,6 +11511,14 @@ export const useStore = create<Store>((set, get) => {
   },
   setShowSidebarChevrons: (on) => {
     set({ showSidebarChevrons: on })
+    savePrefs(collectPrefs(get()))
+  },
+  setShowQuickAccess: (on) => {
+    set({ showQuickAccess: on })
+    savePrefs(collectPrefs(get()))
+  },
+  setShowHomeGreeting: (on) => {
+    set({ showHomeGreeting: on })
     savePrefs(collectPrefs(get()))
   },
   toggleCollapseFolder: (key) => {

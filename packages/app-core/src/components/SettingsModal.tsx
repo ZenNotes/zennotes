@@ -1145,6 +1145,10 @@ export function SettingsModal(): JSX.Element {
   const darkSidebar = useStore((s) => s.darkSidebar);
   const interfaceStyle = useStore((s) => s.interfaceStyle);
   const setInterfaceStyle = useStore((s) => s.setInterfaceStyle);
+  const showQuickAccess = useStore((s) => s.showQuickAccess);
+  const setShowQuickAccess = useStore((s) => s.setShowQuickAccess);
+  const showHomeGreeting = useStore((s) => s.showHomeGreeting);
+  const setShowHomeGreeting = useStore((s) => s.setShowHomeGreeting);
   // The phones have a layout of their own, so there is nothing to choose there.
   const offersMinimal = minimalInterfaceOn("minimal", zenBridge.platformSync());
   const minimalInterface = offersMinimal && interfaceStyle === "minimal";
@@ -1829,6 +1833,18 @@ export function SettingsModal(): JSX.Element {
           keywords: ["layout", "minimal", "default", "quiet", "clean", "simple", "chrome", "bars", "space", "distraction"],
         },
         {
+          id: "quick-access",
+          title: "Quick access",
+          description: "Show Tasks, Atlas and Quick Notes in the sidebar.",
+          keywords: ["sidebar", "section", "workflows", "one line a day", "daily notes", "hide", "minimal", "clean"],
+        },
+        {
+          id: "home-greeting",
+          title: "Home greeting",
+          description: "Show the greeting and date when no note is open.",
+          keywords: ["good morning", "good afternoon", "good evening", "welcome", "empty screen", "hide", "minimal", "clean"],
+        },
+        {
           id: "dark-sidebar",
           title: "Dark sidebar",
           description:
@@ -2313,6 +2329,20 @@ export function SettingsModal(): JSX.Element {
                 onChange={setInterfaceStyle}
               />
             )}
+            <ToggleRow
+              label="Quick access"
+              description="Show Tasks, Atlas and Quick Notes in the sidebar."
+              value={showQuickAccess}
+              settingId="quick-access"
+              onChange={setShowQuickAccess}
+            />
+            <ToggleRow
+              label="Home greeting"
+              description="Show the greeting and date when no note is open."
+              value={showHomeGreeting}
+              settingId="home-greeting"
+              onChange={setShowHomeGreeting}
+            />
             {minimalInterface ? (
               // No bar to show there, but the same choice still says whether
               // the window draws its buttons.

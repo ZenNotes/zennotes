@@ -334,6 +334,16 @@ const SCALAR_FIELDS: Partial<Record<PortablePrefKey, ScalarFieldMap>> = {
     tomlKey: 'show_sidebar_chevrons',
     comment: 'show disclosure arrows in the sidebar'
   },
+  showQuickAccess: {
+    section: 'appearance',
+    tomlKey: 'show_quick_access',
+    comment: 'show the Quick access section of the sidebar (Tasks, Atlas, Quick Notes)'
+  },
+  showHomeGreeting: {
+    section: 'appearance',
+    tomlKey: 'show_home_greeting',
+    comment: 'show the greeting and date on the home view'
+  },
   contentAlign: { section: 'appearance', tomlKey: 'content_align', comment: 'center | left' },
   noteCoverPlacement: {
     section: 'appearance',

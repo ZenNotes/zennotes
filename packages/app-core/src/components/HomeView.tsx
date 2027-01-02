@@ -100,6 +100,7 @@ export function HomeView({
   const openTodayDailyNote = useStore((s) => s.openTodayDailyNote)
   const oneLineEnabled = useStore((s) => s.oneLineEnabled)
   const openOneLineView = useStore((s) => s.openOneLineView)
+  const showHomeGreeting = useStore((s) => s.showHomeGreeting)
   const openWeeklyNoteForDate = useStore((s) => s.openWeeklyNoteForDate)
 
   const containerRef = useRef<HTMLDivElement>(null)
@@ -226,6 +227,13 @@ export function HomeView({
   // would look like nothing happened.
   const openFavoriteFolder = useCallback(
     (item: Extract<FavoriteItem, { kind: 'folder' }>) => {
+      // With Quick access hidden the sidebar has no Quick Notes tree to open
+      // the folder in, so its notes show as a gallery instead (#1217).
+      const { showQuickAccess, unifiedSidebar, openFolderGallery } = useStore.getState()
+      if (item.folder === 'quick' && !showQuickAccess && unifiedSidebar) {
+        void openFolderGallery(item.folder, item.subpath)
+        return
+      }
       if (!sidebarOpen) onShowSidebar()
       const chain = new Set([`${item.folder}:`])
       let acc = ''
@@ -294,6 +302,18 @@ export function HomeView({
     day: 'numeric'
   })
 
+  const showSidebarButton = !sidebarOpen && (
+    <button
+      type="button"
+      onClick={onShowSidebar}
+      className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-paper-300 bg-paper-100 px-3 py-1.5 text-xs font-medium text-ink-600 transition-colors hover:bg-paper-200"
+    >
+      <PanelLeftIcon width={14} height={14} />
+      <span>Sidebar</span>
+      {sidebarKey && <span className="font-mono text-ink-400">{sidebarKey}</span>}
+    </button>
+  )
+
   return (
     <div
       ref={containerRef}
@@ -303,24 +323,18 @@ export function HomeView({
       className="flex min-h-0 flex-1 flex-col overflow-y-auto outline-none"
     >
       <div className="mx-auto w-full max-w-2xl px-6 py-14">
-        <header className="mb-10 flex items-start justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-ink-900">
-              {greetingFor(new Date(now))}
-            </h1>
-            <p className="mt-1 text-sm text-ink-400">{dateLine}</p>
-          </div>
-          {!sidebarOpen && (
-            <button
-              type="button"
-              onClick={onShowSidebar}
-              className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-paper-300 bg-paper-100 px-3 py-1.5 text-xs font-medium text-ink-600 transition-colors hover:bg-paper-200"
-            >
-              <PanelLeftIcon width={14} height={14} />
-              <span>Sidebar</span>
-              {sidebarKey && <span className="font-mono text-ink-400">{sidebarKey}</span>}
-            </button>
+        {/* Without the greeting it takes no room, but it stays in the page: the
+            phone apps put their vault button in it. */}
+        <header className="mb-10 flex items-start justify-between gap-4 empty:hidden">
+          {showHomeGreeting && (
+            <div>
+              <h1 className="text-2xl font-semibold tracking-tight text-ink-900">
+                {greetingFor(new Date(now))}
+              </h1>
+              <p className="mt-1 text-sm text-ink-400">{dateLine}</p>
+            </div>
           )}
+          {showHomeGreeting && showSidebarButton}
         </header>
 
         <div className="mb-10 flex flex-wrap gap-2">
@@ -335,6 +349,8 @@ export function HomeView({
               {action.label}
             </button>
           ))}
+          {/* No greeting to sit beside: it ends this row instead of taking one. */}
+          {!showHomeGreeting && showSidebarButton && <div className="ml-auto self-center">{showSidebarButton}</div>}
         </div>
 
         <section className="mb-9" data-home-section="recent">

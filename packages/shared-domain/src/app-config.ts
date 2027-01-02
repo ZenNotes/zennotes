@@ -185,6 +185,8 @@ export const PORTABLE_DEFAULTS: Record<PortablePrefKey, unknown> = {
   showStatusBar: true,
   hiddenNoteToolbarButtons: [],
   showSidebarChevrons: true,
+  showQuickAccess: true,
+  showHomeGreeting: true,
   contentAlign: 'center',
   noteCoverPlacement: 'scroll',
   unifiedSidebar: true,

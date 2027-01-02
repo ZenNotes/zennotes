@@ -519,6 +519,7 @@ export function Sidebar(): JSX.Element {
   const openAtlasView = useStore((s) => s.openAtlasView);
   const atlasViewActive = useStore(isAtlasViewActive);
   const atlasEnabled = useStore((s) => s.atlasEnabled);
+  const showQuickAccess = useStore((s) => s.showQuickAccess);
   const oneLineEnabled = useStore((s) => s.oneLineEnabled);
   const oneLineViewActive = useStore(isOneLineViewActive);
   const openOneLineView = useStore((s) => s.openOneLineView);
@@ -1315,7 +1316,12 @@ export function Sidebar(): JSX.Element {
     const ds = normalizeVaultSettings(vaultSettings);
     const dateNotePaths = new Set<string>();
     const dateFolderSubpaths = new Set<string>();
-    if (ds.dailyNotes.enabled || ds.weeklyNotes.enabled || ds.monthlyNotes.enabled) {
+    // With Quick access hidden its dated groups are gone, so date notes stay in
+    // the tree, in the folders they are kept in (#1217).
+    if (
+      showQuickAccess &&
+      (ds.dailyNotes.enabled || ds.weeklyNotes.enabled || ds.monthlyNotes.enabled)
+    ) {
       for (const note of notes) {
         if (note.folder !== "inbox") continue;
         const info = classifyDateNote(note, ds);
@@ -1382,7 +1388,7 @@ export function Sidebar(): JSX.Element {
       assets: assetFiles.length,
     });
     return next;
-  }, [notes, allFolders, assetFiles, vaultSettings]);
+  }, [notes, allFolders, assetFiles, vaultSettings, showQuickAccess]);
 
   // Shared with the home view's Favorites section, so both surfaces agree on
   // which keys still resolve to a live note or folder.
@@ -2943,10 +2949,14 @@ export function Sidebar(): JSX.Element {
       }),
     [],
   );
+  // Whether Quick access showed when the keyboard was last in the sidebar.
+  const quickAccessShownRef = useRef(showQuickAccess);
   useLayoutEffect(() => {
     // Unfocused, the cursor is not drawn, and focusing the sidebar lands on
     // the current item anyway (the reveal effect below).
     if (!isSidebarFocused) return;
+    const quickAccessWentAway = quickAccessShownRef.current && !showQuickAccess;
+    quickAccessShownRef.current = showQuickAccess;
     const { sidebarCursorIndex: index, setSidebarCursorIndex } =
       useStore.getState();
     const anchor = sidebarCursorAnchorRef.current;
@@ -2962,7 +2972,14 @@ export function Sidebar(): JSX.Element {
     }
     // The row is gone (deleted, moved, renamed elsewhere): the cursor goes to
     // the row that took its place, or the one before it at a folder's end.
-    const neighbor = sidebarCursorFallbackInDom(document, anchor);
+    // With all of Quick access gone that is the first row after it, however far
+    // down the section the cursor was: only the vault and Favorites sit above.
+    const neighbor = sidebarCursorFallbackInDom(
+      document,
+      quickAccessWentAway
+        ? { ...anchor, ordinal: (vaultHeaderIdx >= 0 ? 1 : 0) + favoriteItems.length }
+        : anchor,
+    );
     if (neighbor === null) return;
     if (neighbor !== index) setSidebarCursorIndex(neighbor);
     // Already on it: anchor it, or every render would look for the gone row.
@@ -3560,6 +3577,9 @@ export function Sidebar(): JSX.Element {
             </>
           )}
 
+          {/* Skipped whole when the section is turned off (#1217), before any row
+              below takes a number, so j and k go straight on to Notes. */}
+          {showQuickAccess && (<>
           <SidebarSectionHeading label="Quick access" />
 
           <TaskSidebarRow
@@ -3689,6 +3709,7 @@ export function Sidebar(): JSX.Element {
             idxCounter={idxCounter.current}
             vimCursor={vimCursor}
           />
+          </>)}
 
           <SidebarSectionHeading
             label="Notes"

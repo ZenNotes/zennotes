@@ -197,6 +197,8 @@ export const COMMAND_CATALOG: CommandCatalogEntry[] = [
   { id: "view.focus-mode", title: "Toggle Zen Mode", category: "View", keywords: "zn distraction-free focus" },
   { id: "view.interface", title: "Toggle Minimal Interface", category: "View", keywords: "interface layout minimal default quiet clean chrome bars space distraction" },
   { id: "view.note-tools", title: "Toggle Note Tools", category: "View", keywords: "toolbar edit split preview mode word count minimal hide show buttons" },
+  { id: "view.quick-access", title: "Toggle Quick Access", category: "View", keywords: "quick access sidebar section tasks atlas quick notes workflows hide show minimal clean" },
+  { id: "view.home-greeting", title: "Toggle Home Greeting", category: "View", keywords: "home greeting good morning afternoon evening date empty screen hide show minimal clean" },
   { id: "view.dark-sidebar", title: "Toggle Dark Sidebar", category: "View" },
   { id: "view.heading-colors", title: "Toggle Heading Colors", category: "View", keywords: "headings color colour h1 h2 h3 levels hierarchy rainbow" },
   { id: "view.indent-sections", title: "Toggle Section Indent", category: "View", keywords: "indent indentation outline outliner headings sections hierarchy nest" },

@@ -2241,6 +2241,23 @@ export function buildCommands(options?: { includeUnavailable?: boolean }): Comma
       run: () => getState().setNoteToolsPinned(!getState().noteToolsPinned)
     },
     {
+      // Settings, Appearance, Chrome, Quick access and Home greeting (#1217).
+      id: 'view.quick-access',
+      bindTitle: 'Toggle Quick Access',
+      title: getState().showQuickAccess ? 'Hide Quick Access' : 'Show Quick Access',
+      category: 'View',
+      keywords: 'quick access sidebar section tasks atlas quick notes workflows hide show minimal clean',
+      run: () => getState().setShowQuickAccess(!getState().showQuickAccess)
+    },
+    {
+      id: 'view.home-greeting',
+      bindTitle: 'Toggle Home Greeting',
+      title: getState().showHomeGreeting ? 'Hide Home Greeting' : 'Show Home Greeting',
+      category: 'View',
+      keywords: 'home greeting good morning afternoon evening date empty screen hide show minimal clean',
+      run: () => getState().setShowHomeGreeting(!getState().showHomeGreeting)
+    },
+    {
       id: 'view.dark-sidebar',
       bindTitle: 'Toggle Dark Sidebar',
       title: getState().darkSidebar ? 'Light Sidebar' : 'Dark Sidebar',

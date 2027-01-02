@@ -212,3 +212,71 @@ describe('HomeView: Today leaves empty tasks out (#1026)', () => {
     expect(section?.textContent).toContain('New note')
   })
 })
+
+describe('HomeView without its greeting (#1217)', () => {
+  let host: HTMLDivElement
+  let root: Root
+  let originalState: ReturnType<typeof useStore.getState>
+
+  beforeEach(() => {
+    originalState = useStore.getState()
+    host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+    useStore.setState({
+      notes: [note('Support', 2)],
+      folders: [],
+      vaultTasks: [],
+      tasksLoading: true,
+      refreshTasks: vi.fn(async () => {})
+    })
+  })
+
+  afterEach(() => {
+    act(() => root.unmount())
+    host.remove()
+    useStore.setState(originalState, true)
+  })
+
+  const render = (sidebarOpen: boolean): void =>
+    act(() => root.render(createElement(HomeView, { sidebarOpen, onShowSidebar: () => {} })))
+
+  it('drops the greeting and the date, and keeps everything else', () => {
+    render(true)
+    expect(host.querySelector('h1')?.textContent).toMatch(/^Good (morning|afternoon|evening)$/)
+
+    act(() => useStore.getState().setShowHomeGreeting(false))
+    expect(host.querySelector('h1')).toBeNull()
+    // Nothing left in the header, so `empty:hidden` takes its margin away too.
+    // The element stays: the phone apps put their vault button in it.
+    const header = host.querySelector('[data-home-nav] header')
+    expect(header?.childNodes).toHaveLength(0)
+    expect(header?.className).toContain('empty:hidden')
+    expect(host.textContent).toContain('New note')
+    expect(host.querySelector('[data-home-section="recent"]')?.textContent).toContain('Support')
+    expect(host.querySelector('[data-home-section="today"]')).not.toBeNull()
+  })
+
+  it('keeps the way back to a hidden sidebar', () => {
+    useStore.setState({ showHomeGreeting: false })
+    render(false)
+    expect([...host.querySelectorAll('button')].some((b) => b.textContent?.startsWith('Sidebar'))).toBe(true)
+    expect(host.querySelector('header')?.childNodes).toHaveLength(0)
+  })
+
+  it('opens a favorite Quick Notes folder as a gallery when the sidebar has no place for it', () => {
+    const openFolderGallery = vi.fn(async () => {})
+    useStore.setState({
+      openFolderGallery,
+      showQuickAccess: false,
+      unifiedSidebar: true,
+      folders: [{ folder: 'quick', subpath: 'Ideas', siblingOrder: 0 }] as never,
+      vaultSettings: { ...originalState.vaultSettings, favorites: ['quick:Ideas'] }
+    })
+    render(true)
+    const row = host.querySelector<HTMLButtonElement>('[data-home-favorite="folder"]')
+    expect(row).not.toBeNull()
+    act(() => row!.click())
+    expect(openFolderGallery).toHaveBeenCalledWith('quick', 'Ideas')
+  })
+})

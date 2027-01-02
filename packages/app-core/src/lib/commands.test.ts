@@ -711,6 +711,31 @@ describe('Toggle Status Bar (Piotr on Discord)', () => {
   })
 })
 
+describe('Quick access and Home greeting from the palette (#1217)', () => {
+  it.each([
+    ['view.quick-access', 'showQuickAccess', 'Quick Access'],
+    ['view.home-greeting', 'showHomeGreeting', 'Home Greeting']
+  ] as const)('%s hides and shows it', async (id, key, name) => {
+    const { buildCommands, useStore } = await loadCommands()
+    const command = () => buildCommands().find((c) => c.id === id)
+    expect(command()?.title).toBe(`Hide ${name}`)
+    await command()?.run()
+    expect(useStore.getState()[key]).toBe(false)
+    expect(command()?.title).toBe(`Show ${name}`)
+    await command()?.run()
+    expect(useStore.getState()[key]).toBe(true)
+  })
+
+  it('offers everything from the section while it is hidden', async () => {
+    const { buildCommands, useStore } = await loadCommands()
+    useStore.setState({ showQuickAccess: false, workflowsEnabled: true, oneLineEnabled: true, atlasEnabled: true })
+    const offered = buildCommands().filter((c) => !c.when || c.when()).map((c) => c.id)
+    expect(offered).toEqual(
+      expect.arrayContaining(['view.tasks', 'view.workflows', 'view.one-line', 'view.atlas', 'nav.folder.quick', 'note.new.quick'])
+    )
+  })
+})
+
 describe('commands that give a phone editor the keyboard', () => {
   it('names only commands that exist', async () => {
     const { buildCommands } = await loadCommands()

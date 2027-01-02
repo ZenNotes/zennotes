@@ -119,6 +119,8 @@ describe('TOML serialization', () => {
       interfaceStyle: 'minimal',
       showWindowTitleBar: false,
       showStatusBar: false,
+      showQuickAccess: false,
+      showHomeGreeting: false,
       autoPairs: false,
       autoPairQuotesInProse: true,
       showHeadingLevelLabels: true,
@@ -168,6 +170,10 @@ describe('TOML serialization', () => {
     // Piotr's status bar switch travels as [appearance].show_status_bar.
     expect(text).toMatch(/\[appearance\][^[]*show_status_bar = false/)
     expect(round.showStatusBar).toBe(false)
+    expect(text).toMatch(/\[appearance\][^[]*show_quick_access = false/)
+    expect(round.showQuickAccess).toBe(false)
+    expect(text).toMatch(/\[appearance\][^[]*show_home_greeting = false/)
+    expect(round.showHomeGreeting).toBe(false)
     expect(round.autoPairs).toBe(false)
     expect(round.autoPairQuotesInProse).toBe(true)
     expect(round.showHeadingLevelLabels).toBe(true)
