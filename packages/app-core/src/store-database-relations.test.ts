@@ -134,3 +134,114 @@ describe('linked databases in the store', () => {
     expect(await store.getState().loadLinkedDatabase('Gone.base/data.csv')).toBeNull()
   })
 })
+
+describe('linked databases that arrive, leave or are edited meanwhile', () => {
+  const missing = (): DatabaseDoc => ({ ...projects(), linksMissing: ['Milestones.base'] })
+  const rename = (doc: DatabaseDoc, name: string): DatabaseDoc => ({
+    ...doc, rows: doc.rows.map((row) => ({ ...row, cells: { ...row.cells, name } }))
+  })
+
+  it('reach the totals that waited for them, opened or only linked to', async () => {
+    for (const open of ['loadDatabase', 'loadLinkedDatabase'] as const) {
+      const store = await loadStore()
+      openDatabase.mockImplementation(async (path) => {
+        if (path === M) throw new Error('Server unreachable')
+        return files[path] ?? null
+      })
+      await store.getState().loadDatabase(P)
+      expect(total(store.getState().databases)).toBe('7')
+      openDatabase.mockImplementation(async (path) => files[path] ?? null)
+      await store.getState()[open](M)
+      expect(total(store.getState().databases)).toBe('350')
+    }
+  })
+
+  it('work out a total whose link column was removed outside the app', async () => {
+    files[P] = { ...projects(), fields: projects().fields.filter((f) => f.id !== 'links') }
+    const store = await loadStore()
+    await store.getState().loadDatabase(P)
+    expect(total(store.getState().databases)).toBe('#REF!')
+  })
+
+  it('are looked for again once an edit is saved', async () => {
+    files[P] = missing()
+    const store = await loadStore()
+    await store.getState().loadDatabase(P)
+    expect(total(store.getState().databases)).toBe('#REF!')
+    store.getState().updateDatabaseRows(P, rename(store.getState().databases[P], 'Site'))
+    files[P] = rename(projects(), 'Site')
+    await store.getState().applyChange({ kind: 'add', path: M, folder: 'inbox', scope: 'database' } as never)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(total(store.getState().databases)).toBe('350')
+  })
+
+  it('are found behind another linked database too', async () => {
+    const C = 'Costs.base/data.csv'
+    const costs: DatabaseDoc = { ...milestones(), path: C, title: 'Costs', idFieldId: 'cid', rows: [{ id: 'c1', cells: { cid: 'c1', name: 'Hours', cost: '40' } }] }
+    const through: DatabaseDoc = {
+      ...milestones(),
+      fields: [
+        ...milestones().fields.slice(0, 2),
+        { id: 'parts', name: 'Parts', type: 'relation', relation: { database: 'Costs.base', key: 'cid' } },
+        { id: 'cost', name: 'Cost', type: 'rollup', rollup: { relation: 'parts', field: 'cost', total: 'sum' } }
+      ],
+      rows: [{ id: 'm1', cells: { mid: 'm1', name: 'Design', parts: 'c1', cost: '1' } }]
+    }
+    files = { [P]: projects(), [M]: { ...through, linksMissing: ['Costs.base'] } }
+    const store = await loadStore()
+    await store.getState().loadDatabase(P)
+    expect(total(store.getState().databases)).toBe('#REF!')
+    files = { ...files, [M]: through, [C]: costs }
+    await store.getState().applyChange({ kind: 'add', path: C, folder: 'inbox', scope: 'database' } as never)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(total(store.getState().databases)).toBe('40')
+    expect(store.getState().databases[M].linkedOnly).toBe(true)
+  })
+
+  it('never undo an edit made while they were read', async () => {
+    files[P] = missing()
+    const store = await loadStore()
+    await store.getState().loadDatabase(P)
+    files[P] = projects()
+    openDatabase.mockImplementation(async (path) => {
+      const found = files[path] ?? null
+      if (path === M) await new Promise((resolve) => setTimeout(resolve, 3000))
+      return found
+    })
+    const syncing = store.getState().syncDatabaseFromDisk(P)
+    store.getState().updateDatabaseRows(P, rename(store.getState().databases[P], 'Edited'))
+    await vi.advanceTimersByTimeAsync(4000)
+    await syncing
+    expect(store.getState().databases[P].rows[0].cells.name).toBe('Edited')
+    openDatabase.mockImplementation(async (path) => files[path] ?? null)
+  })
+
+  it('save an edit before the database is read again', async () => {
+    const store = await loadStore()
+    await store.getState().loadDatabase(M)
+    writeDatabaseRows.mockImplementationOnce(async (...args: unknown[]) => {
+      files[M] = { ...milestones(), rows: args[1] as DatabaseDoc['rows'] }
+      return undefined
+    })
+    store.getState().updateDatabaseRows(M, rename(store.getState().databases[M], 'Edited'))
+    await store.getState().loadDatabase(M)
+    expect(store.getState().databases[M].rows[0].cells.name).toBe('Edited')
+  })
+
+  it('stay in their own vault', async () => {
+    const store = await loadStore()
+    await store.getState().loadDatabase(P)
+    Object.assign(window.zen, {
+      openLocalVault: async () => ({ root: '/other', name: 'Other' }),
+      listLocalVaults: async () => [],
+      getRemoteWorkspaceInfo: async () => null,
+      listRemoteWorkspaceProfiles: async () => []
+    })
+    files = { [P]: projects(), [M]: { ...milestones(), rows: [{ id: 'm1', cells: { mid: 'm1', name: 'Other', cost: '5' } }] } }
+    await store.getState().openLocalVault('/other')
+    expect(store.getState().vault?.root).toBe('/other')
+    await store.getState().loadDatabase(P)
+    expect(store.getState().databases[M].rows[0].cells.name).toBe('Other')
+    expect(total(store.getState().databases)).toBe('5')
+  })
+})

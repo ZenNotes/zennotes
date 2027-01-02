@@ -107,7 +107,7 @@ import {
 import { KANBAN_DATABASE_TITLE, kanbanDatabaseSeed } from '@shared/database-csv'
 import { parseFrontmatter } from '@shared/template-files'
 import { recordTitle, composePageBody, planRecordPages, recordPageToAdopt } from './lib/database-cells'
-import { withDatabase, withLinksSaved, withMovedLinks, withUnreadLinks, workedOut } from './lib/database-relations'
+import { opensSettled, withDatabase, withLinksSaved, withMovedLinks, withUnreadLinks, workedOut } from './lib/database-relations'
 import { applyManualMove, manualOrderCompare, parentDirOf } from './lib/manual-order'
 import { TAGS_TAB_PATH, isTagsTabPath } from '@shared/tags'
 import { WORKFLOWS_TAB_PATH, isWorkflowsTabPath } from '@shared/workflows-view'
@@ -5123,7 +5123,32 @@ async function readLinkedDatabases(
 /** Look again for linked databases that were not there when last read: one was
  *  moved, restored from Trash, or has just arrived. */
 function refreshUnreadLinks(get: () => Store): void {
-  for (const csvPath of withUnreadLinks(get().databases)) void get().syncDatabaseFromDisk(csvPath)
+  const later = (): void => {
+    unreadLinksTimer ??= setTimeout(() => {
+      unreadLinksTimer = undefined
+      refreshUnreadLinks(get)
+    }, DATABASE_ECHO_MS)
+  }
+  // Reading again waits for an edit to be saved, and must not be lost to it.
+  for (const csvPath of withUnreadLinks(get().databases)) {
+    if (databaseSettling(csvPath)) later()
+    else void get().syncDatabaseFromDisk(csvPath).then(() => databaseSettling(csvPath) && later())
+  }
+}
+let unreadLinksTimer: ReturnType<typeof setTimeout> | undefined
+/** How long after a write a change on disk is probably its own echo. */
+const DATABASE_ECHO_MS = 1500
+
+/** An edit of this database is on its way to disk. */
+function databaseSettling(csvPath: string): boolean {
+  return databaseWriteKind.has(csvPath) || databaseWriteQueues.has(csvPath)
+}
+
+/** Call before reading a database; the answer says whether it was edited since,
+ *  saved or not. What was read is then the older of the two. */
+function watchDatabaseEdits(csvPath: string): () => boolean {
+  const written = lastDatabaseWriteAt.get(csvPath)
+  return () => databaseSettling(csvPath) || lastDatabaseWriteAt.get(csvPath) !== written
 }
 
 const databaseLoadVersions = new Map<string, number>()
@@ -6979,6 +7004,7 @@ export const useStore = create<Store>((set, get) => {
         activePaneId: fresh.id,
         noteContents: {},
         noteDirty: {},
+        databases: {},
         noteSaveErrors: {},
         loadingNote: false,
         noteBackstack: [],
@@ -7024,6 +7050,7 @@ export const useStore = create<Store>((set, get) => {
           activePaneId: fresh.id,
           noteContents: {},
           noteDirty: {},
+          databases: {},
           noteSaveErrors: {},
           loadingNote: false,
           noteBackstack: [],
@@ -7062,6 +7089,7 @@ export const useStore = create<Store>((set, get) => {
         activePaneId: fresh.id,
         noteContents: {},
         noteDirty: {},
+        databases: {},
         noteSaveErrors: {},
         loadingNote: false,
         noteBackstack: [],
@@ -7826,24 +7854,27 @@ export const useStore = create<Store>((set, get) => {
       return { databasesLoading: { ...s.databasesLoading, [csvPath]: true }, databasesLoadError }
     })
     try {
-      // Ids just given to its rows, so they could be linked to, are not on disk
-      // yet; reading now would give the rows others.
-      if (get().databases[csvPath]?.linkedOnly && databaseWriteKind.has(csvPath))
+      // An edit not on disk yet, or ids just given to rows so they could be
+      // linked to: reading now would undo it.
+      if (databaseWriteKind.has(csvPath) || databaseWriteQueues.has(csvPath))
         await flushDatabaseWrite(csvPath, () => get().databases[csvPath])
-      const doc = await window.zen.openDatabase(csvPath)
+      const edited = watchDatabaseEdits(csvPath)
+      const read = await window.zen.openDatabase(csvPath)
       if (!isCurrent()) return
-      if (!doc) {
+      if (!read) {
         // The .csv is gone — drop it and close any stale tab rather than leave
         // a grid pointed at a deleted file (and re-requesting it on every render).
         await get().forgetDatabase(csvPath)
         return 'missing'
       }
       // Before the table is shown, so no cell changes its text under the reader.
-      const linked = await readLinkedDatabases(doc, get().databases)
+      const linked = await readLinkedDatabases(read, get().databases)
       if (!isCurrent()) return
-      set((s) => ({
-        databases: withDatabase({ ...linked, ...s.databases }, csvPath, doc, linkedCsvPaths(doc).length === 0 && !s.databases[csvPath])
-      }))
+      set((s) => {
+        const held = s.databases[csvPath]
+        const doc = held && edited() ? { ...held, linkedOnly: undefined } : read
+        return { databases: withDatabase(s.databases, csvPath, doc, opensSettled(s.databases, csvPath, doc), linked) }
+      })
     } catch (err) {
       if (!isCurrent()) return
       // Failing silently here is how "clicking a database does nothing" bug
@@ -8242,27 +8273,36 @@ export const useStore = create<Store>((set, get) => {
     const lastWrite = lastDatabaseWriteAt.get(csvPath)
     // Don't clobber edits that are still mid-debounce.
     if (databaseWriteKind.has(csvPath) || databaseWriteQueues.has(csvPath)) return
+    const edited = watchDatabaseEdits(csvPath)
     try {
       // Right behind an edit this is mostly its echo. Finding that out does not take
       // reading every record page, which over a network is a request each.
-      if (Date.now() - (lastWrite ?? 0) < 1500) {
+      if (Date.now() - (lastWrite ?? 0) < DATABASE_ECHO_MS) {
         const echo = await window.zen.openDatabase(csvPath, { pageFlags: false })
-        if (echo && sameDatabase(workedOut(get().databases, echo), get().databases[csvPath])) return
+        // A linked database it waited for may have come back, which its file does not show.
+        if (
+          echo &&
+          sameDatabase(workedOut(get().databases, echo), get().databases[csvPath]) &&
+          Object.keys(await readLinkedDatabases(echo, get().databases)).length === 0
+        )
+          return
       }
       const doc = await window.zen.openDatabase(csvPath)
       const linked = doc ? await readLinkedDatabases(doc, get().databases) : {}
-      if (!contextIsCurrent() || databaseRowActions.has(csvPath) || (databaseLoadVersions.get(csvPath) ?? 0) !== version || databaseWriteKind.has(csvPath) || databaseWriteQueues.has(csvPath)) return
       // A write of ours overtook this read. Its own echo reads again.
-      if (lastDatabaseWriteAt.get(csvPath) !== lastWrite) return
+      if (!contextIsCurrent() || databaseRowActions.has(csvPath) || (databaseLoadVersions.get(csvPath) ?? 0) !== version || edited()) return
       if (!doc) {
         await get().forgetDatabase(csvPath)
         return
       }
+      const databases = get().databases
+      if (!databases[csvPath]) return
+      const next = workedOut(databases, doc)
       // The echo of our own write changes nothing. Comparing finds it, where going by
       // the clock also missed an assistant's change right behind an edit, and the next
       // edit then wrote over it (ZenNotes/znserver#134).
-      if (Object.keys(linked).length === 0 && JSON.stringify(workedOut(get().databases, doc)) === JSON.stringify(get().databases[csvPath])) return
-      set((s) => (s.databases[csvPath] ? { databases: withDatabase({ ...linked, ...s.databases }, csvPath, doc) } : {}))
+      if (Object.keys(linked).length === 0 && JSON.stringify(next) === JSON.stringify(databases[csvPath])) return
+      set((s) => ({ databases: withDatabase(s.databases, csvPath, next, false, linked) }))
     } catch (err) {
       console.error('syncDatabaseFromDisk failed', err)
     }
@@ -8277,7 +8317,7 @@ export const useStore = create<Store>((set, get) => {
       if (!doc) throw new Error(missingDatabaseMessage(csvPath))
       const linked = await readLinkedDatabases(doc, get().databases)
       if (!isCurrent()) return null
-      set((s) => ({ databases: { ...linked, [csvPath]: { ...doc, linkedOnly: true }, ...s.databases } }))
+      set((s) => (s.databases[csvPath] ? {} : { databases: withDatabase(s.databases, csvPath, { ...doc, linkedOnly: true }, false, linked) }))
       return get().databases[csvPath]
     } catch (err) {
       console.error('loadLinkedDatabase failed', err)
@@ -13438,6 +13478,7 @@ export const useStore = create<Store>((set, get) => {
       activePaneId: fresh.id,
       noteContents: {},
       noteDirty: {},
+      databases: {},
       noteSaveErrors: {},
       loadingNote: false,
       noteBackstack: [],
@@ -13531,6 +13572,7 @@ export const useStore = create<Store>((set, get) => {
           activePaneId: fresh.id,
           noteContents: {},
           noteDirty: {},
+          databases: {},
           noteSaveErrors: {},
           loadingNote: false,
           noteBackstack: [],
@@ -13570,6 +13612,7 @@ export const useStore = create<Store>((set, get) => {
         activePaneId: fresh.id,
         noteContents: {},
         noteDirty: {},
+        databases: {},
         noteSaveErrors: {},
         loadingNote: false,
         noteBackstack: [],
@@ -13720,6 +13763,7 @@ export const useStore = create<Store>((set, get) => {
         activePaneId: fresh.id,
         noteContents: {},
         noteDirty: {},
+        databases: {},
         noteSaveErrors: {},
         loadingNote: false,
         noteBackstack: [],
@@ -13811,6 +13855,7 @@ export const useStore = create<Store>((set, get) => {
         activePaneId: fresh.id,
         noteContents: {},
         noteDirty: {},
+        databases: {},
         noteSaveErrors: {},
         loadingNote: false,
         noteBackstack: [],
@@ -13900,6 +13945,7 @@ export const useStore = create<Store>((set, get) => {
         activePaneId: fresh.id,
         noteContents: {},
         noteDirty: {},
+        databases: {},
         noteSaveErrors: {},
         loadingNote: false,
         noteBackstack: [],
