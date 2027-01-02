@@ -68,6 +68,8 @@ const bridge = (await readFile(join(root, 'apps/web/src/bridge/http-bridge.ts'),
   .replace('supportsHarper: true', "supportsHarper: import.meta.env.VITE_ZEN_CORE_HARPER !== '0'")
 await writeFile(join(consumer, 'src/bridge/http-bridge.ts'), bridge)
 await cp(join(root, 'apps/web/src/env.d.ts'), join(consumer, 'src/env.d.ts'))
+// The bridge hands a Markdown export to the browser through this file.
+await cp(join(root, 'apps/web/src/save-blob.ts'), join(consumer, 'src/save-blob.ts'))
 await writeFile(join(consumer, 'src/editor-types.ts'), `
 import { runEditorCommand, hasEditorSelection, type EditorCommand, type EditorInsertionTarget, type EditorViewport } from '@zennotes/app-core/editor'
 import { getShellSnapshot, type ShellSnapshot } from '@zennotes/app-core/shell'
