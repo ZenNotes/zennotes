@@ -113,7 +113,6 @@ public key in a desktop release first.
 live under the desktop's userData in `servers/<name>/`.
 
 **Pitfalls.** A protocol change or a key rotation needs a desktop release first.
-`mcp-scope.json` in tui is deliberately ahead of the desktop's copy: do not sync over it.
 `zn tui` defaults to terminal-source mode; commands launched by the desktop set
 `ZENNOTES_WORKSPACE_SOURCE=app`. The comment in `internal/vault/types.go` still names
 `apps/server`, which is now znserver.

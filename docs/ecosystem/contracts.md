@@ -17,7 +17,7 @@ behaviour; they never regenerate expected results from their own implementation.
 | `one-line.json` | znserver and tui `internal/vault/testdata` | the One line a day line format, its folder name, and what a write keeps |
 | `database-formulas.cases.json` | tui `internal/database/testdata` | what every formula function, operator and error in a `.base` database answers |
 | `aliases.cases.json` | znserver `internal/vault/testdata`, tui `internal/database/testdata` | which names a note's `aliases` gives, and how a record page and a note cell keep them |
-| `mcp-scope.json` | tui `internal/mcp/testdata` | MCP path scoping. **tui's copy is deliberately ahead; do not sync over it** |
+| `mcp-scope.json` | tui `internal/mcp/testdata` | MCP path scoping, and what the database tools accept, store and answer |
 | `mcp-instructions.md` | tui `internal/mcp/testdata` | the MCP server's instruction text, byte for byte. Generated from `apps/desktop/src/mcp/instructions.ts` with `UPDATE_CONTRACT_FIXTURES=1` |
 
 Each copy sits beside a `.source.json` recording the upstream path and SHA-256.

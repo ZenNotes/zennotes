@@ -28,6 +28,7 @@ import {
   isCheckboxTrue,
   joinMultiSelect,
   joinNoteLinks,
+  noteCellLinks,
   splitMultiSelect,
   splitNoteLinks
 } from '@shared/database-transforms'
@@ -229,19 +230,28 @@ function itemText(field: DbField, item: unknown): string {
   return scalarText(item)
 }
 
+type NoteLink = ReturnType<typeof noteCellLinks>[number]
+
 /** What a note link holds, from `[[Target]]` or a bare title or path, either with
  *  the text to show after a bar (`Target|text`, which a Markdown table writes as
  *  `Target\|text`). What a link cannot hold would break the cell it is written
- *  into. */
-function noteLinkText(field: DbField, raw: string, shownAs: string = raw): string {
+ *  into. Reads answer with targets alone, so a target without a bar takes the
+ *  text its link shows in `held`, the cell's links that no value has taken yet;
+ *  `Target|` takes that text off. */
+function noteLinkText(field: DbField, raw: string, held: NoteLink[], shownAs: string = raw): string {
   let text = raw.trim()
   const wrapped = /^\[\[([\s\S]*)\]\]$/.exec(text)
   if (wrapped) text = wrapped[1].trim()
   const bar = text.indexOf('|')
   const target = (bar < 0 ? text : text.slice(0, bar).replace(/\\$/, '')).trim()
-  const label = bar < 0 ? '' : text.slice(bar + 1).trim()
+  let label = bar < 0 ? '' : text.slice(bar + 1).trim()
   if (/[[\]\r\n]/.test(text) || (!target && bar >= 0)) {
     throw new Error(`${field.name} takes note titles or paths, not "${shownAs}".`)
+  }
+  const at = held.findIndex((link) => link.target === target)
+  if (at >= 0) {
+    const [link] = held.splice(at, 1)
+    if (bar < 0) label = link.label ?? ''
   }
   return label ? `${target}|${label}` : target
 }
@@ -252,8 +262,13 @@ export function optionValue(raw: string): string {
 }
 
 /** The cell a value is stored as, and the options it needs. Mirrors the
- *  write rules of the shared contract, type by type. */
-export function cellFor(field: DbField, value: unknown): { cell: string; options?: string[] } {
+ *  write rules of the shared contract, type by type. `current` is the cell it
+ *  replaces. */
+export function cellFor(
+  field: DbField,
+  value: unknown,
+  current = ''
+): { cell: string; options?: string[] } {
   const name = field.name
   if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
     throw new Error(`${name} takes one value, not an object.`)
@@ -307,16 +322,17 @@ export function cellFor(field: DbField, value: unknown): { cell: string; options
         throw new Error(`${name} takes one note link, not ${value.length}.`)
       }
       const raw = value === null ? '' : Array.isArray(value) ? itemText(field, value[0] ?? null) : scalarText(value)
-      const link = noteLinkText(field, raw)
+      const link = noteLinkText(field, raw, noteCellLinks(current))
       return { cell: link ? joinNoteLinks([link]) : '' }
     }
     case 'noteMulti': {
       let links: string[]
+      const held = noteCellLinks(current)
       if (value === null) links = []
       else if (Array.isArray(value)) {
         links = value.map((item) => {
           const raw = itemText(field, item)
-          return noteLinkText(field, raw)
+          return noteLinkText(field, raw, held)
         })
       } else {
         const text = scalarText(value)
@@ -328,9 +344,13 @@ export function cellFor(field: DbField, value: unknown): { cell: string; options
             return ' '
           })
           if (rest.trim()) throw new Error(`${name} takes note titles or paths, not "${text}".`)
-          links = inner.map((link) => noteLinkText(field, link, text))
+          links = inner.map((link) => noteLinkText(field, link, held, text))
         } else {
-          links = [noteLinkText(field, text)]
+          // `A|a, B|b` is two links, which only a list can say.
+          if (text.indexOf('|') !== text.lastIndexOf('|')) {
+            throw new Error(`${name} takes note titles or paths, not "${text}".`)
+          }
+          links = [noteLinkText(field, text, held)]
         }
       }
       return { cell: joinNoteLinks(links.filter(Boolean)) }
@@ -380,9 +400,10 @@ function applyValues(
   rowId: string,
   values: Record<string, unknown>
 ): { doc: DatabaseDoc; schemaChanged: boolean } {
+  const row = findRecord(doc, db, rowId)
   const changes = Object.entries(values).map(([key, value]) => {
     const field = fieldFor(doc, db, key)
-    return { field, ...cellFor(field, value) }
+    return { field, ...cellFor(field, value, row.cells[field.id]) }
   })
   let next = doc
   let schemaChanged = false
@@ -636,7 +657,7 @@ export const DATABASE_TOOLS: ToolDef[] = [
     schema: {
       name: 'update_record',
       description:
-        "Change some values of a record and return it. `values` is keyed by field name or id, typed as for create_record; `null` clears a value. The record's page note, if it has one, gets its properties updated and keeps its text.",
+        "Change some values of a record and return it. `values` is keyed by field name or id, typed as for create_record; `null` clears a value. Note links are read as titles alone: one you write back keeps the text it shows, and `Title|` removes that text. The record's page note, if it has one, gets its properties updated and keeps its text.",
       inputSchema: {
         type: 'object',
         properties: {

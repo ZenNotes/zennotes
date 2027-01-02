@@ -2378,6 +2378,91 @@
             "database": "Tracker",
             "id": "r1",
             "values": {
+              "Related": [
+                "Plan",
+                "Notes",
+                "Ideas"
+              ]
+            }
+          },
+          "expect": {
+            "match": {
+              "id": "r1",
+              "values": {
+                "Related": [
+                  "Plan",
+                  "Notes",
+                  "Ideas"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "tool": "read_note",
+          "args": {
+            "path": "Projects/Tracker.base/Ship it.md"
+          },
+          "expect": {
+            "contains": [
+              "[[Plan|the plan]] [[Notes]] [[Ideas]]"
+            ]
+          }
+        },
+        {
+          "tool": "update_record",
+          "args": {
+            "database": "Tracker",
+            "id": "r1",
+            "values": {
+              "Related": [
+                "Plan|",
+                "Notes"
+              ]
+            }
+          },
+          "expect": {
+            "match": {
+              "id": "r1",
+              "values": {
+                "Related": [
+                  "Plan",
+                  "Notes"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "tool": "read_note",
+          "args": {
+            "path": "Projects/Tracker.base/Ship it.md"
+          },
+          "expect": {
+            "contains": [
+              "[[Plan]] [[Notes]]"
+            ]
+          }
+        },
+        {
+          "tool": "update_record",
+          "args": {
+            "database": "Tracker",
+            "id": "r1",
+            "values": {
+              "Related": "Plan|a, Notes|b"
+            }
+          },
+          "expect": {
+            "error": "Related takes note titles or paths, not \"Plan|a, Notes|b\"."
+          }
+        },
+        {
+          "tool": "update_record",
+          "args": {
+            "database": "Tracker",
+            "id": "r1",
+            "values": {
               "Status": [
                 "a",
                 "b"

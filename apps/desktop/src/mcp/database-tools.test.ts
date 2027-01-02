@@ -260,6 +260,34 @@ describe('values as the grid stores them', () => {
     }
   })
 
+  it('keeps the text a link shows when the titles it read are written back (#1219)', async () => {
+    const client = await connect()
+    await roundTrip(client, 'Related', ['Plan|the plan', 'Plan|again', 'Notes'])
+    expect(await roundTrip(client, 'Related', ['Plan', 'Plan', 'Notes', 'New'])).toEqual({
+      cell: '[[Plan|the plan]] [[Plan|again]] [[Notes]] [[New]]',
+      value: ['Plan', 'Plan', 'Notes', 'New']
+    })
+    expect((await roundTrip(client, 'Related', '[[Notes]] [[Plan]]')).cell).toBe('[[Notes]] [[Plan|the plan]]')
+    expect((await roundTrip(client, 'Related', ['Plan|other'])).cell).toBe('[[Plan|other]]')
+    expect((await roundTrip(client, 'Related', ['Plan|'])).cell).toBe('[[Plan]]')
+    expect((await roundTrip(client, 'Related', ['Plan'])).cell).toBe('[[Plan]]')
+
+    await roundTrip(client, 'Owner', 'Plan|the plan')
+    expect((await roundTrip(client, 'Owner', 'Plan')).cell).toBe('[[Plan|the plan]]')
+    expect((await roundTrip(client, 'Owner', 'Notes')).cell).toBe('[[Notes]]')
+  })
+
+  it('refuses several links written as one bare text (#1219)', async () => {
+    const client = await connect()
+    expect(
+      await refused(client, 'update_record', {
+        database: 'Tracker',
+        id: 'r1',
+        values: { Related: 'Plan|a, Notes|b' }
+      })
+    ).toBe('Related takes note titles or paths, not "Plan|a, Notes|b".')
+  })
+
   it('takes a field by id, and never the id field', async () => {
     const client = await connect()
     expect(await roundTrip(client, 'Name', 'Renamed')).toMatchObject({ value: 'Renamed' })
