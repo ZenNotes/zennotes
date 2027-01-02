@@ -13,11 +13,11 @@ import type { DatabaseDoc } from '@zennotes/bridge-contract/databases'
  * be read, a schema that cannot be parsed) still throws.
  */
 export function missingDatabaseAsNull(
-  open: (relPath: string) => Promise<DatabaseDoc>
-): (relPath: string) => Promise<DatabaseDoc | null> {
-  return async (relPath) => {
+  open: (relPath: string, options?: { pageFlags?: boolean }) => Promise<DatabaseDoc>
+): (relPath: string, options?: { pageFlags?: boolean }) => Promise<DatabaseDoc | null> {
+  return async (relPath, options) => {
     try {
-      return await open(relPath)
+      return await open(relPath, options)
     } catch (err) {
       if (err instanceof Error && err.message.startsWith('Database not found')) return null
       throw err

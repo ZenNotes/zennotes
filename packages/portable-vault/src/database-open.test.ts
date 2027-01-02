@@ -21,6 +21,15 @@ describe('Opening a database whose folder is gone', () => {
     await assert.rejects(unreadable('x'), /permission denied/)
   })
 
+  it('passes on what core asks to leave out', async () => {
+    const asked: unknown[] = []
+    await missingDatabaseAsNull(async (...args) => {
+      asked.push(args)
+      return doc
+    })('x', { pageFlags: false })
+    assert.deepEqual(asked, [['x', { pageFlags: false }]])
+  })
+
   it('is what the bridge hands core', () => {
     // The phones' mobile-bridge.ts is this package's portable-bridge.ts.
     const bridge = readFileSync(new URL('./portable-bridge.ts', import.meta.url), 'utf8')
@@ -41,6 +50,6 @@ describe('Opening a database whose folder is gone', () => {
     const store = pkg('app-core/src/store.ts')
     assert.match(store, /if \(!doc\) \{[\s\S]{0,240}await get\(\)\.forgetDatabase\(csvPath\)/)
     assert.match(store, /const message = humanIpcError\(err, 'Could not open database'\)[\s\S]{0,240}databasesLoadError[\s\S]{0,240}\.addToast\(message, 'error'\)/)
-    assert.match(pkg('bridge-contract/src/bridge.ts'), /openDatabase\(relPath: string\): Promise<DatabaseDoc \| null>/)
+    assert.match(pkg('bridge-contract/src/bridge.ts'), /openDatabase\(relPath: string[^)]*\): Promise<DatabaseDoc \| null>/)
   })
 })
