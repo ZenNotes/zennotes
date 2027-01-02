@@ -19,14 +19,15 @@
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import type { DatabaseSidecar, DbField } from '@bridge-contract/databases'
+import type { DatabaseDoc, DatabaseSidecar, DbField } from '@bridge-contract/databases'
 import { CALLOUT_TYPES, calloutGroupFor } from '@renderer/lib/callout-types'
 import { AGENT_SKILLS_CLIENTS } from '@shared/agent-skills-clients'
 import { trailingBlockIdRange } from '@shared/block-anchors'
 import { parseCsv, parseRows } from '@shared/database-csv'
 import { cellFormat } from '@shared/database-format'
-import { formulaProblem, recalcRows, showFormula } from '@shared/database-formulas'
+import { formulaProblem, recalcDatabase, recalcRows, showFormula } from '@shared/database-formulas'
 import { dbNormalizeSidecar } from '@shared/database-ops'
+import { linkedDatabasesFrom, relationTo } from '@shared/database-relations'
 import { readNoteCover } from '@shared/note-cover'
 import { parseRepeatRule } from '@shared/task-recurrence'
 import { parsePlannedDay } from '@shared/task-planning'
@@ -258,6 +259,37 @@ const CHECKS: Record<string, (example: Example) => void> = {
       }
     }
     schemaByFile.set(example.file, schema)
+  },
+
+  // A link field and the total that goes through it.
+  'database-relation-fields'(example) {
+    const [links, total] = JSON.parse(example.body) as DbField[]
+    const milestones: DatabaseDoc = {
+      version: 1,
+      path: 'Work/Milestones.base/data.csv',
+      title: 'Milestones',
+      idFieldId: 'f-id',
+      activeViewId: 'v',
+      views: [],
+      fields: [
+        { id: 'f-id', name: 'id', type: 'text' },
+        { id: 'f-amount', name: 'Cost', type: 'number' }
+      ],
+      rows: [
+        { id: 'm1', cells: { 'f-id': 'm1', 'f-amount': '1200' } },
+        { id: 'm2', cells: { 'f-id': 'm2', 'f-amount': '50' } }
+      ]
+    }
+    expect(relationTo(milestones)).toEqual(links.relation)
+    const projects: DatabaseDoc = {
+      ...milestones,
+      path: 'Work/Projects.base/data.csv',
+      title: 'Projects',
+      fields: [{ id: 'f-id', name: 'id', type: 'text' }, links, total],
+      rows: [{ id: 'p1', cells: { 'f-id': 'p1', [links.id]: 'm1 m2', [total.id]: '' } }]
+    }
+    const reach = linkedDatabasesFrom({ [milestones.path]: milestones, [projects.path]: projects })
+    expect(recalcDatabase(projects, new Date(), reach).rows[0].cells[total.id]).toBe('1250')
   },
 
   // One calculated field, next to the Budget and Actual columns it names.

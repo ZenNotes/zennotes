@@ -15,6 +15,35 @@ export type FieldType =
   | 'multiSelect'
   | 'note'
   | 'noteMulti'
+  | 'relation'
+  | 'rollup'
+
+/**
+ * What a `relation` field links to: one database, whose rows its cells name by
+ * id, space-separated. The id never changes when a record is renamed, and the
+ * title is stored once, in the record's own row. (#1218)
+ */
+export interface DbRelation {
+  /** Vault path of the target's `.base` folder. */
+  database: string
+  /** The target's own `idFieldId`. Made once per database and never edited, so
+   *  it finds a target that was renamed or moved outside the app. */
+  key?: string
+}
+
+/**
+ * What a `rollup` field works out: a total over the rows a `relation` field of
+ * the same database links to. It is a field type and not a formula function on
+ * purpose: a build that does not know the type keeps the last result, and one
+ * that does not know a function writes `#NAME?` over it. (#1218)
+ */
+export interface DbRollup {
+  /** Id of the `relation` field, in this database. */
+  relation: string
+  /** Id of the field to total, in the linked one. `count` needs none. */
+  field?: string
+  total: DbTotal
+}
 
 export interface SelectOption {
   id: string
@@ -100,6 +129,10 @@ export interface DbField {
   /** Row id to that cell's own formula; `null` = a plain value typed over the
    *  column's formula. */
   cellFormulas?: Record<string, string | null>
+  /** For `relation`. */
+  relation?: DbRelation
+  /** For `rollup`. */
+  rollup?: DbRollup
 }
 
 export type FilterOp =
@@ -229,6 +262,20 @@ export interface DatabaseDoc extends DatabaseSidecar {
    * frontmatter + the title heading). Derived on read; not persisted.
    */
   pageHasContent?: Record<string, boolean>
+  // The rest is also worked out on read, and never persisted.
+  /** Folders of linked databases that are not in the vault (or are in Trash). */
+  linksMissing?: string[]
+  /** Folders of linked databases with no schema.json. Opening one writes it, so
+   *  a database that only links there leaves it alone. */
+  linksUnready?: string[]
+  /** A linked database was found at a new path, which the next save records. */
+  linksMoved?: boolean
+  /** Some rows have no id in `data.csv`, so the ids here last until the next
+   *  read unless this database is saved first. */
+  rowIdsUnsaved?: boolean
+  /** Read because another database links here, and not opened: what this one
+   *  links to may not have been read. */
+  linkedOnly?: boolean
 }
 
 /** Lightweight listing entry for database discovery (sidebar / quick-open). */

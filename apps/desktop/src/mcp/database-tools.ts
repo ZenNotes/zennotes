@@ -25,6 +25,16 @@ import {
 } from '@shared/database-records'
 import { recalcDatabase, showFormula, takesFormulas } from '@shared/database-formulas'
 import {
+  linkCellFor,
+  linkedCsvPath,
+  linkedDatabasesFrom,
+  linkedRecords,
+  loadLinkedDatabases,
+  noLinkedDatabases,
+  rollupOf,
+  type LinkedDatabases
+} from '@shared/database-relations'
+import {
   isCheckboxTrue,
   joinMultiSelect,
   joinNoteLinks,
@@ -35,6 +45,7 @@ import {
 import {
   formDirContaining,
   formDirFromCsvPath,
+  formTitleFromCsvPath,
   type DatabaseDoc,
   type DbField,
   type DbRow,
@@ -108,6 +119,27 @@ export async function openDatabase(access: DatabaseAccess, db: Database): Promis
   return await access.ops.openDatabase(db.path)
 }
 
+/**
+ * A database with what its links reach: `links(doc)` names the records it links
+ * to and works out its totals, for the doc as it stands after a change too. A
+ * linked database this client cannot see is as good as unread: its records are
+ * ids without titles, and a total over it stays as the app last saved it.
+ */
+interface Linked {
+  doc: DatabaseDoc
+  links: (doc: DatabaseDoc) => LinkedDatabases
+}
+
+async function openLinked(access: DatabaseAccess, db: Database): Promise<Linked> {
+  const doc = await openDatabase(access, db)
+  const loaded = await loadLinkedDatabases(doc, async (csvPath) =>
+    access.visible(formDirFromCsvPath(csvPath) ?? csvPath) ? await access.ops.openDatabase(csvPath) : null
+  )
+  const links = (current: DatabaseDoc): LinkedDatabases =>
+    linkedDatabasesFrom({ ...loaded, [doc.path]: current })
+  return { doc: recalcDatabase(doc, new Date(), links(doc)), links }
+}
+
 function findRecord(doc: DatabaseDoc, db: Database, id: string): DbRow {
   const row = doc.rows.find((r) => r.id === id)
   if (!row) throw new Error(`No record with id "${id}" in ${db.title}.`)
@@ -119,8 +151,12 @@ function findRecord(doc: DatabaseDoc, db: Database, id: string): DbRow {
 export const NUMBER_RE = /^-?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/
 
 /** A cell as JSON, by its field's type. */
-function readValue(field: DbField, cell: string): unknown {
+function readValue(field: DbField, cell: string, links: LinkedDatabases): unknown {
   switch (field.type) {
+    case 'relation':
+      // No title: the record, or its database, is gone or not shared.
+      return linkedRecords(field, cell, links).map(({ id, title }) => (title === null ? { id } : { id, title }))
+    case 'rollup':
     case 'number': {
       const trimmed = cell.trim()
       if (!trimmed) return null
@@ -140,16 +176,21 @@ function readValue(field: DbField, cell: string): unknown {
   }
 }
 
-function recordOf(doc: DatabaseDoc, row: DbRow, access: DatabaseAccess): Record<string, unknown> {
+function recordOf(
+  doc: DatabaseDoc,
+  row: DbRow,
+  access: DatabaseAccess,
+  links: LinkedDatabases
+): Record<string, unknown> {
   const values: Record<string, unknown> = {}
   for (const field of doc.fields) {
     if (field.id === doc.idFieldId) continue
-    values[field.name] = readValue(field, row.cells[field.id] ?? '')
+    values[field.name] = readValue(field, row.cells[field.id] ?? '', links)
   }
   const page = doc.pages?.[row.id]
   return {
     id: row.id,
-    title: recordTitle(doc, row),
+    title: recordTitle(doc, row, links),
     values,
     ...(page && access.visible(page) ? { page } : {})
   }
@@ -175,7 +216,10 @@ function viewOf(doc: DatabaseDoc, view: DbView): Record<string, unknown> {
 }
 
 /** A database as describe_database answers it, in the words update_database takes. */
-export function describeDatabase(opened: DatabaseDoc): Record<string, unknown> {
+export function describeDatabase(
+  opened: DatabaseDoc,
+  links: LinkedDatabases = noLinkedDatabases
+): Record<string, unknown> {
   const doc = withWholeViews(opened)
   const fields = doc.fields.filter((f) => f.id !== doc.idFieldId)
   return {
@@ -201,7 +245,8 @@ export function describeDatabase(opened: DatabaseDoc): Record<string, unknown> {
             : {
                 options: options.map((o) => o.value),
                 ...(colors.length > 0 ? { optionColors: Object.fromEntries(colors) } : {})
-              })
+              }),
+        ...describeLinks(doc, f, links)
       }
     }),
     views: doc.views.map((v) => viewOf(doc, v))
@@ -261,15 +306,30 @@ export function optionValue(raw: string): string {
   return raw.replace(/,/g, ' ').trim()
 }
 
+/** The cell for Record links: each item an id, a title only one record has, or
+ *  an object with the `id`, as list_records gives them. */
+function linkCell(field: DbField, value: unknown, links: LinkedDatabases): string {
+  const items = value === null ? [] : Array.isArray(value) ? value : [value]
+  const refs = items.map((item) => {
+    const given = item !== null && typeof item === 'object' && !Array.isArray(item) ? (item as { id?: unknown }).id : item
+    if (typeof given === 'string' || typeof given === 'number') return String(given)
+    throw new Error(`${field.name} takes record ids or titles, not "${shown(item)}".`)
+  })
+  return linkCellFor(field, refs, links)
+}
+
 /** The cell a value is stored as, and the options it needs. Mirrors the
- *  write rules of the shared contract, type by type. `current` is the cell it
- *  replaces. */
+ *  write rules of the shared contract, type by type. `links` are the databases
+ *  its records link to, and `current` is the cell it replaces. */
 export function cellFor(
   field: DbField,
   value: unknown,
+  links: LinkedDatabases = noLinkedDatabases,
   current = ''
 ): { cell: string; options?: string[] } {
   const name = field.name
+  if (field.type === 'relation') return { cell: linkCell(field, value, links) }
+  if (field.type === 'rollup') throw new Error(`${name} is a linked total. It works itself out and cannot be set.`)
   if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
     throw new Error(`${name} takes one value, not an object.`)
   }
@@ -398,15 +458,17 @@ function applyValues(
   doc: DatabaseDoc,
   db: Database,
   rowId: string,
-  values: Record<string, unknown>
+  values: Record<string, unknown>,
+  links: LinkedDatabases
 ): { doc: DatabaseDoc; schemaChanged: boolean } {
   const row = findRecord(doc, db, rowId)
   const changes = Object.entries(values).map(([key, value]) => {
     const field = fieldFor(doc, db, key)
-    return { field, ...cellFor(field, value, row.cells[field.id]) }
+    return { field, ...cellFor(field, value, links, row.cells[field.id]) }
   })
   let next = doc
-  let schemaChanged = false
+  // A linked database found where it was moved to is recorded with the change.
+  let schemaChanged = !!doc.linksMoved
   for (const change of changes) {
     for (const option of change.options ?? []) {
       const before = next
@@ -459,8 +521,9 @@ export async function mirrorPage(
   doc: DatabaseDoc,
   row: DbRow,
   page: string,
+  links: LinkedDatabases,
   compose: (text: string) => string | null = (text) =>
-    composePageBody(doc, row, parseFrontmatter(text).body)
+    composePageBody(doc, row, parseFrontmatter(text).body, links)
 ): Promise<boolean> {
   if (!access.writablePage(page) || leavesFolder(page)) return false
   return await pageTurn(backend, page, async () => {
@@ -509,6 +572,31 @@ export const DATABASE_ARG = {
     'The database: its `path` from list_databases, its `.base` folder, or its title.'
 } as const
 
+/** What a relation or rollup field is set up to do. A linked database this
+ *  client cannot see is not named, nor are its fields. */
+function describeLinks(doc: DatabaseDoc, field: DbField, links: LinkedDatabases): Record<string, unknown> {
+  const reached = (relation: DbField | undefined): DatabaseDoc | null => {
+    const csvPath = relation ? linkedCsvPath(relation) : null
+    const target = csvPath ? links(csvPath) : undefined
+    return target && target !== 'missing' ? target : null
+  }
+  if (field.type === 'relation') {
+    const target = reached(field)
+    return { linksTo: target ? { title: formTitleFromCsvPath(target.path), path: target.path } : null }
+  }
+  const rollup = rollupOf(field)
+  if (!rollup) return {}
+  const relation = doc.fields.find((f) => f.id === rollup.relation)
+  const source = reached(relation)?.fields.find((f) => f.id === rollup.field)
+  return {
+    totals: {
+      total: rollup.total,
+      through: relation?.name ?? null,
+      ...(rollup.total === 'count' ? {} : { field: source?.name ?? null })
+    }
+  }
+}
+
 /* ---------- Tools ------------------------------------------------------- */
 
 export const DATABASE_TOOLS: ToolDef[] = [
@@ -525,7 +613,7 @@ export const DATABASE_TOOLS: ToolDef[] = [
     schema: {
       name: 'describe_database',
       description:
-        "Describe a database: its row count, its title field (the first field, which names each record), every field with its id, name and type (text, number, checkbox, date, select, multiSelect, note, noteMulti), a select field's options or where it draws them from, and its views with the fields they show, their filters and their sorts. Call this before create_record or update_record so each value fits its field's type, and before update_database, which takes the same names.",
+        "Describe a database: its row count, its title field (the first field, which names each record), every field with its id, name and type (text, number, checkbox, date, select, multiSelect, note, noteMulti, relation, rollup), a select field's options or where it draws them from, the database a relation field links to, what a rollup field totals, and its views with the fields they show, their filters and their sorts. Call this before create_record or update_record so each value fits its field's type, and before update_database, which takes the same names.",
       inputSchema: {
         type: 'object',
         properties: { database: DATABASE_ARG },
@@ -536,15 +624,15 @@ export const DATABASE_TOOLS: ToolDef[] = [
       const ref = requireString(args, 'database')
       const access = await databaseAccess(backend, 'read')
       const db = await findDatabase(access, ref)
-      const doc = await openDatabase(access, db)
-      return describeDatabase(doc)
+      const { doc, links } = await openLinked(access, db)
+      return describeDatabase(doc, links(doc))
     }
   },
   {
     schema: {
       name: 'list_records',
       description:
-        "List a database's records in row order. Each record has its `id` (stable: use it to address the record), its `title`, its `values` keyed by field name, and `page`, the record's page note, when it has one. Values come typed: numbers as numbers, checkboxes as booleans, multiSelect and noteMulti as arrays, a note field as one target or null.",
+        "List a database's records in row order. Each record has its `id` (stable: use it to address the record), its `title`, its `values` keyed by field name, and `page`, the record's page note, when it has one. Values come typed: numbers as numbers, checkboxes as booleans, multiSelect and noteMulti as arrays, a note field as one target or null, a relation field as a list of the linked records, each with its `id` and, when you can reach it, its `title`, a rollup as the total it works out.",
       inputSchema: {
         type: 'object',
         properties: {
@@ -564,12 +652,13 @@ export const DATABASE_TOOLS: ToolDef[] = [
         wholeNumber(args, 'offset', (n) => n >= 0, 'offset must be a whole number, 0 or more') ?? 0
       const access = await databaseAccess(backend, 'read')
       const db = await findDatabase(access, ref)
-      const doc = await openDatabase(access, db)
+      const { doc, links } = await openLinked(access, db)
+      const reach = links(doc)
       return {
         database: db.path,
         total: doc.rows.length,
         offset,
-        records: doc.rows.slice(offset, offset + limit).map((row) => recordOf(doc, row, access))
+        records: doc.rows.slice(offset, offset + limit).map((row) => recordOf(doc, row, access, reach))
       }
     }
   },
@@ -591,15 +680,15 @@ export const DATABASE_TOOLS: ToolDef[] = [
       const id = requireString(args, 'id')
       const access = await databaseAccess(backend, 'read')
       const db = await findDatabase(access, ref)
-      const doc = await openDatabase(access, db)
-      return recordOf(doc, findRecord(doc, db, id), access)
+      const { doc, links } = await openLinked(access, db)
+      return recordOf(doc, findRecord(doc, db, id), access, links(doc))
     }
   },
   {
     schema: {
       name: 'create_record',
       description:
-        "Add a record to a database, as the app's + Row does, and return it. `values` is keyed by field name or id; each value must fit its field's type (see describe_database): text as a string, number as a number, checkbox as true or false, date as YYYY-MM-DD, select as one value (a new one becomes an option), multiSelect as a list, note as one note title or path (`Title|text` shows other text), noteMulti as a list of them. `page: true`, or a `body`, also creates the record's page note.",
+        "Add a record to a database, as the app's + Row does, and return it. `values` is keyed by field name or id; each value must fit its field's type (see describe_database): text as a string, number as a number, checkbox as true or false, date as YYYY-MM-DD, select as one value (a new one becomes an option), multiSelect as a list, note as one note title or path (`Title|text` shows other text), noteMulti as a list of them, relation as a list of record ids, or titles only one record has, from the database it links to. A rollup works itself out and cannot be set. `page: true`, or a `body`, also creates the record's page note.",
       inputSchema: {
         type: 'object',
         properties: {
@@ -626,16 +715,16 @@ export const DATABASE_TOOLS: ToolDef[] = [
       const access = await databaseAccess(backend, 'write')
       const db = await findDatabase(access, ref)
       return await databaseTurn(backend, db, async () => {
-        const opened = await openDatabase(access, db)
+        const { doc: opened, links } = await openLinked(access, db)
         // A view with picks takes the new row in, or it would vanish from it.
         const added = addRowInView(opened, opened.activeViewId)
-        const applied = applyValues(added.doc, db, added.rowId, values)
+        const applied = applyValues(added.doc, db, added.rowId, values, links(added.doc))
         // A page written below mirrors the row, its formulas' results included.
-        let doc = recalcDatabase(applied.doc)
+        let doc = recalcDatabase(applied.doc, new Date(), links(applied.doc))
         let schemaChanged = applied.schemaChanged || added.picksChanged
         if (wantPage || body !== undefined) {
           const row = doc.rows.find((r) => r.id === added.rowId)!
-          const title = recordTitle(doc, row)
+          const title = recordTitle(doc, row, links(doc))
           await access.refuseHiddenPage(
             formDirFromCsvPath(db.path)!,
             (title.trim() || 'Untitled').replace(/[\\/]/g, '-')
@@ -643,13 +732,13 @@ export const DATABASE_TOOLS: ToolDef[] = [
           const page = await access.ops.createRecordPage(
             db.path,
             title,
-            composePageBody(doc, row, `# ${title}\n\n${body ? `${body}\n` : ''}`)
+            composePageBody(doc, row, `# ${title}\n\n${body ? `${body}\n` : ''}`, links(doc))
           )
           doc = { ...doc, pages: { ...(doc.pages ?? {}), [row.id]: page } }
           schemaChanged = true
         }
         doc = await persist(access, db, doc, schemaChanged)
-        return recordOf(doc, findRecord(doc, db, added.rowId), access)
+        return recordOf(doc, findRecord(doc, db, added.rowId), access, links(doc))
       })
     }
   },
@@ -679,14 +768,15 @@ export const DATABASE_TOOLS: ToolDef[] = [
       const access = await databaseAccess(backend, 'write')
       const db = await findDatabase(access, ref)
       return await databaseTurn(backend, db, async () => {
-        const opened = await openDatabase(access, db)
+        const { doc: opened, links } = await openLinked(access, db)
         const row = findRecord(opened, db, id)
-        const applied = applyValues(opened, db, row.id, values)
-        const doc = await persist(access, db, applied.doc, applied.schemaChanged)
+        const applied = applyValues(opened, db, row.id, values, links(opened))
+        const worked = recalcDatabase(applied.doc, new Date(), links(applied.doc))
+        const doc = await persist(access, db, worked, applied.schemaChanged)
         const updated = findRecord(doc, db, row.id)
         const page = doc.pages?.[row.id]
-        if (page) await mirrorPage(access, backend, doc, updated, page)
-        return recordOf(doc, updated, access)
+        if (page) await mirrorPage(access, backend, doc, updated, page, links(doc))
+        return recordOf(doc, updated, access, links(doc))
       })
     }
   },
@@ -715,7 +805,7 @@ export const DATABASE_TOOLS: ToolDef[] = [
       const access = await databaseAccess(backend, 'write')
       const db = await findDatabase(access, ref)
       return await databaseTurn(backend, db, async () => {
-        const doc = await openDatabase(access, db)
+        const { doc, links } = await openLinked(access, db)
         const row = findRecord(doc, db, id)
         const page = doc.pages?.[row.id]
         const pages = { ...(doc.pages ?? {}) }
@@ -728,14 +818,15 @@ export const DATABASE_TOOLS: ToolDef[] = [
           !Object.values(pages).includes(page)
         // The page keeps the row's properties while the row still exists, so
         // a failure leaves both.
-        const standing = own && (await mirrorPage(access, backend, doc, row, page))
+        const standing = own && (await mirrorPage(access, backend, doc, row, page, links(doc)))
         // One schema write takes the row, its mapping and (left out here, as
         // it is never stored) its pageHasContent flag.
         const { path: _path, title: _title, rows, pageHasContent: _flags, ...sidecar } = doc
+        const left = { ...doc, rows: rows.filter((r) => r.id !== row.id) }
         await access.ops.writeDatabaseSchema(
           db.path,
           { ...sidecar, pages },
-          rows.filter((r) => r.id !== row.id)
+          recalcDatabase(left, new Date(), links(left)).rows
         )
         let pageTrashed = false
         if (trashPage && standing) {

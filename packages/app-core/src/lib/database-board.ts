@@ -13,6 +13,7 @@
  * Pure, so the gating and the cursor rules are tested apart from the view.
  */
 import { EMPTY_GROUP } from '@shared/databases'
+import { takesText } from '@shared/database-relations'
 import type { BoardColumn } from '@shared/database-transforms'
 import type { DatabaseDoc } from '@shared/databases'
 import { addRowInView, setCell } from './database-cells'
@@ -142,6 +143,7 @@ export function addBoardCard(
 ): { doc: DatabaseDoc; rowId: string; picksChanged: boolean } {
   const added = addRowInView(doc, viewId)
   let next = setCell(added.doc, added.rowId, groupFieldId, columnKey === EMPTY_GROUP ? '' : columnKey)
-  if (titleFieldId) next = setCell(next, added.rowId, titleFieldId, title)
+  const titleField = doc.fields.find((field) => field.id === titleFieldId)
+  if (titleField && takesText(titleField)) next = setCell(next, added.rowId, titleField.id, title)
   return { doc: next, rowId: added.rowId, picksChanged: added.picksChanged }
 }

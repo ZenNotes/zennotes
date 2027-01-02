@@ -91,7 +91,8 @@ import {
   updateFrontmatterFields
 } from '@shared/frontmatter'
 import type { DatabaseDoc, DatabaseSeed, DatabaseSidecar } from '@shared/databases'
-import { recalcDatabase, sameFormulaInputs } from '@shared/database-formulas'
+import { sameFormulaInputs } from '@shared/database-formulas'
+import { linkedCsvPaths, linkedDatabasesFrom, loadLinkedDatabases } from '@shared/database-relations'
 import { formulaReplaced } from '@shared/database-records'
 import {
   databaseTabPath,
@@ -106,6 +107,7 @@ import {
 import { KANBAN_DATABASE_TITLE, kanbanDatabaseSeed } from '@shared/database-csv'
 import { parseFrontmatter } from '@shared/template-files'
 import { recordTitle, composePageBody, planRecordPages, recordPageToAdopt } from './lib/database-cells'
+import { withDatabase, withLinksSaved, withMovedLinks, withUnreadLinks, workedOut } from './lib/database-relations'
 import { applyManualMove, manualOrderCompare, parentDirOf } from './lib/manual-order'
 import { TAGS_TAB_PATH, isTagsTabPath } from '@shared/tags'
 import { WORKFLOWS_TAB_PATH, isWorkflowsTabPath } from '@shared/workflows-view'
@@ -4289,6 +4291,8 @@ interface Store {
   updateDatabaseSchema: (csvPath: string, next: DatabaseDoc) => void
   /** Re-read a database from disk after an external change (skips our own write echoes). */
   syncDatabaseFromDisk: (csvPath: string) => Promise<void>
+  /** Read a database another one is about to link to, without opening it. */
+  loadLinkedDatabase: (csvPath: string) => Promise<DatabaseDoc | null>
   /** Drop a deleted database's cached doc and close its tab (no disk read). */
   forgetDatabase: (csvPath: string) => Promise<void>
   /** Open a record as a markdown "page" note (creating + linking it on first open). */
@@ -5097,6 +5101,31 @@ function databaseToSidecar(doc: DatabaseDoc): DatabaseSidecar {
   }
 }
 
+/** The databases `doc` links to, read quietly: one that cannot be read is no
+ *  reason to keep this one from opening. */
+async function readLinkedDatabases(
+  doc: DatabaseDoc,
+  loaded: Record<string, DatabaseDoc>
+): Promise<Record<string, DatabaseDoc>> {
+  if (linkedCsvPaths(doc).length === 0) return {}
+  const found = await loadLinkedDatabases(
+    doc,
+    async (path) => {
+      const linked = await window.zen.openDatabase(path)
+      return linked && { ...linked, linkedOnly: true }
+    },
+    loaded
+  )
+  delete found[doc.path]
+  return found
+}
+
+/** Look again for linked databases that were not there when last read: one was
+ *  moved, restored from Trash, or has just arrived. */
+function refreshUnreadLinks(get: () => Store): void {
+  for (const csvPath of withUnreadLinks(get().databases)) void get().syncDatabaseFromDisk(csvPath)
+}
+
 const databaseLoadVersions = new Map<string, number>()
 
 /** Why a database someone opened has nothing to show. Names the folder, since
@@ -5298,7 +5327,7 @@ function remirrorOpenRecordPages(
     const row = doc.rows.find((r) => r.id === rowId)
     if (!row) continue
     const { body } = parseFrontmatter(current.body)
-    const next = composePageBody(doc, row, body)
+    const next = composePageBody(doc, row, body, linkedDatabasesFrom(get().databases))
     if (next !== current.body) get().updateNoteBody(pagePath, next)
   }
 }
@@ -5576,6 +5605,9 @@ async function mutateFolderContents(
         }
       }
       release()
+      // A folder that came back, or went, may be one a database links to. Once
+      // the caller has put the new paths in place.
+      setTimeout(() => refreshUnreadLinks(get), 0)
     }
   }
 }
@@ -5591,6 +5623,12 @@ function rewriteFolderWorkspace(
         ? null
         : nextPrefix + path.slice(prefix.length)
       : path
+  // A link does not follow its database into Trash, so restoring it is enough.
+  const trash = `${vaultRelativeFolderPath('trash', '', s.vaultSettings)}/`
+  const linkedDirectory = (directory: string): string | null => {
+    const next = rewriteFile(`${directory}/`)?.slice(0, -1) ?? null
+    return next?.startsWith(trash) ? null : next
+  }
   const rewrite = (path: string): string | null => {
     // A Gallery tab follows its folder, and closes with it.
     if (isGalleryTabPath(path)) return rewriteGalleryTabPath(path, rewriteFile, s.vaultSettings)
@@ -5681,7 +5719,7 @@ function rewriteFolderWorkspace(
       comments.map((comment) => ({ ...comment, notePath }))
     ),
     databases: remap(s.databases, (doc, path) => ({
-      ...doc,
+      ...withMovedLinks(doc, linkedDirectory),
       path,
       title: formTitleFromCsvPath(path),
       ...(doc.pages
@@ -7788,6 +7826,10 @@ export const useStore = create<Store>((set, get) => {
       return { databasesLoading: { ...s.databasesLoading, [csvPath]: true }, databasesLoadError }
     })
     try {
+      // Ids just given to its rows, so they could be linked to, are not on disk
+      // yet; reading now would give the rows others.
+      if (get().databases[csvPath]?.linkedOnly && databaseWriteKind.has(csvPath))
+        await flushDatabaseWrite(csvPath, () => get().databases[csvPath])
       const doc = await window.zen.openDatabase(csvPath)
       if (!isCurrent()) return
       if (!doc) {
@@ -7796,7 +7838,12 @@ export const useStore = create<Store>((set, get) => {
         await get().forgetDatabase(csvPath)
         return 'missing'
       }
-      set((s) => ({ databases: { ...s.databases, [csvPath]: doc } }))
+      // Before the table is shown, so no cell changes its text under the reader.
+      const linked = await readLinkedDatabases(doc, get().databases)
+      if (!isCurrent()) return
+      set((s) => ({
+        databases: withDatabase({ ...linked, ...s.databases }, csvPath, doc, linkedCsvPaths(doc).length === 0 && !s.databases[csvPath])
+      }))
     } catch (err) {
       if (!isCurrent()) return
       // Failing silently here is how "clicking a database does nothing" bug
@@ -8017,8 +8064,9 @@ export const useStore = create<Store>((set, get) => {
     if (databaseRowActions.has(csvPath) || isNoteEditingLocked(get().vault, csvPath)) return
     // A value typed over a formula changes the field too, and the rows' writer
     // reads the schema from disk, where the formula would still be in charge.
-    const kind = formulaReplaced(get().databases[csvPath] ?? next, next) ? 'schema' : 'rows'
-    set((s) => ({ databases: { ...s.databases, [csvPath]: recalcDatabase(next) } }))
+    // So does a linked database found at a new path.
+    const kind = next.linksMoved || formulaReplaced(get().databases[csvPath] ?? next, next) ? 'schema' : 'rows'
+    set((s) => ({ databases: withDatabase(s.databases, csvPath, withLinksSaved(next)) }))
     scheduleDatabaseWrite(csvPath, kind, () => get().databases[csvPath])
     remirrorOpenRecordPages(csvPath, get)
   },
@@ -8096,12 +8144,12 @@ export const useStore = create<Store>((set, get) => {
     const pages = [...new Set(attached)].filter((path) =>
       directory && formDirContaining(path) === directory && !remainingPages.has(path)
     )
-    const next: DatabaseDoc = recalcDatabase({
-      ...latest,
+    const next: DatabaseDoc = {
+      ...withLinksSaved(latest),
       rows: latest.rows.filter((row) => !removeSet.has(row.id)),
       pages: nextPages,
       pageHasContent: nextFlags
-    })
+    }
     let release!: () => void
     const done = new Promise<void>((resolve) => { release = resolve })
     databaseRowActions.set(csvPath, done)
@@ -8124,7 +8172,7 @@ export const useStore = create<Store>((set, get) => {
         if (!isCurrent()) return
         const row = latest.rows.find((row) => removeSet.has(row.id) && latest.pages?.[row.id] === path)
         if (!row) continue
-        const body = composePageBody(latest, row, parseFrontmatter(content.body).body)
+        const body = composePageBody(latest, row, parseFrontmatter(content.body).body, linkedDatabasesFrom(get().databases))
         if (get().noteContents[path]) {
           set((s) => {
             const noteContents = { ...s.noteContents, [path]: { ...s.noteContents[path], body } }
@@ -8138,14 +8186,14 @@ export const useStore = create<Store>((set, get) => {
         }
         if (!isCurrent()) return
       }
-      set((s) => ({ databases: { ...s.databases, [csvPath]: next } }))
+      set((s) => ({ databases: withDatabase(s.databases, csvPath, next) }))
       databaseWriteKind.set(csvPath, 'schema')
       try {
         await flushDatabaseWrite(csvPath, () => isCurrent() ? get().databases[csvPath] : undefined)
       } catch (error) {
         // Keep the recoverable rows and schedule their full schema for retry.
         if (isCurrent()) {
-          set((s) => ({ databases: { ...s.databases, [csvPath]: latest } }))
+          set((s) => ({ databases: withDatabase(s.databases, csvPath, latest) }))
           databaseWriteKind.set(csvPath, 'schema')
         }
         throw error
@@ -8183,7 +8231,7 @@ export const useStore = create<Store>((set, get) => {
   updateDatabaseSchema: (csvPath, next) => {
     if (databaseRowActions.has(csvPath) || isNoteEditingLocked(get().vault, csvPath)) return
     const same = sameFormulaInputs(get().databases[csvPath], next)
-    set((s) => ({ databases: { ...s.databases, [csvPath]: same ? next : recalcDatabase(next) } }))
+    set((s) => ({ databases: withDatabase(s.databases, csvPath, withLinksSaved(next), same) }))
     scheduleDatabaseWrite(csvPath, 'schema', () => get().databases[csvPath])
     remirrorOpenRecordPages(csvPath, get)
   },
@@ -8199,9 +8247,10 @@ export const useStore = create<Store>((set, get) => {
       // reading every record page, which over a network is a request each.
       if (Date.now() - (lastWrite ?? 0) < 1500) {
         const echo = await window.zen.openDatabase(csvPath, { pageFlags: false })
-        if (echo && sameDatabase(echo, get().databases[csvPath])) return
+        if (echo && sameDatabase(workedOut(get().databases, echo), get().databases[csvPath])) return
       }
       const doc = await window.zen.openDatabase(csvPath)
+      const linked = doc ? await readLinkedDatabases(doc, get().databases) : {}
       if (!contextIsCurrent() || databaseRowActions.has(csvPath) || (databaseLoadVersions.get(csvPath) ?? 0) !== version || databaseWriteKind.has(csvPath) || databaseWriteQueues.has(csvPath)) return
       // A write of ours overtook this read. Its own echo reads again.
       if (lastDatabaseWriteAt.get(csvPath) !== lastWrite) return
@@ -8212,12 +8261,30 @@ export const useStore = create<Store>((set, get) => {
       // The echo of our own write changes nothing. Comparing finds it, where going by
       // the clock also missed an assistant's change right behind an edit, and the next
       // edit then wrote over it (ZenNotes/znserver#134).
-      if (JSON.stringify(doc) === JSON.stringify(get().databases[csvPath])) return
-      set((s) => (s.databases[csvPath] ? { databases: { ...s.databases, [csvPath]: doc } } : {}))
+      if (Object.keys(linked).length === 0 && JSON.stringify(workedOut(get().databases, doc)) === JSON.stringify(get().databases[csvPath])) return
+      set((s) => (s.databases[csvPath] ? { databases: withDatabase({ ...linked, ...s.databases }, csvPath, doc) } : {}))
     } catch (err) {
       console.error('syncDatabaseFromDisk failed', err)
     }
   }),
+  loadLinkedDatabase: async (csvPath) => {
+    const known = get().databases[csvPath]
+    if (known) return known
+    const isCurrent = captureFolderActionContext(get)
+    try {
+      const doc = await window.zen.openDatabase(csvPath)
+      if (!isCurrent()) return null
+      if (!doc) throw new Error(missingDatabaseMessage(csvPath))
+      const linked = await readLinkedDatabases(doc, get().databases)
+      if (!isCurrent()) return null
+      set((s) => ({ databases: { ...linked, [csvPath]: { ...doc, linkedOnly: true }, ...s.databases } }))
+      return get().databases[csvPath]
+    } catch (err) {
+      console.error('loadLinkedDatabase failed', err)
+      useToastStore.getState().addToast(humanIpcError(err, 'Could not open database'), 'error')
+      return null
+    }
+  },
   forgetDatabase: async (csvPath) => {
     // Close the database's tab in every pane that holds it. A .csv can be open
     // either as a `zen://database/…` tab or as a `.csv` asset tab that renders
@@ -8245,6 +8312,7 @@ export const useStore = create<Store>((set, get) => {
   openRecordPage: trackNoteWrite(undefined, async (csvPath, rowId) => {
     const doc = get().databases[csvPath]
     if (!doc) return
+    const links = linkedDatabasesFrom(get().databases)
     const row = doc.rows.find((r) => r.id === rowId)
     if (!row) return
     let pagePath = doc.pages?.[rowId]
@@ -8268,8 +8336,9 @@ export const useStore = create<Store>((set, get) => {
     }
     if (!pagePath) {
       try {
-        const body = composePageBody(doc, row, `# ${recordTitle(doc, row)}\n\n`)
-        pagePath = await window.zen.createRecordPage(csvPath, recordTitle(doc, row), body)
+        const title = recordTitle(doc, row, links)
+        const body = composePageBody(doc, row, `# ${title}\n\n`, links)
+        pagePath = await window.zen.createRecordPage(csvPath, title, body)
         get().updateDatabaseSchema(csvPath, {
           ...doc,
           pages: { ...(doc.pages ?? {}), [rowId]: pagePath },
@@ -8284,7 +8353,7 @@ export const useStore = create<Store>((set, get) => {
       try {
         const note = await window.zen.readNote(pagePath)
         const { body } = parseFrontmatter(note.body)
-        await window.zen.writeNote(pagePath, composePageBody(doc, row, body))
+        await window.zen.writeNote(pagePath, composePageBody(doc, row, body, links))
       } catch (err) {
         console.error('refresh record page failed', err)
       }
@@ -8343,13 +8412,14 @@ export const useStore = create<Store>((set, get) => {
     const pages: Record<string, string> = Object.fromEntries(plan.adopt.map(({ row, page }) => [row.id, page]))
     const created: Record<string, string> = {}
     let failure: unknown = null
+    const links = linkedDatabasesFrom(get().databases)
     for (const row of plan.missing) {
-      const title = recordTitle(doc, row)
+      const title = recordTitle(doc, row, links)
       try {
         created[row.id] = await window.zen.createRecordPage(
           csvPath,
           title,
-          composePageBody(doc, row, `# ${title}\n\n`)
+          composePageBody(doc, row, `# ${title}\n\n`, links)
         )
       } catch (err) {
         failure = err
@@ -8408,7 +8478,7 @@ export const useStore = create<Store>((set, get) => {
     const row = doc.rows.find((r) => r.id === rowId)
     if (!row) return
     try {
-      const meta = await mutateNoteImpl(pagePath, () => window.zen.renameNote(pagePath, recordTitle(doc, row)), isCurrent, true)
+      const meta = await mutateNoteImpl(pagePath, () => window.zen.renameNote(pagePath, recordTitle(doc, row, linkedDatabasesFrom(get().databases))), isCurrent, true)
       if (!meta || !isCurrent()) return
       if (meta.path !== pagePath) {
         get().updateDatabaseSchema(csvPath, {
@@ -9782,6 +9852,11 @@ export const useStore = create<Store>((set, get) => {
       } else {
         await get().syncDatabaseFromDisk(ev.path)
       }
+      // A change says nothing new about a database that is not loaded, unless
+      // one that is links to it.
+      const { databases } = get()
+      if (ev.kind !== 'change' || (!databases[ev.path] && Object.values(databases).some((doc) => linkedCsvPaths(doc).includes(ev.path))))
+        refreshUnreadLinks(get)
       // Surface a newly-created (or removed) .csv in the note list.
       if (ev.kind !== 'change') await get().refreshAssets()
       return

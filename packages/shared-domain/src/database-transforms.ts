@@ -90,10 +90,17 @@ function cell(row: DbRow, fieldId: string): string {
 // Filtering
 // ---------------------------------------------------------------------------
 
-function matchesRule(row: DbRow, rule: FilterRule, field: DbField | undefined): boolean {
+/** What a cell says in words, where the stored text does not: a `relation`
+ *  cell holds row ids. See `linkedCellText` in database-relations. */
+type CellText = (field: DbField, cell: string) => string
+
+function matchesRule(row: DbRow, rule: FilterRule, field: DbField | undefined, textOf?: CellText): boolean {
   if (!field) return true
   const raw = cell(row, field.id)
-  const v = raw.trim()
+  // An emptiness test reads the cell itself: a link to a record that is gone
+  // is still a link.
+  const worded = textOf && rule.op !== 'isEmpty' && rule.op !== 'isNotEmpty'
+  const v = (worded ? textOf(field, raw) : raw).trim()
   const target = (rule.value ?? '').trim()
   switch (rule.op) {
     case 'is':
@@ -131,13 +138,14 @@ export function filterRows(
   rows: DbRow[],
   filters: FilterRule[] | undefined,
   fieldsById: Map<string, DbField>,
-  conjunction: FilterConjunction = 'and'
+  conjunction: FilterConjunction = 'and',
+  textOf?: CellText
 ): DbRow[] {
   if (!filters || filters.length === 0) return rows
   // `and` (default) keeps rows matching every rule; `or` keeps rows matching
   // any rule. (#394)
   const test = (row: DbRow, rule: FilterRule): boolean =>
-    matchesRule(row, rule, fieldsById.get(rule.fieldId))
+    matchesRule(row, rule, fieldsById.get(rule.fieldId), textOf)
   return conjunction === 'or'
     ? rows.filter((row) => filters.some((rule) => test(row, rule)))
     : rows.filter((row) => filters.every((rule) => test(row, rule)))
@@ -147,14 +155,20 @@ export function filterRows(
 // Sorting
 // ---------------------------------------------------------------------------
 
-function compareByField(a: DbRow, b: DbRow, field: DbField): number {
-  const av = cell(a, field.id).trim()
-  const bv = cell(b, field.id).trim()
+function compareByField(a: DbRow, b: DbRow, field: DbField, textOf?: CellText): number {
+  const text = (row: DbRow): string => {
+    const raw = cell(row, field.id)
+    return (textOf ? textOf(field, raw) : raw).trim()
+  }
+  const av = text(a)
+  const bv = text(b)
   // Empty values always sort last (regardless of direction is applied by caller).
   if (av === '' && bv === '') return 0
   if (av === '') return 1
   if (bv === '') return -1
   switch (field.type) {
+    // A total is a number, or a date, whose ISO text sorts as it is.
+    case 'rollup':
     case 'number': {
       const na = Number(av)
       const nb = Number(bv)
@@ -174,7 +188,8 @@ function compareByField(a: DbRow, b: DbRow, field: DbField): number {
 export function sortRows(
   rows: DbRow[],
   sorts: SortRule[] | undefined,
-  fieldsById: Map<string, DbField>
+  fieldsById: Map<string, DbField>,
+  textOf?: CellText
 ): DbRow[] {
   if (!sorts || sorts.length === 0) return rows
   const decorated = rows.map((row, index) => ({ row, index }))
@@ -182,7 +197,7 @@ export function sortRows(
     for (const sort of sorts) {
       const field = fieldsById.get(sort.fieldId)
       if (!field) continue
-      const cmp = compareByField(a.row, b.row, field)
+      const cmp = compareByField(a.row, b.row, field, textOf)
       if (cmp !== 0) return sort.direction === 'desc' ? -cmp : cmp
     }
     return a.index - b.index // stable tie-break
@@ -214,12 +229,14 @@ export function pickRows(rows: DbRow[], pickedRowIds: string[] | undefined): DbR
 export function viewRows(
   rows: DbRow[],
   view: Pick<DbView, 'pickedRowIds' | 'filters' | 'filterConjunction' | 'sorts'>,
-  fieldsById: Map<string, DbField>
+  fieldsById: Map<string, DbField>,
+  textOf?: CellText
 ): DbRow[] {
   return sortRows(
-    filterRows(pickRows(rows, view.pickedRowIds), view.filters, fieldsById, view.filterConjunction),
+    filterRows(pickRows(rows, view.pickedRowIds), view.filters, fieldsById, view.filterConjunction, textOf),
     view.sorts,
-    fieldsById
+    fieldsById,
+    textOf
   )
 }
 

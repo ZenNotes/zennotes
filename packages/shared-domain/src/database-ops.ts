@@ -43,6 +43,7 @@ import {
   serializeRows
 } from './database-csv'
 import { recalcRows } from './database-formulas'
+import { findLinkedDatabases } from './database-relations'
 import {
   resolveFolderPath,
   systemFolderForDirName,
@@ -322,10 +323,18 @@ export function createDatabaseOps(io: DatabaseFileOps): DatabaseOps {
 
     const existing = await dbReadSidecar(rel)
     if (existing) {
-      const rows = recalcRows(existing, parseRows(csvText, existing.fields, existing.idFieldId, dbGenId))
+      let rowIdsUnsaved = false
+      const parsed = parseRows(csvText, existing.fields, existing.idFieldId, () => {
+        rowIdsUnsaved = true
+        return dbGenId()
+      })
       const pageHasContent =
         options?.pageFlags === false ? undefined : await dbReadPageFlags(existing.pages)
-      return dbHydrate(rel, existing, rows, pageHasContent)
+      const doc = dbHydrate(rel, existing, recalcRows(existing, parsed), pageHasContent)
+      return findLinkedDatabases(rowIdsUnsaved ? { ...doc, rowIdsUnsaved } : doc, {
+        readSchema: dbReadSidecar,
+        list: async () => (await dbList()).filter((entry) => !entry.trashed)
+      })
     }
 
     // Adopt a plain CSV: infer the schema + materialize it.
@@ -439,13 +448,17 @@ export function createDatabaseOps(io: DatabaseFileOps): DatabaseOps {
   }
 
   async function listDatabases(): Promise<DatabaseSummary[]> {
+    return (await dbList()).map(({ path, title }) => ({ path, title }))
+  }
+
+  async function dbList(): Promise<Array<DatabaseSummary & { trashed: boolean }>> {
     const [folders, layout] = await Promise.all([io.listFolders(), io.vaultLayout()])
-    const out: DatabaseSummary[] = []
+    const out: Array<DatabaseSummary & { trashed: boolean }> = []
     for (const f of folders) {
       if (!isFormDirName(f.subpath)) continue
       // The folder subpath is folder-relative; reconstruct the vault-relative path.
       const csv = csvPathForFormDir(vaultRelDir(f.folder, f.subpath, layout))
-      out.push({ path: csv, title: dbTitleFromPath(csv) })
+      out.push({ path: csv, title: dbTitleFromPath(csv), trashed: f.folder === 'trash' })
     }
     return out.sort((a, b) => a.title.localeCompare(b.title))
   }

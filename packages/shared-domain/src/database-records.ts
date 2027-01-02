@@ -7,6 +7,7 @@
  */
 import { defaultGenId } from './database-csv'
 import { cellFormula, setCellFormula } from './database-formulas'
+import { plainRecordTitle, relationText, type LinkedDatabases } from './database-relations'
 import { yamlListItems, yamlValue } from './frontmatter'
 import { formDirFromCsvPath, type DatabaseDoc, type DbField, type DbRow, type DbView, type SelectOption } from './databases'
 
@@ -14,11 +15,10 @@ export function fieldsById(doc: DatabaseDoc): Map<string, DbField> {
   return new Map(doc.fields.map((f) => [f.id, f]))
 }
 
-/** A record's display title: the first non-id field's value (fallback "Untitled"). */
-export function recordTitle(doc: DatabaseDoc, row: DbRow): string {
-  const titleField = doc.fields.find((f) => f.id !== doc.idFieldId)
-  const v = titleField ? (row.cells[titleField.id] ?? '').trim() : ''
-  return v || 'Untitled'
+/** A record's display title: the first non-id field's value (fallback "Untitled").
+ *  `links` names a record whose title is itself a link. */
+export function recordTitle(doc: DatabaseDoc, row: DbRow, links?: LinkedDatabases): string {
+  return plainRecordTitle(doc, row, links) || 'Untitled'
 }
 
 const LIST_PROPERTIES = new Set(['aliases', 'alias', 'tags'])
@@ -52,14 +52,16 @@ function pageProperty(name: string, cell: string): string {
  * frontmatter followed by `body` (the freeform page). The id field and the
  * title field are omitted — the title is the page's `# heading`, so repeating
  * it as a `Name:` property would be redundant. Empty values render as a blank
- * `key:` rather than `key: ""`.
+ * `key:` rather than `key: ""`. Record links read as the records' titles, and as
+ * the ids they are where `links` cannot name them.
  */
-export function composePageBody(doc: DatabaseDoc, row: DbRow, body: string): string {
+export function composePageBody(doc: DatabaseDoc, row: DbRow, body: string, links?: LinkedDatabases): string {
   const titleFieldId = doc.fields.find((f) => f.id !== doc.idFieldId)?.id
   const lines = ['---']
   for (const f of doc.fields) {
     if (f.id === doc.idFieldId || f.id === titleFieldId) continue
-    const v = row.cells[f.id] ?? ''
+    const cell = row.cells[f.id] ?? ''
+    const v = (f.type === 'relation' && links && relationText(f, cell, links)) || cell
     lines.push(v ? `${f.name}: ${pageProperty(f.name, v)}` : `${f.name}:`)
   }
   lines.push('---')

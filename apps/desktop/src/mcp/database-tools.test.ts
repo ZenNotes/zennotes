@@ -566,3 +566,118 @@ describe('columns with a formula', () => {
     expect(await read('Projects/Tracker.base/New one.md')).toContain('Double: 8')
   })
 })
+
+describe('record links and linked totals', () => {
+  const TARGET = 'Plans/Milestones.base'
+  const DB = 'Projects/Work.base'
+  const views = [{ id: 'v', name: 'Table', type: 'table', filters: [], sorts: [] }]
+  const MILESTONES =
+    'id,Name,Cost,Due\nm1,Design,100,2027-01-05\nm2,Build,250,2027-02-01\nm3,Test,1,\nm4,Test,2,\n'
+
+  beforeEach(async () => {
+    await write({
+      [`${TARGET}/data.csv`]: MILESTONES,
+      [`${TARGET}/schema.json`]: JSON.stringify({
+        version: 1,
+        idFieldId: 'mid',
+        fields: [
+          { id: 'mid', name: 'id', type: 'text', hidden: true },
+          { id: 'name', name: 'Name', type: 'text' },
+          { id: 'cost', name: 'Cost', type: 'number' },
+          { id: 'due', name: 'Due', type: 'date' }
+        ],
+        views,
+        activeViewId: 'v'
+      }),
+      [`${DB}/data.csv`]: 'id,Name,Steps,Cost,Last\np1,Website,m1,7,\np2,App,m1 gone,,\n',
+      [`${DB}/schema.json`]: JSON.stringify({
+        version: 1,
+        idFieldId: 'pid',
+        fields: [
+          { id: 'pid', name: 'id', type: 'text', hidden: true },
+          { id: 'name', name: 'Name', type: 'text' },
+          { id: 'steps', name: 'Steps', type: 'relation', relation: { database: TARGET, key: 'mid' } },
+          { id: 'cost', name: 'Cost', type: 'rollup', rollup: { relation: 'steps', field: 'cost', total: 'sum' } },
+          { id: 'last', name: 'Last', type: 'rollup', rollup: { relation: 'steps', field: 'due', total: 'max' } }
+        ],
+        views,
+        activeViewId: 'v'
+      })
+    })
+  })
+
+  const set = (values: Record<string, unknown>) => ({ database: 'Work', id: 'p1', values })
+  const row = async (): Promise<string> => (await read(`${DB}/data.csv`)).split('\n')[1]
+
+  it('are read as ids with titles, and totals worked out, without a write', async () => {
+    const client = await connect()
+    const before = await read(`${DB}/data.csv`)
+    const { records } = await ok(client, 'list_records', { database: 'Work' })
+    expect(records[0].values).toMatchObject({ Steps: [{ id: 'm1', title: 'Design' }], Cost: 100, Last: '2027-01-05' })
+    expect(records[1].values.Steps).toEqual([{ id: 'm1', title: 'Design' }, { id: 'gone' }])
+    expect(await read(`${DB}/data.csv`)).toBe(before)
+  })
+
+  it('are described with what they link to and total', async () => {
+    const client = await connect()
+    const { fields } = await ok(client, 'describe_database', { database: 'Work' })
+    const named = (name: string) => fields.find((f: { name: string }) => f.name === name)
+    expect(named('Steps')).toMatchObject({ type: 'relation', linksTo: { title: 'Milestones', path: `${TARGET}/data.csv` } })
+    expect(named('Cost')).toMatchObject({ type: 'rollup', totals: { total: 'sum', through: 'Steps', field: 'Cost' } })
+  })
+
+  it('take ids, titles and records as they were read, and store ids', async () => {
+    const client = await connect()
+    const both = await ok(client, 'update_record', set({ Steps: ['m2', 'design'] }))
+    expect(both.values).toMatchObject({ Cost: 350, Last: '2027-02-01' })
+    expect(await row()).toBe('p1,Website,m2 m1,350,2027-02-01')
+    await ok(client, 'update_record', set({ Steps: both.values.Steps }))
+    expect(await row()).toBe('p1,Website,m2 m1,350,2027-02-01')
+    await ok(client, 'update_record', set({ Steps: 'Build' }))
+    expect(await row()).toBe('p1,Website,m2,250,2027-02-01')
+    await ok(client, 'update_record', set({ Steps: null }))
+    expect(await row()).toBe('p1,Website,,0,')
+    expect(await read(`${TARGET}/data.csv`)).toBe(MILESTONES)
+  })
+
+  it('refuse what names no record or several, and any value for a total', async () => {
+    const client = await connect()
+    const before = await read(`${DB}/data.csv`)
+    expect(await refused(client, 'update_record', set({ Steps: ['Nowhere'] }))).toBe(
+      'No record in Milestones has the id or title "Nowhere".'
+    )
+    expect(await refused(client, 'update_record', set({ Steps: 'Test' }))).toBe(
+      '"Test" names 2 records in Milestones. Use an id: m3, m4'
+    )
+    expect(await refused(client, 'update_record', set({ Cost: 5 }))).toContain('Cost is a linked total')
+    expect(await read(`${DB}/data.csv`)).toBe(before)
+  })
+
+  it('tell a client that cannot see the linked database its ids alone', async () => {
+    const client = await connect({ access: 'write', allow: ['Projects'] })
+    const record = await ok(client, 'read_record', { database: 'Work', id: 'p1' })
+    expect(record.values).toMatchObject({ Steps: [{ id: 'm1' }], Cost: 7 })
+    const described = JSON.stringify(await ok(client, 'describe_database', { database: 'Work' }))
+    expect(described).not.toContain('Milestones')
+    const said = await refused(client, 'update_record', set({ Steps: 'Design' }))
+    expect(said).not.toContain('Milestones')
+    // Another field can still change, and the total it cannot check stays.
+    await ok(client, 'update_record', set({ Name: 'Site' }))
+    expect(await row()).toBe('p1,Site,m1,7,')
+  })
+
+  it('name titles, not ids, on a page made with the record', async () => {
+    const client = await connect()
+    await ok(client, 'create_record', { database: 'Work', values: { Name: 'Shop', Steps: ['m1', 'm2'] }, page: true })
+    const page = await read(`${DB}/Shop.md`)
+    expect(page).toContain('Design')
+    expect(page).toContain('Cost: 350')
+    expect(page).not.toContain('m1')
+  })
+
+  it('will not link to a record whose id is not saved yet', async () => {
+    await write({ [`${TARGET}/data.csv`]: 'id,Name,Cost,Due\n,Design,100,\n' })
+    const client = await connect()
+    expect(await refused(client, 'update_record', set({ Steps: 'Design' }))).toContain('no saved id yet')
+  })
+})

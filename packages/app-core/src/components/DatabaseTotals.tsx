@@ -11,6 +11,7 @@ import {
 } from '@shared/database-format'
 import { justifyClass } from '../lib/database-cell-look'
 import { TOTAL_LABELS } from '../lib/database-format-menus'
+import { countableLinks } from '../lib/database-grid-selection'
 
 /** The total a view shows under a column, or null. */
 export function viewTotal(view: DbView, fieldId: string): DbTotal | null {
@@ -55,7 +56,7 @@ export function DatabaseTotalRow({
       columns.map((field) => {
         const total = viewTotal(view, field.id)
         if (!total) return null
-        return { total, value: totalOf(total, summarizeCells(columnCells(rows, field.id))) }
+        return { total, value: totalOf(total, summarizeCells(field.type === 'relation' ? countableLinks(columnCells(rows, field.id)) : columnCells(rows, field.id))) }
       }),
     [columns, rows, view]
   )

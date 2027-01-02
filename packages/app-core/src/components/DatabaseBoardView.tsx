@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { DatabaseDoc, DbField, DbView } from '@shared/databases'
 import { EMPTY_GROUP } from '@shared/databases'
+import { columnFormat, displayCell } from '@shared/database-format'
+import { linkedCellText, plainRecordTitle, relationText } from '@shared/database-relations'
 import { boardColumns, boardOptionOrder, viewRows } from '@shared/database-transforms'
 import { useStore } from '../store'
 import {
@@ -30,6 +32,8 @@ import {
   visibleBoardColumns,
   type BoardCursor
 } from '../lib/database-board'
+import { useRecordJump } from '../lib/database-record-jump'
+import { useLinkedDatabases } from '../lib/database-relations'
 import { useDatabaseViewCommand } from '../lib/database-view-commands'
 import { confirmApp } from '../lib/confirm-requests'
 import { isImeComposing } from '../lib/ime'
@@ -76,11 +80,13 @@ export function DatabaseBoardView({ csvPath, doc, view, isActive = true }: Props
     doc.fields.find((f) => f.id === view.groupByFieldId && f.type === 'select') ?? selectFields[0]
 
   const map = useMemo(() => fieldsById(doc), [doc])
+  const links = useLinkedDatabases(doc)
+  const textOf = useMemo(() => linkedCellText(links), [links])
   // The same pipeline as the Table (picks, then filters, then sorts), so a
   // view shows the same records on either surface.
   const visibleRows = useMemo(
-    () => viewRows(doc.rows, view, map),
-    [doc.rows, view, map]
+    () => viewRows(doc.rows, view, map, textOf),
+    [doc.rows, view, map, textOf]
   )
 
   const titleField = doc.fields.find((f) => f.id !== doc.idFieldId)
@@ -116,8 +122,16 @@ export function DatabaseBoardView({ csvPath, doc, view, isActive = true }: Props
   const renameOpen = useRef<string | null>(null)
   // Set below, once the columns are known: the palette commands' handler has
   // to be registered ahead of the board's early return.
+  const columnsRef = useRef<ReturnType<typeof visibleBoardColumns>>([])
   const cursorColumnAction = useRef<(action: 'color' | 'rename' | 'delete') => void>(() => undefined)
 
+  // A linked record was opened from another database: the cursor goes to its card.
+  useRecordJump(csvPath, isActive, (rowId) => {
+    const column = columnsRef.current.find((col) => col.rows.some((row) => row.id === rowId))
+    if (column) setCursor({ columnKey: column.key, rowId })
+    else useToastStore.getState().addToast('This view does not show that record. Clear its filters, or pick another view.', 'info')
+    boardRef.current?.focus({ preventScroll: true })
+  })
   useDatabaseViewCommand(csvPath, isActive, (command) => {
     if (command === 'column-color') cursorColumnAction.current('color')
     else if (command === 'column-rename') cursorColumnAction.current('rename')
@@ -155,6 +169,7 @@ export function DatabaseBoardView({ csvPath, doc, view, isActive = true }: Props
 
   const optionOrder = boardOptionOrder(view, groupField)
   const columns = visibleBoardColumns(boardColumns(visibleRows, groupField, optionOrder))
+  columnsRef.current = columns
   const at = resolveBoardCursor(columns, cursor)
   const focusedRowId = at.column >= 0 ? (columns[at.column].rows[at.card]?.id ?? null) : null
 
@@ -617,7 +632,7 @@ export function DatabaseBoardView({ csvPath, doc, view, isActive = true }: Props
                   >
                     <div className="flex items-start justify-between gap-1">
                       <div className="min-w-0 flex-1 truncate text-sm text-ink-900">
-                        {titleField ? row.cells[titleField.id] || 'Untitled' : 'Untitled'}
+                        {plainRecordTitle(doc, row, links) || 'Untitled'}
                       </div>
                       <IconButton
                         size="sm"
@@ -643,6 +658,8 @@ export function DatabaseBoardView({ csvPath, doc, view, isActive = true }: Props
                           else if (f.type === 'multiSelect') content = splitMultiSelect(v).map((x) => optionLabel(f, x)).join(', ')
                           else if (f.type === 'select') content = optionLabel(f, v)
                           else if (f.type === 'note' || f.type === 'noteMulti') content = noteCellLinks(v).map((link) => link.label ?? noteLinkTitle(link.target)).join(', ')
+                          else if (f.type === 'relation') content = relationText(f, v, links)
+                          else if (f.type === 'rollup') content = /^\d{4}-\d{2}-\d{2}$/.test(v) ? formatDate(v) : displayCell(v, columnFormat(f))
                           else content = v
                           if (!content) return null
                           const chipColor = f.type === 'select' ? selectOptionColor(f, v) : null

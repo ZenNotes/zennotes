@@ -85,9 +85,18 @@ export function selectionTarget({ active, block, checkedRows, rows, columns }: G
   return { fieldIds: [field.id], rowIds: row ? [row.id] : [] }
 }
 
+/** Cells of row ids as something to count. An id may be a number, and ids add
+ *  up to nothing. */
+export function countableLinks(cells: string[]): string[] {
+  return cells.map((cell) => (cell.trim() ? 'linked' : ''))
+}
+
 /** The cells of a target that are on screen, for the summary. */
-export function targetCells(target: FormatTarget, rows: DbRow[]): string[] {
+export function targetCells(target: FormatTarget, rows: DbRow[], linkFieldIds?: ReadonlySet<string>): string[] {
   const ids = target.rowIds && new Set(target.rowIds)
   const shown = ids ? rows.filter((row) => ids.has(row.id)) : rows
-  return target.fieldIds.flatMap((id) => shown.map((row) => row.cells[id] ?? ''))
+  return target.fieldIds.flatMap((id) => {
+    const cells = shown.map((row) => row.cells[id] ?? '')
+    return linkFieldIds?.has(id) ? countableLinks(cells) : cells
+  })
 }

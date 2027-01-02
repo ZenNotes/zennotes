@@ -18,6 +18,7 @@ import {
 } from '@shared/database-csv'
 import { recalcRows } from '@shared/database-formulas'
 import { parseDatabaseSchema } from '@shared/database-ops'
+import { findLinkedDatabases } from '@shared/database-relations'
 import {
   csvPathForFormDir,
   DATABASE_SIDECAR_SUFFIX,
@@ -206,9 +207,23 @@ export async function readDatabase(root: string, rel: string): Promise<DatabaseD
   if (existing) {
     // Results are worked out on read too: another program may have changed a
     // cell a formula uses. They reach the disk with the next edit, never here.
-    const rows = recalcRows(existing, parseRows(csvText, existing.fields, existing.idFieldId, randomUUID))
+    let rowIdsUnsaved = false
+    const parsed = parseRows(csvText, existing.fields, existing.idFieldId, () => {
+      rowIdsUnsaved = true
+      return randomUUID()
+    })
     const pageHasContent = await readPageContentFlags(root, existing.pages)
-    return hydrate(rel, existing, rows, pageHasContent)
+    const doc = hydrate(rel, existing, recalcRows(existing, parsed), pageHasContent)
+    return findLinkedDatabases(rowIdsUnsaved ? { ...doc, rowIdsUnsaved } : doc, {
+      readSchema: (csvPath) => readSidecar(root, csvPath),
+      list: async () => {
+        // The listing skips a folder called `trash`; the vault may call it
+        // something else.
+        const settings = await getVaultSettings(root)
+        const all = await listDatabases(root)
+        return all.filter(({ path: csvPath }) => folderForRelativePath(csvPath, settings) !== 'trash')
+      }
+    })
   }
 
   // Adopt a plain CSV: infer + materialize.

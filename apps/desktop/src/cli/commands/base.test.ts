@@ -239,3 +239,60 @@ describe('zn base on a column with a formula', () => {
     expect(await fsp.readFile(path.join(dir, 'data.csv'), 'utf8')).toBe('id,Name,Plan,Twice\nr1,Rent,8,1\nr2,Food,3,6\n')
   })
 })
+
+describe('zn base on links between databases', () => {
+  const view = { id: 'v', name: 'Table', type: 'table', filters: [], sorts: [] }
+  const file = (name: string): string => path.join(root, 'inbox', `${name}.base`)
+  const csv = (): Promise<string> => fsp.readFile(path.join(file('Work'), 'data.csv'), 'utf8')
+  const set = (value: string): Promise<void> => cmdBaseSet(backend(), makeArgs(['Work', 'Website'], [['set', value]]))
+
+  beforeEach(async () => {
+    for (const [name, data, fields] of [
+      ['Steps', 'id,Name,Cost\ns1,Design,100\ns2,"Build, then test",250\ns3,Twin,1\ns4,Twin,2\n', [
+        { id: 'id', name: 'id', type: 'text', hidden: true },
+        { id: 'name', name: 'Name', type: 'text' },
+        { id: 'cost', name: 'Cost', type: 'number' }
+      ]],
+      ['Work', 'id,Name,Plan,Total\nw1,Website,s1,7\n', [
+        { id: 'wid', name: 'id', type: 'text', hidden: true },
+        { id: 'name', name: 'Name', type: 'text' },
+        { id: 'plan', name: 'Plan', type: 'relation', relation: { database: 'inbox/Steps.base', key: 'id' } },
+        { id: 'total', name: 'Total', type: 'rollup', rollup: { relation: 'plan', field: 'cost', total: 'sum' } }
+      ]]
+    ] as const) {
+      await fsp.mkdir(file(name), { recursive: true })
+      await fsp.writeFile(path.join(file(name), 'data.csv'), data)
+      await fsp.writeFile(
+        path.join(file(name), 'schema.json'),
+        JSON.stringify({ version: 1, idFieldId: fields[0].id, fields, views: [view], activeViewId: 'v' })
+      )
+    }
+  })
+
+  it('shows titles and a worked out total, and gives a script the ids', async () => {
+    await cmdBaseGet(backend(), makeArgs(['Work', 'Website'], [['json', 'true']]))
+    expect(lastJson()).toMatchObject({ cells: { Plan: 'Design', Total: '100' }, links: { Plan: ['s1'] } })
+    out = []
+    await cmdBaseRows(backend(), makeArgs(['Work']))
+    expect(out.join('')).toContain('Design')
+    expect(await csv()).toBe('id,Name,Plan,Total\nw1,Website,s1,7\n')
+  })
+
+  it('sets links by title or id, one or several', async () => {
+    await set('Plan=Build, then test')
+    expect(await csv()).toContain('w1,Website,s2,250')
+    await set('Plan=design, s2')
+    expect(await csv()).toContain('w1,Website,s1 s2,350')
+    await set('Plan=s2 s1')
+    expect(await csv()).toContain('w1,Website,s2 s1,350')
+    await set('Plan=')
+    expect(await csv()).toContain('w1,Website,,0')
+  })
+
+  it('refuses a title that is not one record, and a value for a total', async () => {
+    await expect(set('Plan=Nowhere')).rejects.toThrow('No record in Steps has the id or title "Nowhere"')
+    await expect(set('Plan=Twin')).rejects.toThrow('names 2 records in Steps. Use an id: s3, s4')
+    await expect(set('Total=5')).rejects.toThrow('Total is a linked total')
+    expect(await csv()).toBe('id,Name,Plan,Total\nw1,Website,s1,7\n')
+  })
+})

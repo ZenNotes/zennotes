@@ -1,0 +1,163 @@
+{
+  "schemaVersion": 1,
+  "description": "What a record link cell names and what a linked total answers, across databases. databases are keyed by data.csv path; the word milestones stands for the shared table. missing lists databases the vault does not have; any other linked path that databases does not list exists but cannot be read, and results that need it stay as stored. results name only the cells to check, one object per row in order.",
+  "milestones": {
+    "idFieldId": "id",
+    "fields": [
+      {"id":"id","name":"id","type":"text"},
+      {"id":"name","name":"Name","type":"text"},
+      {"id":"cost","name":"Cost","type":"number"},
+      {"id":"due","name":"Due","type":"date"},
+      {"id":"note","name":"Notes","type":"text"},
+      {"id":"ok","name":"Done","type":"checkbox"},
+      {"id":"net","name":"Net","type":"number","formula":"={@cost}*2"},
+      {"id":"bad","name":"Share","type":"number","formula":"=1/{@cost}"}
+    ],
+    "rows": [
+      {"id":"m1","cells":{"id":"m1","name":"Design","cost":"1200","due":"2026-12-04","note":"42","ok":"true"}},
+      {"id":"m2","cells":{"id":"m2","name":"Build","cost":"4200.5","due":"2026-11-30","note":"n/a","ok":""}},
+      {"id":"m3","cells":{"id":"m3","name":"Launch","cost":"","due":"","note":"","ok":"true"}},
+      {"id":"Q3, draft","cells":{"id":"Q3, draft","name":"Draft 100%","cost":"0.1","due":"2027-01-02","note":"007","ok":""}},
+      {"id":"m5","cells":{"id":"m5","name":"Later","cost":"0.2","due":"soon","note":"7","ok":""}}
+    ]
+  },
+  "cells": [
+    {"cell":"","ids":[],"stored":""},
+    {"cell":"m1","ids":["m1"],"stored":"m1"},
+    {"cell":"7f3c0a52-1d5e-4c52-9a53-0a3a5e0f1c11 c41b7a0e-5d0a-4b57-8a86-2f1a9e5b7d22","ids":["7f3c0a52-1d5e-4c52-9a53-0a3a5e0f1c11","c41b7a0e-5d0a-4b57-8a86-2f1a9e5b7d22"],"stored":"7f3c0a52-1d5e-4c52-9a53-0a3a5e0f1c11 c41b7a0e-5d0a-4b57-8a86-2f1a9e5b7d22"},
+    {"cell":"  m1,m2 ,\tm3\n","ids":["m1","m2","m3"],"stored":"m1 m2 m3"},
+    {"cell":"m2 m1 m2","ids":["m2","m1"],"stored":"m2 m1"},
+    {"cell":"Q3%2C%20draft","ids":["Q3, draft"],"stored":"Q3%2C%20draft"},
+    {"cell":"100%25","ids":["100%"],"stored":"100%25"},
+    {"cell":"100%","ids":["100%"],"stored":"100%25"},
+    {"cell":"INV-001/a é","ids":["INV-001/a","é"],"stored":"INV-001/a é"}
+  ],
+  "cases": [
+    {
+      "name": "numbers",
+      "databases": {"Work/Projects.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"name","name":"Name","type":"text"},{"id":"links","name":"links","type":"relation","relation":{"database":"Work/Milestones.base","key":"id"}},{"id":"n","name":"n","type":"rollup","rollup":{"relation":"links","total":"count"}},{"id":"sum","name":"sum","type":"rollup","rollup":{"relation":"links","field":"cost","total":"sum"}},{"id":"avg","name":"avg","type":"rollup","rollup":{"relation":"links","field":"cost","total":"average"}},{"id":"min","name":"min","type":"rollup","rollup":{"relation":"links","field":"cost","total":"min"}},{"id":"max","name":"max","type":"rollup","rollup":{"relation":"links","field":"cost","total":"max"}}],"rows":[{"id":"p1","cells":{"id":"p1","name":"Website","links":"m1 m2"}}]},"Work/Milestones.base/data.csv":"milestones"},
+      "results": {"Work/Projects.base/data.csv":[{"n":"2","sum":"5400.5","avg":"2700.25","min":"1200","max":"4200.5"}]}
+    },
+    {
+      "name": "dates, whose min and max are dates",
+      "databases": {"Work/Projects.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"name","name":"Name","type":"text"},{"id":"links","name":"links","type":"relation","relation":{"database":"Work/Milestones.base","key":"id"}},{"id":"first","name":"first","type":"rollup","rollup":{"relation":"links","field":"due","total":"min"}},{"id":"last","name":"last","type":"rollup","rollup":{"relation":"links","field":"due","total":"max"}}],"rows":[{"id":"p1","cells":{"id":"p1","name":"Website","links":"m1 m2"}}]},"Work/Milestones.base/data.csv":"milestones"},
+      "results": {"Work/Projects.base/data.csv":[{"first":"2026-11-30","last":"2026-12-04"}]}
+    },
+    {
+      "name": "nothing linked",
+      "databases": {"Work/Projects.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"name","name":"Name","type":"text"},{"id":"links","name":"links","type":"relation","relation":{"database":"Work/Milestones.base","key":"id"}},{"id":"n","name":"n","type":"rollup","rollup":{"relation":"links","total":"count"}},{"id":"sum","name":"sum","type":"rollup","rollup":{"relation":"links","field":"cost","total":"sum"}},{"id":"avg","name":"avg","type":"rollup","rollup":{"relation":"links","field":"cost","total":"average"}},{"id":"min","name":"min","type":"rollup","rollup":{"relation":"links","field":"cost","total":"min"}},{"id":"max","name":"max","type":"rollup","rollup":{"relation":"links","field":"cost","total":"max"}}],"rows":[{"id":"p1","cells":{"id":"p1","name":"Website","links":""}}]},"Work/Milestones.base/data.csv":"milestones"},
+      "results": {"Work/Projects.base/data.csv":[{"n":"0","sum":"0","avg":"","min":"","max":""}]}
+    },
+    {
+      "name": "linked rows with nothing to add up",
+      "databases": {"Work/Projects.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"name","name":"Name","type":"text"},{"id":"links","name":"links","type":"relation","relation":{"database":"Work/Milestones.base","key":"id"}},{"id":"n","name":"n","type":"rollup","rollup":{"relation":"links","total":"count"}},{"id":"sum","name":"sum","type":"rollup","rollup":{"relation":"links","field":"cost","total":"sum"}},{"id":"avg","name":"avg","type":"rollup","rollup":{"relation":"links","field":"cost","total":"average"}},{"id":"min","name":"min","type":"rollup","rollup":{"relation":"links","field":"cost","total":"min"}},{"id":"max","name":"max","type":"rollup","rollup":{"relation":"links","field":"cost","total":"max"}}],"rows":[{"id":"p1","cells":{"id":"p1","name":"Website","links":"m3"}}]},"Work/Milestones.base/data.csv":"milestones"},
+      "results": {"Work/Projects.base/data.csv":[{"n":"1","sum":"0","avg":"","min":"","max":""}]}
+    },
+    {
+      "name": "an empty cell is left out of the average",
+      "databases": {"Work/Projects.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"name","name":"Name","type":"text"},{"id":"links","name":"links","type":"relation","relation":{"database":"Work/Milestones.base","key":"id"}},{"id":"avg","name":"avg","type":"rollup","rollup":{"relation":"links","field":"cost","total":"average"}}],"rows":[{"id":"p1","cells":{"id":"p1","name":"Website","links":"m1 m3"}}]},"Work/Milestones.base/data.csv":"milestones"},
+      "results": {"Work/Projects.base/data.csv":[{"avg":"1200"}]}
+    },
+    {
+      "name": "text is skipped, and plain numbers in a text column count",
+      "databases": {"Work/Projects.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"name","name":"Name","type":"text"},{"id":"links","name":"links","type":"relation","relation":{"database":"Work/Milestones.base","key":"id"}},{"id":"sum","name":"sum","type":"rollup","rollup":{"relation":"links","field":"note","total":"sum"}}],"rows":[{"id":"p1","cells":{"id":"p1","name":"Website","links":"m1 m2 Q3%2C%20draft m5"}}]},"Work/Milestones.base/data.csv":"milestones"},
+      "results": {"Work/Projects.base/data.csv":[{"sum":"49"}]}
+    },
+    {
+      "name": "text in a date column is skipped",
+      "databases": {"Work/Projects.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"name","name":"Name","type":"text"},{"id":"links","name":"links","type":"relation","relation":{"database":"Work/Milestones.base","key":"id"}},{"id":"last","name":"last","type":"rollup","rollup":{"relation":"links","field":"due","total":"max"}}],"rows":[{"id":"p1","cells":{"id":"p1","name":"Website","links":"m1 m5"}}]},"Work/Milestones.base/data.csv":"milestones"},
+      "results": {"Work/Projects.base/data.csv":[{"last":"2026-12-04"}]}
+    },
+    {
+      "name": "a checkbox is no number",
+      "databases": {"Work/Projects.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"name","name":"Name","type":"text"},{"id":"links","name":"links","type":"relation","relation":{"database":"Work/Milestones.base","key":"id"}},{"id":"sum","name":"sum","type":"rollup","rollup":{"relation":"links","field":"ok","total":"sum"}}],"rows":[{"id":"p1","cells":{"id":"p1","name":"Website","links":"m1 m3"}}]},"Work/Milestones.base/data.csv":"milestones"},
+      "results": {"Work/Projects.base/data.csv":[{"sum":"0"}]}
+    },
+    {
+      "name": "no tail from binary fractions",
+      "databases": {"Work/Projects.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"name","name":"Name","type":"text"},{"id":"links","name":"links","type":"relation","relation":{"database":"Work/Milestones.base","key":"id"}},{"id":"sum","name":"sum","type":"rollup","rollup":{"relation":"links","field":"cost","total":"sum"}}],"rows":[{"id":"p1","cells":{"id":"p1","name":"Website","links":"Q3%2C%20draft m5"}}]},"Work/Milestones.base/data.csv":"milestones"},
+      "results": {"Work/Projects.base/data.csv":[{"sum":"0.3"}]}
+    },
+    {
+      "name": "an id with a comma and a space in it",
+      "databases": {"Work/Projects.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"name","name":"Name","type":"text"},{"id":"links","name":"links","type":"relation","relation":{"database":"Work/Milestones.base","key":"id"}},{"id":"n","name":"n","type":"rollup","rollup":{"relation":"links","total":"count"}},{"id":"sum","name":"sum","type":"rollup","rollup":{"relation":"links","field":"cost","total":"sum"}}],"rows":[{"id":"p1","cells":{"id":"p1","name":"Website","links":"Q3%2C%20draft"}}]},"Work/Milestones.base/data.csv":"milestones"},
+      "results": {"Work/Projects.base/data.csv":[{"n":"1","sum":"0.1"}]}
+    },
+    {
+      "name": "a row named twice counts once",
+      "databases": {"Work/Projects.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"name","name":"Name","type":"text"},{"id":"links","name":"links","type":"relation","relation":{"database":"Work/Milestones.base","key":"id"}},{"id":"n","name":"n","type":"rollup","rollup":{"relation":"links","total":"count"}},{"id":"sum","name":"sum","type":"rollup","rollup":{"relation":"links","field":"cost","total":"sum"}}],"rows":[{"id":"p1","cells":{"id":"p1","name":"Website","links":"m1 m1, m2"}}]},"Work/Milestones.base/data.csv":"milestones"},
+      "results": {"Work/Projects.base/data.csv":[{"n":"2","sum":"5400.5"}]}
+    },
+    {
+      "name": "a row that is gone counts for nothing",
+      "databases": {"Work/Projects.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"name","name":"Name","type":"text"},{"id":"links","name":"links","type":"relation","relation":{"database":"Work/Milestones.base","key":"id"}},{"id":"n","name":"n","type":"rollup","rollup":{"relation":"links","total":"count"}},{"id":"sum","name":"sum","type":"rollup","rollup":{"relation":"links","field":"cost","total":"sum"}}],"rows":[{"id":"p1","cells":{"id":"p1","name":"Website","links":"m1 gone"}}]},"Work/Milestones.base/data.csv":"milestones"},
+      "results": {"Work/Projects.base/data.csv":[{"n":"1","sum":"1200"}]}
+    },
+    {
+      "name": "formulas in the linked database are worked out, not read",
+      "databases": {"Work/Projects.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"name","name":"Name","type":"text"},{"id":"links","name":"links","type":"relation","relation":{"database":"Work/Milestones.base","key":"id"}},{"id":"sum","name":"sum","type":"rollup","rollup":{"relation":"links","field":"net","total":"sum"}}],"rows":[{"id":"p1","cells":{"id":"p1","name":"Website","links":"m1 m2"}}]},"Work/Milestones.base/data.csv":"milestones"},
+      "results": {"Work/Projects.base/data.csv":[{"sum":"10801"}]}
+    },
+    {
+      "name": "an error in a linked cell is the answer",
+      "databases": {"Work/Projects.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"name","name":"Name","type":"text"},{"id":"links","name":"links","type":"relation","relation":{"database":"Work/Milestones.base","key":"id"}},{"id":"sum","name":"sum","type":"rollup","rollup":{"relation":"links","field":"bad","total":"sum"}},{"id":"n","name":"n","type":"rollup","rollup":{"relation":"links","total":"count"}}],"rows":[{"id":"p1","cells":{"id":"p1","name":"Website","links":"m1 m3"}}]},"Work/Milestones.base/data.csv":"milestones"},
+      "results": {"Work/Projects.base/data.csv":[{"sum":"#DIV/0!","n":"2"}]}
+    },
+    {
+      "name": "a formula reads a total like any cell",
+      "databases": {"Work/Projects.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"name","name":"Name","type":"text"},{"id":"links","name":"links","type":"relation","relation":{"database":"Work/Milestones.base","key":"id"}},{"id":"sum","name":"sum","type":"rollup","rollup":{"relation":"links","field":"cost","total":"sum"}},{"id":"last","name":"last","type":"rollup","rollup":{"relation":"links","field":"due","total":"max"}},{"id":"left","name":"left","type":"number","formula":"=10000-{@sum}"},{"id":"after","name":"after","type":"date","formula":"={@last}+1"}],"rows":[{"id":"p1","cells":{"id":"p1","name":"Website","links":"m1 m2"}}]},"Work/Milestones.base/data.csv":"milestones"},
+      "results": {"Work/Projects.base/data.csv":[{"sum":"5400.5","left":"4599.5","after":"2026-12-05"}]}
+    },
+    {
+      "name": "a field that is gone",
+      "databases": {"Work/Projects.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"name","name":"Name","type":"text"},{"id":"links","name":"links","type":"relation","relation":{"database":"Work/Milestones.base","key":"id"}},{"id":"sum","name":"sum","type":"rollup","rollup":{"relation":"links","field":"nope","total":"sum"}},{"id":"avg","name":"avg","type":"rollup","rollup":{"relation":"links","total":"average"}}],"rows":[{"id":"p1","cells":{"id":"p1","name":"Website","links":"m1"}}]},"Work/Milestones.base/data.csv":"milestones"},
+      "results": {"Work/Projects.base/data.csv":[{"sum":"#REF!","avg":"#REF!"}]}
+    },
+    {
+      "name": "a link field that is gone, or is no link",
+      "databases": {"Work/Projects.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"name","name":"Name","type":"text"},{"id":"links","name":"links","type":"relation","relation":{"database":"Work/Milestones.base","key":"id"}},{"id":"a","name":"a","type":"rollup","rollup":{"relation":"nope","total":"count"}},{"id":"b","name":"b","type":"rollup","rollup":{"relation":"name","total":"count"}}],"rows":[{"id":"p1","cells":{"id":"p1","name":"Website","links":"m1"}}]},"Work/Milestones.base/data.csv":"milestones"},
+      "results": {"Work/Projects.base/data.csv":[{"a":"#REF!","b":"#REF!"}]}
+    },
+    {
+      "name": "a total this build does not know",
+      "databases": {"Work/Projects.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"name","name":"Name","type":"text"},{"id":"links","name":"links","type":"relation","relation":{"database":"Work/Milestones.base","key":"id"}},{"id":"x","name":"x","type":"rollup","rollup":{"relation":"links","total":"median","field":"cost"}},{"id":"y","name":"y","type":"rollup"}],"rows":[{"id":"p1","cells":{"id":"p1","name":"Website","links":"m1"}}]},"Work/Milestones.base/data.csv":"milestones"},
+      "results": {"Work/Projects.base/data.csv":[{"x":"#REF!","y":"#REF!"}]}
+    },
+    {
+      "name": "a linked database that is gone",
+      "databases": {"Work/Projects.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"name","name":"Name","type":"text"},{"id":"links","name":"links","type":"relation","relation":{"database":"Work/Milestones.base","key":"id"}},{"id":"sum","name":"sum","type":"rollup","rollup":{"relation":"links","field":"cost","total":"sum"}},{"id":"n","name":"n","type":"rollup","rollup":{"relation":"links","total":"count"}},{"id":"twice","name":"twice","type":"number","formula":"={@sum}*2"}],"rows":[{"id":"p1","cells":{"id":"p1","name":"Website","links":"m1","sum":"1200","n":"1"}}]}},
+      "results": {"Work/Projects.base/data.csv":[{"sum":"#REF!","n":"#REF!","twice":"#REF!"}]},
+      "missing": ["Work/Milestones.base/data.csv"]
+    },
+    {
+      "name": "a linked database that cannot be read keeps its last results",
+      "databases": {"Work/Projects.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"name","name":"Name","type":"text"},{"id":"links","name":"links","type":"relation","relation":{"database":"Work/Milestones.base","key":"id"}},{"id":"sum","name":"sum","type":"rollup","rollup":{"relation":"links","field":"cost","total":"sum"}},{"id":"last","name":"last","type":"rollup","rollup":{"relation":"links","field":"due","total":"max"}},{"id":"err","name":"err","type":"rollup","rollup":{"relation":"links","field":"bad","total":"sum"}},{"id":"twice","name":"twice","type":"number","formula":"={@sum}*2"},{"id":"after","name":"after","type":"date","formula":"={@last}+1"},{"id":"broken","name":"broken","type":"number","formula":"={@err}+1"}],"rows":[{"id":"p1","cells":{"id":"p1","name":"Website","links":"m1","sum":"1200","last":"2026-12-04","err":"#DIV/0!"}}]}},
+      "results": {"Work/Projects.base/data.csv":[{"sum":"1200","last":"2026-12-04","err":"#DIV/0!","twice":"2400","after":"2026-12-05","broken":"#DIV/0!"}]}
+    },
+    {
+      "name": "totals of totals, through three databases",
+      "databases": {"Projects.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"name","name":"name","type":"text"},{"id":"ms","name":"ms","type":"relation","relation":{"database":"Milestones.base","key":"id"}},{"id":"hours","name":"hours","type":"rollup","rollup":{"relation":"ms","field":"hours","total":"sum"}}],"rows":[{"id":"p1","cells":{"id":"p1","name":"Website","ms":"a b"}}]},"Milestones.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"name","name":"name","type":"text"},{"id":"ts","name":"ts","type":"relation","relation":{"database":"Tasks.base","key":"id"}},{"id":"hours","name":"hours","type":"rollup","rollup":{"relation":"ts","field":"h","total":"sum"}}],"rows":[{"id":"a","cells":{"id":"a","name":"A","ts":"t1 t2"}},{"id":"b","cells":{"id":"b","name":"B","ts":"t3"}}]},"Tasks.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"name","name":"name","type":"text"},{"id":"h","name":"h","type":"number"}],"rows":[{"id":"t1","cells":{"id":"t1","name":"1","h":"1"}},{"id":"t2","cells":{"id":"t2","name":"2","h":"2"}},{"id":"t3","cells":{"id":"t3","name":"3","h":"4"}}]}},
+      "results": {"Projects.base/data.csv":[{"hours":"7"}],"Milestones.base/data.csv":[{"hours":"3"},{"hours":"4"}]}
+    },
+    {
+      "name": "a database that links to itself",
+      "databases": {"Tasks.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"name","name":"name","type":"text"},{"id":"own","name":"own","type":"number"},{"id":"subs","name":"subs","type":"relation","relation":{"database":"Tasks.base","key":"id"}},{"id":"below","name":"below","type":"rollup","rollup":{"relation":"subs","field":"all","total":"sum"}},{"id":"all","name":"all","type":"number","formula":"={@own}+{@below}"}],"rows":[{"id":"t1","cells":{"id":"t1","name":"Site","own":"1","subs":"t2 t3"}},{"id":"t2","cells":{"id":"t2","name":"Copy","own":"2","subs":"t4"}},{"id":"t3","cells":{"id":"t3","name":"Art","own":"3","subs":""}},{"id":"t4","cells":{"id":"t4","name":"Edit","own":"4","subs":""}}]}},
+      "results": {"Tasks.base/data.csv":[{"below":"9","all":"10"},{"below":"4","all":"6"},{"below":"0","all":"3"},{"below":"0","all":"4"}]}
+    },
+    {
+      "name": "a row that totals itself, and one that does not",
+      "databases": {"Tasks.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"name","name":"name","type":"text"},{"id":"subs","name":"subs","type":"relation","relation":{"database":"Tasks.base","key":"id"}},{"id":"below","name":"below","type":"rollup","rollup":{"relation":"subs","field":"below","total":"sum"}},{"id":"n","name":"n","type":"rollup","rollup":{"relation":"subs","total":"count"}}],"rows":[{"id":"t1","cells":{"id":"t1","name":"1","subs":"t1"}},{"id":"t2","cells":{"id":"t2","name":"2","subs":""}}]}},
+      "results": {"Tasks.base/data.csv":[{"below":"#CIRC!","n":"1"},{"below":"0","n":"0"}]}
+    },
+    {
+      "name": "a circle through two databases",
+      "databases": {"Projects.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"name","name":"name","type":"text"},{"id":"ms","name":"ms","type":"relation","relation":{"database":"Milestones.base","key":"id"}},{"id":"x","name":"x","type":"rollup","rollup":{"relation":"ms","field":"x","total":"sum"}}],"rows":[{"id":"p1","cells":{"id":"p1","name":"P","ms":"m1"}},{"id":"p2","cells":{"id":"p2","name":"Q","ms":"m2"}}]},"Milestones.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"name","name":"name","type":"text"},{"id":"ps","name":"ps","type":"relation","relation":{"database":"Projects.base","key":"id"}},{"id":"x","name":"x","type":"rollup","rollup":{"relation":"ps","field":"x","total":"sum"}}],"rows":[{"id":"m1","cells":{"id":"m1","name":"M","ps":"p1"}},{"id":"m2","cells":{"id":"m2","name":"N","ps":""}}]}},
+      "results": {"Projects.base/data.csv":[{"x":"#CIRC!"},{"x":"0"}],"Milestones.base/data.csv":[{"x":"#CIRC!"},{"x":"0"}]}
+    },
+    {
+      "name": "two rows with one id: the first is the one linked to",
+      "databases": {"Projects.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"name","name":"name","type":"text"},{"id":"ms","name":"ms","type":"relation","relation":{"database":"Milestones.base","key":"id"}},{"id":"n","name":"n","type":"rollup","rollup":{"relation":"ms","total":"count"}},{"id":"x","name":"x","type":"rollup","rollup":{"relation":"ms","field":"c","total":"sum"}}],"rows":[{"id":"p1","cells":{"id":"p1","name":"P","ms":"m1"}}]},"Milestones.base/data.csv":{"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text"},{"id":"name","name":"name","type":"text"},{"id":"c","name":"c","type":"number"}],"rows":[{"id":"m1","cells":{"id":"m1","name":"M","c":"1"}},{"id":"m1","cells":{"id":"m1","name":"M copied","c":"10"}}]}},
+      "results": {"Projects.base/data.csv":[{"n":"1","x":"1"}]}
+    }
+  ]
+}

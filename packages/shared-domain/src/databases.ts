@@ -6,6 +6,8 @@ export type {
   DbCellFormat,
   DbNumberFormat,
   DbTotal,
+  DbRelation,
+  DbRollup,
   FilterOp,
   FilterRule,
   FilterConjunction,

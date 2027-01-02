@@ -20,6 +20,16 @@ import {
   setCell
 } from '@shared/database-records'
 import { recalcDatabase } from '@shared/database-formulas'
+import {
+  linkCellFor,
+  linkedCsvPath,
+  linkedDatabasesFrom,
+  linkedRecords,
+  loadLinkedDatabases,
+  recordsMeant,
+  splitRecordLinks,
+  type LinkedDatabases
+} from '@shared/database-relations'
 import { splitMultiSelect } from '@shared/database-transforms'
 import { parseFrontmatter } from '@shared/template-files'
 import { formDirFromCsvPath, type DatabaseDoc, type DbField, type DbRow } from '@shared/databases'
@@ -49,13 +59,26 @@ async function resolveDatabase(
   throw new Error(`No database matches "${ref}". Databases in this vault: ${available}`)
 }
 
+/** A database, and what its links reach: `links(doc)` names the records it links
+ *  to and works out its totals, for the doc as it stands after a change too. */
+async function openLinked(
+  ops: DatabaseOps,
+  csvPath: string
+): Promise<{ doc: DatabaseDoc; links: (doc: DatabaseDoc) => LinkedDatabases }> {
+  const doc = await ops.openDatabase(csvPath)
+  const loaded = await loadLinkedDatabases(doc, (linked) => ops.openDatabase(linked))
+  const links = (current: DatabaseDoc): LinkedDatabases =>
+    linkedDatabasesFrom({ ...loaded, [doc.path]: current })
+  return { doc: recalcDatabase(doc, new Date(), links(doc)), links }
+}
+
 /** Resolve a row by id, or by its title-field value when that is unambiguous. */
-function resolveRow(doc: DatabaseDoc, ref: string | undefined): DbRow {
+function resolveRow(doc: DatabaseDoc, ref: string | undefined, links: LinkedDatabases): DbRow {
   if (!ref) throw new Error('Name the row: an id from `zn base rows`, or its title value.')
   const byId = doc.rows.find((r) => r.id === ref)
   if (byId) return byId
   const needle = ref.trim().toLowerCase()
-  const byTitle = doc.rows.filter((r) => recordTitle(doc, r).trim().toLowerCase() === needle)
+  const byTitle = doc.rows.filter((r) => recordTitle(doc, r, links).trim().toLowerCase() === needle)
   if (byTitle.length === 1) return byTitle[0]
   if (byTitle.length > 1) {
     throw new Error(
@@ -84,18 +107,36 @@ function parseAssignments(args: ParsedArgs): { name: string; value: string }[] {
   })
 }
 
+/** What a Record links cell stores for typed text: one record's id or title, or
+ *  several of them, comma-separated (ids as the cell holds them, too). */
+function linkCell(field: DbField, value: string, links: LinkedDatabases): string {
+  const text = value.trim()
+  if (!text) return ''
+  const csvPath = linkedCsvPath(field)
+  const target = csvPath ? links(csvPath) : undefined
+  const ids = splitRecordLinks(text)
+  const known = target && target !== 'missing' ? target : null
+  if (known && ids.every((id) => known.rows.some((row) => row.id === id))) return linkCellFor(field, ids, links)
+  // The whole text before its parts: a title may hold a comma.
+  const whole = !text.includes(',') || (known !== null && recordsMeant(known, text, links).length > 0)
+  return linkCellFor(field, whole ? [text] : text.split(',').map((part) => part.trim()).filter(Boolean), links)
+}
+
 /** Apply assignments with the grid's semantics: select values mint options
  *  (schema write), everything else is a plain cell write. */
 function applyAssignments(
   doc: DatabaseDoc,
   rowId: string,
-  assignments: { name: string; value: string }[]
+  assignments: { name: string; value: string }[],
+  links: LinkedDatabases
 ): { doc: DatabaseDoc; schemaChanged: boolean } {
   let next = doc
-  let schemaChanged = false
+  // A linked database found where it was moved to is recorded with the change.
+  let schemaChanged = !!doc.linksMoved
   for (const { name, value } of assignments) {
     const field = fieldByName(next, name)
     if (field.id === next.idFieldId) throw new Error('The id field cannot be set.')
+    if (field.type === 'rollup') throw new Error(`${field.name} is a linked total. It works itself out and cannot be set.`)
     if (field.type === 'select' || field.type === 'multiSelect') {
       const values = field.type === 'multiSelect' ? splitMultiSelect(value) : value ? [value] : []
       for (const v of values) {
@@ -105,7 +146,7 @@ function applyAssignments(
       }
     }
     const before = next
-    next = setCell(next, rowId, field.id, value)
+    next = setCell(next, rowId, field.id, field.type === 'relation' ? linkCell(field, value, links) : value)
     // A value typed over a formula takes its place, which the schema records.
     if (formulaReplaced(before, next)) schemaChanged = true
   }
@@ -132,29 +173,46 @@ async function persist(
 
 /** Re-mirror a row's properties into its page's frontmatter, keeping the
  *  body — exactly what the app does when it opens a record page. */
-async function remirrorPage(vault: VaultBackend, doc: DatabaseDoc, row: DbRow): Promise<string | null> {
+async function remirrorPage(
+  vault: VaultBackend,
+  doc: DatabaseDoc,
+  row: DbRow,
+  links: LinkedDatabases
+): Promise<string | null> {
   const pagePath = doc.pages?.[row.id]
   if (!pagePath) return null
   try {
     const note = await vault.readNote(pagePath)
     const { body } = parseFrontmatter(note.body)
-    await vault.writeNote(pagePath, composePageBody(doc, row, body))
+    await vault.writeNote(pagePath, composePageBody(doc, row, body, links))
     return pagePath
   } catch {
     return null // page vanished; the app recreates it on next open
   }
 }
 
-function rowView(doc: DatabaseDoc, row: DbRow): Record<string, unknown> {
+/** A cell as it reads: Record links by title, or by id where a record is gone. */
+function cellText(field: DbField, row: DbRow, links: LinkedDatabases): string {
+  const cell = row.cells[field.id] ?? ''
+  return field.type === 'relation'
+    ? linkedRecords(field, cell, links).map(({ id, title }) => title ?? id).join(', ')
+    : cell
+}
+
+function rowView(doc: DatabaseDoc, row: DbRow, links: LinkedDatabases): Record<string, unknown> {
   const cells: Record<string, string> = {}
+  // For a script: a title may change, or hold a comma.
+  const linkIds: Record<string, string[]> = {}
   for (const f of doc.fields) {
     if (f.id === doc.idFieldId) continue
-    cells[f.name] = row.cells[f.id] ?? ''
+    cells[f.name] = cellText(f, row, links)
+    if (f.type === 'relation') linkIds[f.name] = splitRecordLinks(row.cells[f.id] ?? '')
   }
   return {
     id: row.id,
-    title: recordTitle(doc, row),
+    title: recordTitle(doc, row, links),
     cells,
+    ...(Object.keys(linkIds).length > 0 ? { links: linkIds } : {}),
     ...(doc.pages?.[row.id] ? { page: doc.pages[row.id] } : {})
   }
 }
@@ -192,9 +250,10 @@ export async function cmdBaseCreate(vault: VaultBackend, args: ParsedArgs): Prom
 export async function cmdBaseRows(vault: VaultBackend, args: ParsedArgs): Promise<void> {
   const ops = vault.databaseOps()
   const { path: csvPath } = await resolveDatabase(ops, args.positionals[0])
-  const doc = await ops.openDatabase(csvPath)
+  const { doc, links } = await openLinked(ops, csvPath)
+  const reach = links(doc)
   if (getBool(args, 'json')) {
-    emitJson(doc.rows.map((r) => rowView(doc, r)))
+    emitJson(doc.rows.map((r) => rowView(doc, r, reach)))
     return
   }
   if (doc.rows.length === 0) {
@@ -205,20 +264,20 @@ export async function cmdBaseRows(vault: VaultBackend, args: ParsedArgs): Promis
     const extras = doc.fields
       .filter((f) => f.id !== doc.idFieldId)
       .slice(1)
-      .map((f) => ({ f, v: (row.cells[f.id] ?? '').trim() }))
+      .map((f) => ({ f, v: cellText(f, row, reach).trim() }))
       .filter(({ v }) => v)
       .map(({ f, v }) => `${f.name}=${v}`)
       .join('  ')
-    emitLine(`${row.id}\t${recordTitle(doc, row)}${extras ? `\t${truncate(extras, 100)}` : ''}`)
+    emitLine(`${row.id}\t${recordTitle(doc, row, reach)}${extras ? `\t${truncate(extras, 100)}` : ''}`)
   }
 }
 
 export async function cmdBaseGet(vault: VaultBackend, args: ParsedArgs): Promise<void> {
   const ops = vault.databaseOps()
   const { path: csvPath } = await resolveDatabase(ops, args.positionals[0])
-  const doc = await ops.openDatabase(csvPath)
-  const row = resolveRow(doc, args.positionals[1])
-  const view = rowView(doc, row)
+  const { doc, links } = await openLinked(ops, csvPath)
+  const row = resolveRow(doc, args.positionals[1], links(doc))
+  const view = rowView(doc, row, links(doc))
   if (getBool(args, 'json')) {
     emitJson(view)
     return
@@ -247,20 +306,20 @@ export async function cmdBaseAdd(vault: VaultBackend, args: ParsedArgs): Promise
   // As + Row does in the grid: when the view the database opens on shows
   // picked rows, the new row joins them, or it would be missing from that
   // view the next time the database is opened. Other views keep their picks.
-  const opened = await ops.openDatabase(csvPath)
+  const { doc: opened, links } = await openLinked(ops, csvPath)
   const added = addRowInView(opened, opened.activeViewId)
   const pickedIn = added.picksChanged ? opened.views.find((v) => v.id === opened.activeViewId)?.name ?? null : null
   const row = added.doc.rows.find((r) => r.id === added.rowId)!
-  const applied = applyAssignments(added.doc, row.id, assignments)
+  const applied = applyAssignments(added.doc, row.id, assignments, links(added.doc))
   // A page written below mirrors the row, its formulas' results included.
-  let doc = recalcDatabase(applied.doc)
+  let doc = recalcDatabase(applied.doc, new Date(), links(applied.doc))
   let schemaChanged = applied.schemaChanged || added.picksChanged
 
   let pagePath: string | null = null
   if (wantPage) {
     const current = doc.rows.find((r) => r.id === row.id)!
-    const title = recordTitle(doc, current)
-    const pageBody = composePageBody(doc, current, `# ${title}\n\n${body ? `${body}\n` : ''}`)
+    const title = recordTitle(doc, current, links(doc))
+    const pageBody = composePageBody(doc, current, `# ${title}\n\n${body ? `${body}\n` : ''}`, links(doc))
     pagePath = await ops.createRecordPage(csvPath, title, pageBody)
     doc = { ...doc, pages: { ...(doc.pages ?? {}), [row.id]: pagePath } }
     schemaChanged = true // the pages map lives in the sidecar
@@ -271,12 +330,12 @@ export async function cmdBaseAdd(vault: VaultBackend, args: ParsedArgs): Promise
   if (getBool(args, 'json')) {
     emitJson({
       ok: true,
-      ...rowView({ ...doc, pages: pagePath ? { [row.id]: pagePath } : doc.pages }, finalRow),
+      ...rowView({ ...doc, pages: pagePath ? { [row.id]: pagePath } : doc.pages }, finalRow, links(doc)),
       ...(pickedIn !== null ? { pickedInView: pickedIn } : {})
     })
     return
   }
-  emitOk(`Added ${recordTitle(doc, finalRow)} (${row.id})`)
+  emitOk(`Added ${recordTitle(doc, finalRow, links(doc))} (${row.id})`)
   if (pickedIn !== null) emitLine(`  added to the picked rows of the ${pickedIn} view`)
   if (pagePath) emitLine(`  page: ${pagePath}`)
 }
@@ -284,24 +343,25 @@ export async function cmdBaseAdd(vault: VaultBackend, args: ParsedArgs): Promise
 export async function cmdBaseSet(vault: VaultBackend, args: ParsedArgs): Promise<void> {
   const ops = vault.databaseOps()
   const { path: csvPath } = await resolveDatabase(ops, args.positionals[0])
-  let doc = await ops.openDatabase(csvPath)
-  const row = resolveRow(doc, args.positionals[1])
+  const { doc: opened, links } = await openLinked(ops, csvPath)
+  const row = resolveRow(opened, args.positionals[1], links(opened))
   const assignments = parseAssignments(args)
   if (assignments.length === 0) throw new Error('zn base set requires --set Field=Value.')
 
-  const applied = applyAssignments(doc, row.id, assignments)
-  doc = await persist(ops, csvPath, applied.doc, applied.schemaChanged)
+  const applied = applyAssignments(opened, row.id, assignments, links(opened))
+  const worked = recalcDatabase(applied.doc, new Date(), links(applied.doc))
+  const doc = await persist(ops, csvPath, worked, applied.schemaChanged)
   const finalRow = doc.rows.find((r) => r.id === row.id)!
-  const page = await remirrorPage(vault, doc, finalRow)
+  const page = await remirrorPage(vault, doc, finalRow, links(doc))
 
   if (getBool(args, 'json')) {
-    emitJson({ ok: true, ...rowView(doc, finalRow), ...(page ? { page } : {}) })
+    emitJson({ ok: true, ...rowView(doc, finalRow, links(doc)), ...(page ? { page } : {}) })
     return
   }
-  emitOk(`Updated ${recordTitle(doc, finalRow)} (${finalRow.id})`)
+  emitOk(`Updated ${recordTitle(doc, finalRow, links(doc))} (${finalRow.id})`)
   for (const { name } of assignments) {
     const field = fieldByName(doc, name)
-    emitLine(`  ${field.name}: ${finalRow.cells[field.id] ?? ''}`)
+    emitLine(`  ${field.name}: ${cellText(field, finalRow, links(doc))}`)
   }
   if (page) emitLine(`  page re-mirrored: ${page}`)
 }

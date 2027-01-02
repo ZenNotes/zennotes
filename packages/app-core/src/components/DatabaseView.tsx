@@ -53,7 +53,9 @@ export function DatabaseView({
   isActive?: boolean
 }): JSX.Element {
   const csvPath = csvPathFromDatabaseTab(tabPath)
-  const doc = useStore((s) => (csvPath ? s.databases[csvPath] : undefined))
+  const held = useStore((s) => (csvPath ? s.databases[csvPath] : undefined))
+  // Read for a database that links here, its own links still unread.
+  const doc = held?.linkedOnly ? undefined : held
   const vault = useStore(s => s.vault)
   const locked = useSyncExternalStore(subscribeNoteEditingLocks, () => isNoteEditingLocked(vault, csvPath))
   const deletingRows = useStore((s) => !!(csvPath && s.databasesDeletingRows[csvPath]))

@@ -9,7 +9,9 @@ import type {
   FilterOp,
   FilterRule
 } from '@shared/databases'
+import type { LinkedDatabases } from '@shared/database-relations'
 import { updateView } from '../lib/database-cells'
+import { totalsDates, useLinkedDatabases } from '../lib/database-relations'
 import { useStore } from '../store'
 import { IconButton } from './ui/Button'
 import { CloseIcon, PlusIcon } from './icons'
@@ -40,7 +42,10 @@ export const OPS_FOR_TYPE: Record<FieldType, FilterOp[]> = {
   checkbox: ['checked', 'unchecked'],
   // Note-link cells hold raw `[[target]]` text; contains is the useful op.
   note: ['contains', 'notContains', 'isEmpty', 'isNotEmpty'],
-  noteMulti: ['contains', 'notContains', 'isEmpty', 'isNotEmpty']
+  noteMulti: ['contains', 'notContains', 'isEmpty', 'isNotEmpty'],
+  // By the titles of the linked records, as the cells show them.
+  relation: ['contains', 'notContains', 'isEmpty', 'isNotEmpty'],
+  rollup: ['is', 'isNot', 'gt', 'lt', 'isEmpty', 'isNotEmpty']
 }
 
 /** Operators that take no value input. */
@@ -49,21 +54,28 @@ const VALUELESS: ReadonlySet<FilterOp> = new Set(['isEmpty', 'isNotEmpty', 'chec
 const PANEL_WIDTH = 360
 const CONTROL = 'rounded-md border border-paper-300 bg-paper-50 px-2 py-1 text-xs text-ink-900 outline-none focus:border-accent'
 
-function opsFor(field: DbField | undefined): FilterOp[] {
+/** What a field's cells are compared as: a total may answer with dates. */
+function comparedAs(field: DbField | undefined, doc: DatabaseDoc, links: LinkedDatabases): FieldType | undefined {
+  return field?.type === 'rollup' && totalsDates(doc, field, links) ? 'date' : field?.type
+}
+
+function opsFor(type: FieldType | undefined): FilterOp[] {
   // Text ops for a type this build doesn't know (a schema written by a newer
   // version): the cell renders as text, so the filter should behave the same
   // instead of throwing on the missing entry.
-  return field ? OPS_FOR_TYPE[field.type] ?? OPS_FOR_TYPE.text : ['is']
+  return type ? OPS_FOR_TYPE[type] ?? OPS_FOR_TYPE.text : ['is']
 }
 
 /** A value input that adapts to the field type: a dropdown of options for
  *  select/multiSelect, a date/number/text input otherwise. */
 function FilterValueInput({
   field,
+  type: compared,
   value,
   onChange
 }: {
   field: DbField | undefined
+  type: FieldType | undefined
   value: string
   onChange: (v: string) => void
 }): JSX.Element {
@@ -84,7 +96,7 @@ function FilterValueInput({
       </select>
     )
   }
-  const type = field?.type === 'number' ? 'number' : field?.type === 'date' ? 'date' : 'text'
+  const type = compared === 'number' || compared === 'rollup' ? 'number' : compared === 'date' ? 'date' : 'text'
   return (
     <input
       type={type}
@@ -121,6 +133,7 @@ export function DatabaseFilterMenu({
   ignoreRef?: RefObject<HTMLElement>
 }): JSX.Element {
   const updateDatabaseSchema = useStore((s) => s.updateDatabaseSchema)
+  const links = useLinkedDatabases(doc)
   const panelRef = useRef<HTMLDivElement>(null)
   const filters = view.filters ?? []
   const conjunction: FilterConjunction = view.filterConjunction ?? 'and'
@@ -163,7 +176,7 @@ export function DatabaseFilterMenu({
   const addFilter = (): void => {
     const field = fields[0]
     if (!field) return
-    const op = opsFor(field)[0]
+    const op = opsFor(comparedAs(field, doc, links))[0]
     const rule: FilterRule = VALUELESS.has(op)
       ? { fieldId: field.id, op }
       : { fieldId: field.id, op, value: '' }
@@ -171,7 +184,7 @@ export function DatabaseFilterMenu({
   }
   const changeField = (i: number, fieldId: string): void => {
     const field = fields.find((f) => f.id === fieldId)
-    const ops = opsFor(field)
+    const ops = opsFor(comparedAs(field, doc, links))
     // Keep the current operator if the new type supports it, else fall back.
     const op = ops.includes(filters[i].op) ? filters[i].op : ops[0]
     patchAt(i, { fieldId, op, value: VALUELESS.has(op) ? undefined : (filters[i].value ?? '') })
@@ -215,7 +228,8 @@ export function DatabaseFilterMenu({
       <div className="flex flex-col gap-1.5">
         {filters.map((f, i) => {
           const field = fields.find((x) => x.id === f.fieldId)
-          const ops = opsFor(field)
+          const type = comparedAs(field, doc, links)
+          const ops = opsFor(type)
           return (
             <div key={i} className="flex items-center gap-1.5">
               <select
@@ -245,6 +259,7 @@ export function DatabaseFilterMenu({
               {!VALUELESS.has(f.op) && (
                 <FilterValueInput
                   field={field}
+                  type={type}
                   value={f.value ?? ''}
                   onChange={(v) => patchAt(i, { value: v })}
                 />

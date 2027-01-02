@@ -139,3 +139,12 @@ ZenNotes/tui runs `page` and `links` in `internal/database/aliases_contract_test
 The server and the desktop keep what they read in one file,
 `.zennotes/note-meta-cache-v1.json`, so a change to `read` needs a new cache
 version in each, and never one the other has used.
+
+`database-relations.cases.json` is what a Record links cell names and what a
+Linked total over the records answers. `cells` are the spellings of a cell, the
+ids it names and how it is stored again; `cases` are whole databases by path,
+with the databases the vault does not have under `missing`, and the results each
+row ends up with. A database that is neither given nor missing could not be
+read, and a total over it stays as stored. TypeScript runs it through
+`shared-domain/src/database-relations-contract.test.ts`. No other program works
+these fields out yet.

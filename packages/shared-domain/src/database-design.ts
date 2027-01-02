@@ -32,7 +32,10 @@ export const FILTER_OPS: Record<FieldType, FilterOp[]> = {
   select: ['is', 'isNot', 'isEmpty', 'isNotEmpty'],
   multiSelect: ['is', 'isNot', 'isEmpty', 'isNotEmpty'],
   note: ['contains', 'notContains', 'isEmpty', 'isNotEmpty'],
-  noteMulti: ['contains', 'notContains', 'isEmpty', 'isNotEmpty']
+  noteMulti: ['contains', 'notContains', 'isEmpty', 'isNotEmpty'],
+  // By the titles of the linked records.
+  relation: ['contains', 'notContains', 'isEmpty', 'isNotEmpty'],
+  rollup: ['is', 'isNot', 'gt', 'lt', 'isEmpty', 'isNotEmpty']
 }
 
 /** Every type a field can be given. */

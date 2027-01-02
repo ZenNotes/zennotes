@@ -16,8 +16,9 @@
  * `recalcDatabase` is the one place results are worked out. It never throws: a
  * formula that cannot be worked out answers an error value such as `#DIV/0!`.
  */
-import type { DatabaseDoc, DbField, DbRow, FieldType } from './databases'
+import type { DatabaseDoc, DbField, DbRow, DbTotal, FieldType } from './databases'
 import { cellNumber, numberCell, ownEntry } from './database-format'
+import { linkedCsvPath, rollupOf, rowsById, splitRecordLinks, type LinkedDatabases } from './database-relations'
 import { isCheckboxTrue } from './database-transforms'
 
 const MAX_LENGTH = 8192
@@ -488,6 +489,10 @@ function readCell(field: DbField, cell: string): Scalar {
   if (text === '') return null
   if (field.type === 'number') return cellNumber(text) ?? cell
   if (field.type === 'date') return dayFromIso(text) ?? cell
+  // A total's last result, where the linked database is out of reach.
+  if (field.type === 'rollup') {
+    return isFormulaError(text) ? fail(text) : (cellNumber(text) ?? dayFromIso(text) ?? cell)
+  }
   return plainNumber(text) ?? cell
 }
 
@@ -987,13 +992,40 @@ const takesList = (fn: FunctionSpec, index: number): boolean =>
 // Working a database out
 // ---------------------------------------------------------------------------
 
+/**
+ * What one working-out shares across the databases it reaches: one Calculation
+ * per database, so a cell is worked out once however many totals read it, and
+ * one nesting limit and one circle, which may run through several databases.
+ */
+class Session {
+  nesting = 0
+  circular = false
+  private readonly calculations = new Map<string, Calculation>()
+
+  constructor(readonly context: RunContext, private readonly links?: LinkedDatabases) {}
+
+  start(doc: DatabaseDoc): Calculation {
+    const calculation = new Calculation(doc, this)
+    // Rows alone (the writers) come without a path, and reach nothing.
+    if (doc.path) this.calculations.set(doc.path, calculation)
+    return calculation
+  }
+
+  /** The linked database; 'missing' when the vault has none; undefined when it
+   *  cannot be read here. */
+  open(csvPath: string): Calculation | 'missing' | undefined {
+    const known = this.calculations.get(csvPath)
+    if (known) return known
+    const doc = this.links?.(csvPath)
+    return doc === undefined || doc === 'missing' ? doc : this.start(doc)
+  }
+}
+
 class Calculation {
   private readonly fields = new Map<string, DbField>()
   private readonly done = new Map<string, Scalar[]>()
   private readonly running = new Set<string>()
   private readonly collecting = new Set<string>()
-  private circular = false
-  private nesting = 0
   private readonly columns = new Map<string, Scalar[]>()
   private readonly parsed = new Map<string, Node | null>()
   private readonly constants = new Map<Node, Value>()
@@ -1002,24 +1034,64 @@ class Calculation {
   private readonly columnIds = new WeakMap<Scalar[], number>()
   private nextColumnId = 0
 
-  constructor(private readonly doc: DatabaseDoc, private readonly context: RunContext) {
+  constructor(private readonly doc: DatabaseDoc, private readonly session: Session) {
     for (const field of doc.fields) this.fields.set(field.id, field)
   }
 
   cell(field: DbField, row: number): Scalar {
     const { id: rowId, cells } = this.doc.rows[row]
     const formula = takesFormulas(this.doc, field) ? cellFormula(field, rowId) : null
-    if (formula === null) return readCell(field, cells[field.id] ?? '')
+    if (formula === null && field.type !== 'rollup') return readCell(field, cells[field.id] ?? '')
     let column = this.done.get(field.id)
     if (!column) this.done.set(field.id, (column = []))
     if (row in column) return column[row]
     const key = `${row}|${field.id}`
     if (this.running.has(key)) return this.circle()
     this.running.add(key)
-    const node = this.parse(formula)
-    const value = node ? one(this.evaluate(node, row, false)) : fail('#ERROR!')
+    let value: Scalar
+    if (formula === null) value = this.linkedTotal(field, row)
+    else {
+      const node = this.parse(formula)
+      value = node ? one(this.evaluate(node, row, false)) : fail('#ERROR!')
+    }
     this.running.delete(key)
     return (column[row] = value)
+  }
+
+  /** A `rollup` cell: one total over the rows this row links to. */
+  private linkedTotal(field: DbField, row: number): Scalar {
+    const { cells } = this.doc.rows[row]
+    const rollup = rollupOf(field)
+    const relation = rollup ? this.fields.get(rollup.relation) : undefined
+    const csvPath = relation ? linkedCsvPath(relation) : null
+    if (!rollup || !relation || !csvPath) return fail('#REF!')
+    const target = this.session.open(csvPath)
+    // Out of reach is not gone: the last result stands until it can be read.
+    if (target === undefined) return readCell(field, cells[field.id] ?? '')
+    if (target === 'missing') return fail('#REF!')
+    if (this.session.nesting >= MAX_NESTING) return fail('#ERROR!')
+    this.session.nesting++
+    try {
+      return target.totalRows(rollup.total, rollup.field, splitRecordLinks(cells[relation.id] ?? ''))
+    } finally {
+      this.session.nesting--
+    }
+  }
+
+  private totalRows(total: DbTotal, fieldId: string | undefined, ids: string[]): Scalar {
+    const index = rowsById(this.doc.rows)
+    const rows = [...new Set(ids)].flatMap((id) => index.get(id) ?? [])
+    if (total === 'count') return rows.length
+    const field = fieldId === undefined ? undefined : this.fields.get(fieldId)
+    if (!field) return fail('#REF!')
+    const values = rows.map((row) => this.cell(field, row))
+    const numbers = numbersIn([values])
+    if (!Array.isArray(numbers)) return numbers
+    if (total === 'sum') return finite(sum(numbers))
+    if (numbers.length === 0) return null
+    if (total === 'average') return finite(sum(numbers) / numbers.length)
+    const result = largest(numbers, total === 'max' ? 1 : -1)
+    return onlyDays([values]) ? { day: result } : result
   }
 
   private parse(formula: string): Node | null {
@@ -1051,7 +1123,7 @@ class Calculation {
   }
 
   private circle(): Failure {
-    this.circular = true
+    this.session.circular = true
     return fail('#CIRC!')
   }
 
@@ -1075,12 +1147,12 @@ class Calculation {
 
   private evaluate(node: Node, row: number, asList: boolean): Value {
     if (node.kind === 'value') return node.value
-    if (this.nesting >= MAX_NESTING) return fail('#ERROR!')
-    this.nesting++
+    if (this.session.nesting >= MAX_NESTING) return fail('#ERROR!')
+    this.session.nesting++
     try {
       return this.answer(node, row, asList)
     } finally {
-      this.nesting--
+      this.session.nesting--
     }
   }
 
@@ -1151,14 +1223,14 @@ class Calculation {
       for (const v of values) if (!Array.isArray(v) && isFailure(v)) return v
     }
     // A COUNT sees past errors in a column, but not past its own circle.
-    if (this.circular && values.some((v) => list(v).some((x) => isFailure(x) && x.error === '#CIRC!'))) {
+    if (this.session.circular && values.some((v) => list(v).some((x) => isFailure(x) && x.error === '#CIRC!'))) {
       return fail('#CIRC!')
     }
-    if (!BY_CRITERIA.has(name)) return fn.run(values, this.context)
+    if (!BY_CRITERIA.has(name)) return fn.run(values, this.session.context)
     // Rows of one category ask the same thing: the answer is worked out once.
     const key = `${name}|${values.map((v) => this.answerKey(v)).join('|')}`
     let answer = this.answers.get(key)
-    if (answer === undefined) this.answers.set(key, (answer = fn.run(values, this.context)))
+    if (answer === undefined) this.answers.set(key, (answer = fn.run(values, this.session.context)))
     return answer
   }
 
@@ -1178,20 +1250,29 @@ function localDay(now: Date): number {
  * Work out every formula and put the results in the cells. The same doc comes
  * back when nothing changed, and always when the database has no formulas, so a
  * caller can tell by identity and a plain database costs nothing.
+ *
+ * Totals over linked records need those databases, which `links` hands over.
+ * Without it (the writers, which see one file) they stay as given, and the
+ * formulas that read them use that.
  */
-export function recalcDatabase(doc: DatabaseDoc, now: Date = new Date()): DatabaseDoc {
+export function recalcDatabase(
+  doc: DatabaseDoc,
+  now: Date = new Date(),
+  links?: LinkedDatabases
+): DatabaseDoc {
   const fields = doc.fields.filter(
     (field) =>
-      takesFormulas(doc, field) &&
-      (asFormula(field.formula) !== null || Object.keys(field.cellFormulas ?? {}).length > 0)
+      (links !== undefined && field.type === 'rollup' && field.id !== doc.idFieldId) ||
+      (takesFormulas(doc, field) &&
+        (asFormula(field.formula) !== null || Object.keys(field.cellFormulas ?? {}).length > 0))
   )
   if (fields.length === 0) return doc
-  const calculation = new Calculation(doc, { today: localDay(now) })
+  const calculation = new Session({ today: localDay(now) }, links).start(doc)
   let changed = false
   const rows = doc.rows.map((row, index): DbRow => {
     let cells = row.cells
     for (const field of fields) {
-      if (cellFormula(field, row.id) === null) continue
+      if (field.type !== 'rollup' && cellFormula(field, row.id) === null) continue
       const text = writeCell(field, calculation.cell(field, index))
       if ((cells[field.id] ?? '') === text) continue
       if (cells === row.cells) cells = { ...cells }
@@ -1217,7 +1298,8 @@ export function sameFormulaInputs(before: DatabaseDoc | undefined, after: Databa
       return (
         field === next ||
         (field.id === next.id && field.name === next.name && field.type === next.type &&
-          field.formula === next.formula && field.cellFormulas === next.cellFormulas)
+          field.formula === next.formula && field.cellFormulas === next.cellFormulas &&
+          field.relation === next.relation && field.rollup === next.rollup)
       )
     })
   )

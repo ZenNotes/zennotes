@@ -62,6 +62,8 @@ A plain CSV. The first row is the header: the field names, in the order of `fiel
 | `multiSelect` | Several option values, comma-separated. An option value never holds a comma | `urgent, client` |
 | `note` | One note link | `[[Project Atlas]]` |
 | `noteMulti` | Several note links, space-separated | `[[Ana]] [[Ben]]` |
+| `relation` | Row ids of records in another database, space-separated. Shown as Record links | `7f3c0a52-6f0e-4a55-9c1e-2b1d8d3a9e10` |
+| `rollup` | A total over those records, worked out by the app. Shown as Linked total; never set it | `1250` |
 <!-- /generated:database-field-types -->
 
 An empty cell is valid for every type.
@@ -72,6 +74,10 @@ An empty cell is valid for every type.
   with a comma survives, which the comma-separated `multiSelect` encoding could not
   offer. A build that does not know these types shows the cell as text and writes the
   schema back untouched.
+- A `relation` cell holds row ids of another database, never titles, so renaming a record
+  changes no other file. An id that holds a space, a comma or a `%` has those characters
+  percent-encoded. A `rollup` cell holds the result of its total. Both are described under
+  Record links and linked totals, below.
 
 ## `schema.json`
 
@@ -154,6 +160,46 @@ c41b7a0e-2f8b-4c55-8a39-5d0e6f1b2a77,"Gödel, Escher, Bach",Reading,,,[[Douglas 
 | `cellFormats` | Row id to the format of that one cell, for what differs from its column |
 | `formula` | The formula every cell of the column works out |
 | `cellFormulas` | Row id to that cell's own formula, or `null` for a plain value typed over the column's |
+
+### Record links and linked totals
+
+A `relation` field (Record links in the app) names the database it links to, and a
+`rollup` field (Linked total) names the `relation` field it totals through:
+
+<!-- check:database-relation-fields -->
+```json
+[
+  {
+    "id": "f-milestones",
+    "name": "Milestones",
+    "type": "relation",
+    "relation": { "database": "Work/Milestones.base", "key": "f-id" }
+  },
+  {
+    "id": "f-cost",
+    "name": "Milestone cost",
+    "type": "rollup",
+    "rollup": { "relation": "f-milestones", "field": "f-amount", "total": "sum" }
+  }
+]
+```
+
+| Key | Holds |
+| --- | --- |
+| `relation.database` | The vault path of the linked `.base` folder |
+| `relation.key` | The `idFieldId` of that database, which finds it again after it is renamed or moved outside the app |
+| `rollup.relation` | The id of a `relation` field of this database |
+| `rollup.field` | The id of a field of the linked database. Left out for `count` |
+| `rollup.total` | `count`, `sum`, `average`, `min` or `max` |
+
+- `count` counts the linked records that exist. The others read `rollup.field`; `min` and
+  `max` of a date field answer with a date.
+- An id that no row has stays in the cell and counts for nothing.
+- `data.csv` holds the result. The app works it out again as it opens the database, and
+  saves it with the next change made to that database, so changing a linked record never
+  rewrites the files of the databases that total it. Another program may read the older
+  result until then.
+- A total whose database is not in the vault, or whose field is gone, is `#REF!`.
 
 ### Formats
 

@@ -99,6 +99,7 @@ import {
 } from '@shared/system-folder-paths'
 import { resolveTemplateFolder } from '@shared/template-folder'
 import { setCell } from '@shared/database-records'
+import { takesText } from '@shared/database-relations'
 import {
   csvPathForFormDir,
   formDirContaining,
@@ -300,8 +301,8 @@ async function followRecordPageRename(
   )?.[0]
   if (!rowId) return
   let next: DatabaseDoc = { ...doc, pages: { ...(doc.pages ?? {}), [rowId]: meta.path } }
-  const titleFieldId = doc.fields.find((field) => field.id !== doc.idFieldId)?.id
-  if (titleFieldId) next = setCell(next, rowId, titleFieldId, meta.title)
+  const titleField = doc.fields.find((field) => field.id !== doc.idFieldId)
+  if (titleField && takesText(titleField)) next = setCell(next, rowId, titleField.id, meta.title)
   await ops.writeDatabaseSchema(csvPath, sidecarOf(next), next.rows)
 }
 

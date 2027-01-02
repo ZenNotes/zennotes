@@ -41,6 +41,7 @@ import {
   takesFormulas
 } from '@shared/database-formulas'
 import { renameSelectOption, selectOptionNamed, setSelectOptionColor } from '@shared/database-records'
+import { noLinkedDatabases } from '@shared/database-relations'
 import { isCheckboxTrue, splitNoteLinks } from '@shared/database-transforms'
 import {
   formDirContaining,
@@ -624,7 +625,7 @@ async function mirrorPages(
   let failed = 0
   for (const { row, page } of recordPages(doc, doc.path)) {
     try {
-      await mirrorPage(access, backend, doc, row, page, (text) => {
+      await mirrorPage(access, backend, doc, row, page, noLinkedDatabases, (text) => {
         const next = pageAfterDesign(doc, names, row, text)
         if (next === null) failed += 1
         return next

@@ -247,7 +247,9 @@ const FIELD_TYPE_HELP: Record<FieldType, [stores: string, example: string]> = {
   select: ['One option, by its `value`', 'In progress'],
   multiSelect: ['Several option values, comma-separated. An option value never holds a comma', 'urgent, client'],
   note: ['One note link', '[[Project Atlas]]'],
-  noteMulti: ['Several note links, space-separated', '[[Ana]] [[Ben]]']
+  noteMulti: ['Several note links, space-separated', '[[Ana]] [[Ben]]'],
+  relation: ['Row ids of records in another database, space-separated. Shown as Record links', '7f3c0a52-6f0e-4a55-9c1e-2b1d8d3a9e10'],
+  rollup: ['A total over those records, worked out by the app. Shown as Linked total; never set it', '1250']
 }
 
 /** Every field type, at runtime, for checking a schema an example shows. */

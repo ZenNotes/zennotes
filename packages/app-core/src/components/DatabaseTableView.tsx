@@ -31,6 +31,7 @@ import {
   storeFormula,
   takesFormulas
 } from '@shared/database-formulas'
+import { linkedCellText, linkedCsvPath, linkedRecords, relationText } from '@shared/database-relations'
 import { viewRows } from '@shared/database-transforms'
 import { useKeyboardCursor } from '../lib/keyboard-cursor'
 import { resolveTemplateFolder } from '@shared/template-folder'
@@ -96,6 +97,8 @@ import {
   totalItems
 } from '../lib/database-format-menus'
 import { confirmApp } from '../lib/confirm-requests'
+import { openDatabaseAtRecord, useRecordJump } from '../lib/database-record-jump'
+import { totalInWords, totalProblem, unlinkField, useLinkedDatabases } from '../lib/database-relations'
 import { isMacPlatform } from '../lib/keymaps'
 import { useDatabaseViewCommand } from '../lib/database-view-commands'
 import { useToastStore } from '../lib/toast'
@@ -106,6 +109,8 @@ import { NoteSuggestRows, stepSuggestIndex, useNoteSuggestions } from './Databas
 import { PromptModal } from './PromptModal'
 import { CELL_EDITOR_CLASS, cellPanelStyle, DatabaseCellInput, type DatabaseCellInputHandle } from './DatabaseCellInput'
 import { DatabaseFormatBar } from './DatabaseFormatBar'
+import { RecordCell } from './DatabaseRecordCell'
+import { DatabaseRelationSetup, linkFields, type RelationSetup } from './DatabaseRelationSetup'
 import { DatabaseSelectionSummary, DatabaseTotalRow, viewTotal } from './DatabaseTotals'
 
 type FormatMenuKind = 'number' | 'currency' | 'color' | 'fill' | 'align' | 'total' | 'more'
@@ -125,7 +130,9 @@ const FIELD_TYPE_LABELS: Record<FieldType, string> = {
   select: 'Select',
   multiSelect: 'Multi-select',
   note: 'Note link',
-  noteMulti: 'Note links'
+  noteMulti: 'Note links',
+  relation: 'Record links',
+  rollup: 'Linked total'
 }
 
 interface Props {
@@ -155,6 +162,10 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
   const [renamingField, setRenamingField] = useState<string | null>(null)
   const [fieldMenu, setFieldMenu] = useState<{ fieldId: string; x: number; y: number } | null>(null)
   const [rowMenu, setRowMenu] = useState<{ rowId: string; x: number; y: number } | null>(null)
+  // The menus that say which database a field links to, or what it totals.
+  const [relationSetup, setRelationSetup] = useState<RelationSetup | null>(null)
+  // The linked records of a cell, to open one of several from the keyboard.
+  const [linkMenu, setLinkMenu] = useState<{ rowId: string; fieldId: string; x: number; y: number } | null>(null)
   // Folder / tag prompt for a select field's options source (#500). Suggestions
   // read the note list at open time via getState — no store subscription, so
   // the grid doesn't re-render on every vault change.
@@ -210,6 +221,8 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
   const prevEditing = useRef<typeof editing>(null)
 
   const map = useMemo(() => fieldsById(doc), [doc])
+  const links = useLinkedDatabases(doc)
+  const textOf = useMemo(() => linkedCellText(links), [links])
   const columns = useMemo(() => {
     const order = view.columnOrder ?? doc.fields.map((f) => f.id)
     const hidden = new Set(view.hiddenFieldIds ?? [])
@@ -221,8 +234,8 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
   // While editing picks the view shows every row (no picks, no filters) in
   // its sort order, so any record can be picked or unpicked.
   const rows = useMemo(
-    () => viewRows(doc.rows, editingPicks ? { sorts: view.sorts, filters: [] } : view, map),
-    [doc.rows, view, map, editingPicks]
+    () => viewRows(doc.rows, editingPicks ? { sorts: view.sorts, filters: [] } : view, map, textOf),
+    [doc.rows, view, map, editingPicks, textOf]
   )
 
   // Another view is another set of picks and columns: leave edit mode and
@@ -320,6 +333,28 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
     pickSelected()
   })
 
+  // A chip somewhere was pressed: put the cursor on the record it names.
+  useRecordJump(csvPath, isActive, (rowId) => {
+    const row = rows.findIndex((r) => r.id === rowId)
+    if (row < 0) {
+      useToastStore.getState().addToast('This view does not show that record. Clear its filters, or pick another view.', 'info')
+    } else {
+      setBlock(null)
+      setActive({ row, col: Math.max(0, columns.findIndex((field) => field.id === titleFieldId)) })
+    }
+    gridRef.current?.focus({ preventScroll: true })
+  })
+
+  /** The records the cell links to that can be opened. */
+  const openableLinks = (row: DbRow | undefined, field: DbField | undefined): { id: string; title: string }[] =>
+    row && field?.type === 'relation'
+      ? linkedRecords(field, row.cells[field.id] ?? '', links).flatMap(({ id, title }) => (title === null ? [] : { id, title }))
+      : []
+  const openLinked = (field: DbField, rowId: string): void => {
+    const path = linkedCsvPath(field)
+    if (path) void openDatabaseAtRecord(path, rowId)
+  }
+
   /** Add a row; in a picks view it joins the picks so it does not vanish the
    *  moment it is made. */
   const addRowHere = (): void => {
@@ -343,6 +378,11 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
       next = setCell(next, rowId, field.id, value)
       updateDatabaseSchema(csvPath, next)
     } else {
+      // A link needs its target's row ids to last, and a row added outside the
+      // app has one only until its database is saved.
+      const path = linkedCsvPath(field)
+      const target = path && path !== csvPath ? links(path) : undefined
+      if (path && target && target !== 'missing' && target.rowIdsUnsaved) updateDatabaseRows(path, target)
       updateDatabaseRows(csvPath, setCell(doc, rowId, field.id, value))
     }
     syncRecordPage(rowId, field)
@@ -443,7 +483,7 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
       case 'total': {
         const totalled = targetFields.filter((field) => viewTotal(view, field.id)).map((field) => field.id)
         if (totalled.length > 0) return openFormatMenu('total', 'total', totalled)
-        const numeric = targetFields.filter((field) => summarizeCells(columnCells(rows, field.id)).numbers > 0)
+        const numeric = targetFields.filter((field) => field.type !== 'relation' && summarizeCells(columnCells(rows, field.id)).numbers > 0)
         const next =
           numeric.length > 0
             ? setViewTotal(doc, view.id, numeric.map((field) => field.id), 'sum')
@@ -517,7 +557,8 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
   const clearBlock = async (): Promise<void> => {
     if (!rect) return
     const rowIds = rows.slice(rect.top, rect.bottom + 1).map((row) => row.id)
-    const fields = columns.slice(rect.left, rect.right + 1)
+    // A total is worked out, so there is nothing in it to clear.
+    const fields = columns.slice(rect.left, rect.right + 1).filter((field) => field.type !== 'rollup')
     const fieldIds = fields.map((field) => field.id)
     const wanted = new Set(rowIds)
     const filled = doc.rows
@@ -651,6 +692,31 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
     gridRef.current?.focus({ preventScroll: true })
   }
 
+  const activeCellRect = (): DOMRect | undefined =>
+    gridRef.current
+      ?.querySelector<HTMLElement>(active.row < 0 ? '[data-active-header="true"]' : '[data-active-cell="true"]')
+      ?.getBoundingClientRect()
+  const openRelationSetup = (kind: RelationSetup['kind'], field: DbField, at = activeCellRect()): void => {
+    if (kind === 'total' && linkFields(doc).length === 0) {
+      useToastStore.getState().addToast('Add a Record links field first. A linked total adds up the records it links to.', 'info')
+      return
+    }
+    setRelationSetup({ kind, fieldId: field.id, x: at?.left ?? 0, y: at?.bottom ?? 0 })
+  }
+  const linkAtCursor = (): { row: DbRow; field: DbField } | null => {
+    const row = rows[active.row]
+    const field = columns[active.col]
+    return row && field?.type === 'relation' ? { row, field } : null
+  }
+  /** Open the record a cell links to, or ask which. */
+  const openLinksAtCursor = (row: DbRow, field: DbField): void => {
+    const records = openableLinks(row, field)
+    if (records.length === 1) return openLinked(field, records[0].id)
+    if (records.length === 0) return useToastStore.getState().addToast('This cell links to no record that can be opened.', 'info')
+    const at = activeCellRect()
+    setLinkMenu({ rowId: row.id, fieldId: field.id, x: at?.left ?? 0, y: at?.bottom ?? 0 })
+  }
+
   const onGridKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>): void => {
     if (editing) return // the cell's own input owns keys while editing
     // A focused text field inside the grid — the column-name editor, or any
@@ -677,6 +743,8 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
     // Vim mode off only the arrows, Enter, Space, Escape and the menu keys.
     const action = databaseGridKeyAction(e, useStore.getState().vimMode)
     // Reset pending multi-key sequences when a different key arrives.
+    // gd on a Record links cell opens the record, as it follows a link in a note.
+    const linkPending = gPending.current && action === 'd' && !rect ? linkAtCursor() : null
     if (gPending.current && action !== 'g') gPending.current = false
     if (dPending.current && action !== 'd') dPending.current = false
     if (!action) return
@@ -776,6 +844,7 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
         return
       case 'd': {
         e.preventDefault()
+        if (linkPending) return openLinksAtCursor(linkPending.row, linkPending.field)
         // With a block, d is the block's, as in Vim's visual mode.
         if (rect) return deleteBlock()
         if (!dPending.current) {
@@ -798,6 +867,7 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
         const c = cell()
         if (!c) return
         if (c.field.type === 'checkbox') return toggleCheckbox(c.row, c.field)
+        if (c.field.type === 'rollup') return openRelationSetup('total', c.field)
         setEditing({ rowId: c.row.id, fieldId: c.field.id })
         return
       }
@@ -923,8 +993,17 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
         }
       })
     }
+    const link = linkAtCursor()
+    const linked = link?.row.id === rowId ? openableLinks(link.row, link.field) : []
     return [
       { label: 'Open page', onSelect: () => openPage(rowId) },
+      ...(link && linked.length > 0
+        ? [{
+            label: linked.length === 1 ? `Open ${linked[0].title}` : 'Open linked record…',
+            hint: vimMode ? 'g d' : undefined,
+            onSelect: () => openLinksAtCursor(link.row, link.field)
+          }]
+        : []),
       ...(pickItems.length > 0 ? ([{ kind: 'separator' }, ...pickItems] as ContextMenuItem[]) : []),
       { kind: 'separator' },
       {
@@ -971,7 +1050,14 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
     ...(Object.keys(FIELD_TYPE_LABELS) as FieldType[]).map((t) => ({
       label: `Type: ${FIELD_TYPE_LABELS[t]}`,
       mark: field.type === t ? '●' : undefined,
-      onSelect: () => updateDatabaseSchema(csvPath, retypeField(doc, field.id, t))
+      // The id field is what links point at.
+      disabled: (t === 'relation' || t === 'rollup') && field.id === doc.idFieldId,
+      onSelect: () => {
+        if (t === 'relation') openRelationSetup('links', field)
+        else if (t === 'rollup') openRelationSetup('total', field)
+        else if (field.type === 'relation' || field.type === 'rollup') updateDatabaseSchema(csvPath, unlinkField(doc, field.id, t, links))
+        else updateDatabaseSchema(csvPath, retypeField(doc, field.id, t))
+      }
     })),
     // Where a select field's popover discovers options beyond the hand-added
     // list: nowhere (manual), every note, a folder, or a tag. (#500)
@@ -1014,12 +1100,16 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
     }
   ]
 
+  const totalError = (field: DbField, value: string): string =>
+    value === '#REF!' ? totalProblem(doc, field, links) : FORMULA_ERRORS[value as keyof typeof FORMULA_ERRORS]
   const barField = columns[active.col]
   const barRow = active.row < 0 ? undefined : rows[active.row]
   const barFormula = barField ? (barRow ? cellFormula(barField, barRow.id) : active.row < 0 ? barField.formula ?? null : null) : null
   const barValue = barRow && barField ? barRow.cells[barField.id] ?? '' : ''
   const barError =
-    barField && barFormula && isFormulaError(barValue)
+    barField?.type === 'rollup' && isFormulaError(barValue)
+      ? totalError(barField, barValue)
+      : barField && barFormula && isFormulaError(barValue)
       ? formulaProblem(barFormula, doc.fields) ?? FORMULA_ERRORS[barValue]
       : null
   const enterBar = (typed: string): void => {
@@ -1034,6 +1124,7 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
   const showNumbers = !view.hideRowNumbers && !editingPicks
   const columnLooks = columns.map(columnFormat)
   const hasTotals = columns.some((field) => viewTotal(view, field.id))
+  const linkColumns = new Set(columns.filter((field) => field.type === 'relation').map((field) => field.id))
   const manyCells = !!rect && (rect.bottom > rect.top || rect.right > rect.left)
 
   return (
@@ -1066,6 +1157,10 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
             value={
               !barField
                 ? ''
+                : barField.type === 'rollup'
+                  ? totalInWords(doc, barField, links)
+                : barField.type === 'relation'
+                  ? relationText(barField, barValue, links)
                 : barRow
                   ? cellEditText(doc, barField, barRow.id, barValue)
                   : barFormula ? showFormula(barFormula, doc.fields) : ''
@@ -1380,17 +1475,29 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
                   const wash = inBlock && (
                     <span data-db-in-block className="pointer-events-none absolute inset-0 bg-accent/10" aria-hidden="true" />
                   )
-                  const cell = (
+                  const cell = field.type === 'relation' ? (
+                    <RecordCell
+                      field={field}
+                      value={value}
+                      format={format}
+                      links={links}
+                      editing={editing?.rowId === row.id && editing?.fieldId === field.id}
+                      onStartEdit={() => setEditing({ rowId: row.id, fieldId: field.id })}
+                      onEndEdit={() => setEditing(null)}
+                      onCommit={(v) => commitCell(row.id, field, v)}
+                    />
+                  ) : (
                     <Cell
                       field={field}
                       value={value}
                       format={format}
                       editText={editing?.rowId === row.id && editing.fieldId === field.id ? cellEditText(doc, field, row.id, value) : ''}
                       formula={formula}
-                      problem={formula && isFormulaError(value) ? formulaProblem(formula, doc.fields) ?? FORMULA_ERRORS[value] : null}
+                      problem={field.type === 'rollup' && isFormulaError(value) ? totalError(field, value) : formula && isFormulaError(value) ? formulaProblem(formula, doc.fields) ?? FORMULA_ERRORS[value] : null}
                       formulaFields={takesFormulas(doc, field) ? doc.fields : undefined}
                       editing={editing?.rowId === row.id && editing?.fieldId === field.id}
-                      onStartEdit={() => setEditing({ rowId: row.id, fieldId: field.id })}
+                      // A total is set up once for the column: a press only selects it.
+                      onStartEdit={() => field.type !== 'rollup' && setEditing({ rowId: row.id, fieldId: field.id })}
                       onEndEdit={() => setEditing(null)}
                       onCommit={(v) => commitCell(row.id, field, v)}
                       onEnter={(typed) => enterText(row.id, field, typed)}
@@ -1469,7 +1576,7 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
       </table>
       </div>
       {manyCells && (
-        <DatabaseSelectionSummary cells={targetCells(target, rows)} format={shared} raised={hasTotals} />
+        <DatabaseSelectionSummary cells={targetCells(target, rows, linkColumns)} format={shared} raised={hasTotals} />
       )}
       </div>
 
@@ -1502,6 +1609,29 @@ export function DatabaseTableView({ csvPath, doc, view, isActive, onOpenColumns 
           y={rowMenu.y}
           items={rowMenuItems(rowMenu.rowId)}
           onClose={() => setRowMenu(null)}
+        />
+      )}
+
+      {relationSetup && (
+        <DatabaseRelationSetup
+          key={`${relationSetup.kind}:${relationSetup.fieldId}`}
+          csvPath={csvPath}
+          doc={doc}
+          setup={relationSetup}
+          onClose={() => setRelationSetup(null)}
+        />
+      )}
+
+      {linkMenu && (
+        <ContextMenu
+          x={linkMenu.x}
+          y={linkMenu.y}
+          title="Open linked record"
+          items={openableLinks(doc.rows.find((row) => row.id === linkMenu.rowId), map.get(linkMenu.fieldId)).map(({ id, title }) => ({
+            label: title,
+            onSelect: () => openLinked(map.get(linkMenu.fieldId)!, id)
+          }))}
+          onClose={() => setLinkMenu(null)}
         />
       )}
 
@@ -1696,7 +1826,8 @@ function Cell(props: TypedCellProps): JSX.Element {
   if (field.type === 'select' || field.type === 'multiSelect') return <SelectCell {...props} />
   if (field.type === 'note' || field.type === 'noteMulti') return <NoteCell {...props} />
 
-  const shown = field.type === 'date' ? formatDate(value) : displayCell(value, format)
+  const isDate = field.type === 'date' || (field.type === 'rollup' && /^\d{4}-\d{2}-\d{2}$/.test(value))
+  const shown = isDate ? formatDate(value) : displayCell(value, format)
   // min-h reserves one line so an empty cell keeps the same row height as a
   // filled one (otherwise a new/blank row collapses shorter). (#185)
   const content = (

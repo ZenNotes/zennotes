@@ -76,6 +76,8 @@ Every cell is text in the CSV. The field's type says how to write it:
 | `multiSelect` | Several option values, comma-separated. An option value never holds a comma | `urgent, client` |
 | `note` | One note link | `[[Project Atlas]]` |
 | `noteMulti` | Several note links, space-separated | `[[Ana]] [[Ben]]` |
+| `relation` | Row ids of records in another database, space-separated. Shown as Record links | `7f3c0a52-6f0e-4a55-9c1e-2b1d8d3a9e10` |
+| `rollup` | A total over those records, worked out by the app. Shown as Linked total; never set it | `1250` |
 <!-- /generated:database-field-types -->
 
 An empty cell is always allowed. Quote a cell that holds a comma, a quote or a line

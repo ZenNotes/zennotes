@@ -1702,7 +1702,7 @@ describe('a database load that fails', () => {
     // failure that left no trace made it retry, and toast, on every render
     // (1,089 times on the Android walk of 2.81.0).
     const csvPath = 'inbox/Board.base/data.csv'
-    const doc = { path: csvPath, title: 'Board', rows: [], columns: [], views: [] }
+    const doc = { path: csvPath, title: 'Board', rows: [], fields: [], views: [] }
     const openDatabase = vi.fn().mockRejectedValueOnce(new Error('Disk unreadable')).mockResolvedValue(doc)
     installZen({ openDatabase })
     const { useStore } = await loadStore()
@@ -1722,7 +1722,7 @@ describe('a database load that fails', () => {
 describe('database deletion', () => {
   it('forgets a deleted database instead of re-reading the gone file', async () => {
     const csvPath = 'quick/Untitled Database.csv'
-    const doc = { path: csvPath, title: 'Untitled Database', rows: [], columns: [], views: [] }
+    const doc = { path: csvPath, title: 'Untitled Database', rows: [], fields: [], views: [] }
     const openDatabase = vi.fn().mockResolvedValue(doc)
     installZen({ openDatabase })
 
@@ -1755,7 +1755,7 @@ describe('database deletion', () => {
 
   it('still re-reads on a non-delete database change', async () => {
     const csvPath = 'quick/Live.csv'
-    const v1 = { path: csvPath, title: 'Live', rows: [], columns: [], views: [] }
+    const v1 = { path: csvPath, title: 'Live', rows: [], fields: [], views: [] }
     const v2 = { ...v1, rows: [{ id: 'r1' }] }
     const openDatabase = vi.fn().mockResolvedValueOnce(v1).mockResolvedValue(v2)
     installZen({ openDatabase })
