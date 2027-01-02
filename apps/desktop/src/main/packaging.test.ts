@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parseUpdateInfo } from 'electron-updater/out/providers/Provider'
 import { PACKAGED_CLI_RUNTIME_PACKAGES } from '../../electron.vite.config'
@@ -55,6 +56,21 @@ describe('desktop packaging', () => {
     // integrated AppImage keeps the launch line it always had: where user
     // namespaces are restricted, Electron exits without it.
     expect(desktopPackage.build.appImage.executableArgs).toEqual(['--no-sandbox'])
+  })
+
+  it('finishes a Windows update whose old uninstaller was stopped halfway', () => {
+    // The hooks are plain macro names: electron-builder ignores the ones it no
+    // longer calls, so a renamed hook would bring the half-removed app back
+    // without failing the build.
+    const nsis = (file: string): string =>
+      readFileSync(join(dirname(require.resolve('app-builder-lib')), '../templates/nsis', file), 'utf8')
+    const hooks = readFileSync(new URL('../../build/installer.nsh', import.meta.url), 'utf8')
+
+    expect(hooks).toContain('!macro customInit')
+    expect(nsis('installer.nsi')).toContain('!insertmacro customInit')
+    expect(hooks).toContain('!macro customUnInstallCheck')
+    expect(nsis('include/installUtil.nsh')).toMatch(/!insertmacro customUnInstallCheck\n/)
+    expect(desktopPackage.build.directories.buildResources).toBe('build')
   })
 
   it('ships the CLI chunks beside the unpacked CLI launcher', () => {
