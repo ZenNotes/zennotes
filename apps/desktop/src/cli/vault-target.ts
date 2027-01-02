@@ -43,6 +43,9 @@ export type VaultTarget =
        *  in backend.ts). */
       vaultPath?: string
       vaultName?: string
+      /** The address this server was given by, once it answered at `baseUrl`:
+       *  the same one, or the https one it moved to. */
+      givenUrl?: string
     }
 
 /** An address to compare servers by. The app moves a saved http address to the

@@ -248,11 +248,37 @@ export interface VaultBackend {
 
 /** A server's target with the vault it says it is serving filled in. A server
  *  can change its vault with its URL staying the same, so this is what tells a
- *  switch from the same vault. A local target comes back as it is. */
-export async function servedTarget(target: VaultTarget): Promise<VaultTarget> {
+ *  switch from the same vault. The address is the one that answered, https when
+ *  the server moved there, and what is opened on it does not look again: a
+ *  lookup without an answer holds up one call and not every later one.
+ *  A server this session (`current`) reached over https stays there while it is
+ *  given by the same address. Another network may answer for its http one, and
+ *  would get the token. Setting it to http again is the user's to do.
+ *  A local target comes back as it is. */
+export async function servedTarget(
+  target: VaultTarget,
+  current: VaultTarget | null = null
+): Promise<VaultTarget> {
   if (target.kind !== 'remote') return target
-  const info = await new CliRemoteClient(target.baseUrl, target.authToken).getCurrentVault()
-  return info ? { ...target, vaultPath: info.root, vaultName: info.name } : target
+  const stays =
+    current?.kind === 'remote' &&
+    current.givenUrl === target.baseUrl &&
+    current.baseUrl !== target.baseUrl
+  const client = new CliRemoteClient(
+    target.baseUrl,
+    target.authToken,
+    undefined,
+    stays ? current.baseUrl : null
+  )
+  const info = await client.getCurrentVault().catch((error: unknown) => {
+    if (!stays || error instanceof RemoteRequestError) throw error
+    throw new Error(
+      `${error instanceof Error ? error.message : String(error)} This session reached the server over https and does not go back to http. ` +
+        'If the server only has http now, restart the MCP server.'
+    )
+  })
+  const served = { ...target, ...(await client.address()), givenUrl: target.baseUrl }
+  return info ? { ...served, vaultPath: info.root, vaultName: info.name } : served
 }
 
 export function createBackend(target: VaultTarget): VaultBackend {
@@ -456,9 +482,14 @@ class RemoteBackend implements VaultBackend {
   readonly label: string
   private readonly client: CliRemoteClient
 
-  constructor(target: Extract<VaultTarget, { kind: 'remote' }>) {
+  constructor(private readonly target: Extract<VaultTarget, { kind: 'remote' }>) {
     this.label = target.name ? `${target.name} (${target.baseUrl})` : target.baseUrl
-    this.client = new CliRemoteClient(target.baseUrl, target.authToken)
+    this.client = new CliRemoteClient(
+      target.baseUrl,
+      target.authToken,
+      undefined,
+      target.givenUrl ? target.baseUrl : null
+    )
   }
 
   /** Two reads: the vault the server is serving and its layout settings. A
@@ -469,14 +500,15 @@ class RemoteBackend implements VaultBackend {
       this.client.getCurrentVault(),
       this.client.getVaultSettings()
     ])
+    const { baseUrl, authToken } = await this.client.address()
     return {
       kind: 'remote',
-      baseUrl: this.client.baseUrl,
-      name: this.label === this.client.baseUrl ? '' : this.label.replace(/ \(.*\)$/, ''),
+      baseUrl,
+      name: this.target.name,
       vaultPath: vault?.root ?? null,
       vaultName: vault?.name ?? null,
       primaryNotesLocation: settings.primaryNotesLocation === 'root' ? 'root' : 'inbox',
-      authConfigured: !!this.client.authToken
+      authConfigured: !!authToken
     }
   }
   vaultLayout = async (): Promise<VaultLayout> => {

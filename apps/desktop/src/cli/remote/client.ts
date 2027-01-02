@@ -14,12 +14,15 @@
 
 import {
   RemoteRequestError,
+  normalizeBaseUrl,
   remoteBytesRequest,
   remoteFormRequest,
-  remoteJsonRequest
+  remoteJsonRequest,
+  secureServerAddress
 } from '../../main/remote/connection.js'
 import { remoteHeadersFromEnv, type RemoteHeader } from '@shared/remote-headers'
 import { noteChangedOnServerMessage } from '@shared/remote-conditional-write'
+import { readSavedServerToken } from '../../mcp/vault-ops.js'
 import type {
   CustomTemplateFile,
   DeletedVaultAsset,
@@ -51,7 +54,15 @@ export interface RemoteAssetMeta {
   symlink?: boolean
 }
 
+/** Where a server is really asked, and the token that goes there. */
+export interface ServerAddress {
+  baseUrl: string
+  authToken: string | null
+}
+
 export class CliRemoteClient {
+  private server: Promise<ServerAddress> | null = null
+
   /**
    * `headers` defaults to `ZENNOTES_REMOTE_HEADERS` (#1091): this bundled
    * `zn` and MCP server cannot read the app's secret store, where the desktop
@@ -59,25 +70,50 @@ export class CliRemoteClient {
    * gets them from the environment. The standalone Go `zn` (ZenNotes/tui)
    * reads the same variable under the same rules. A value that does not parse throws here, before
    * any request, with the reason.
+   *
+   * `knownUrl` is where this server answered a moment ago. It is not looked
+   * for again then.
    */
   constructor(
-    readonly baseUrl: string,
-    readonly authToken: string | null,
-    readonly headers: readonly RemoteHeader[] = remoteHeadersFromEnv(process.env)
+    private readonly givenUrl: string,
+    private readonly givenToken: string | null,
+    private readonly headers: readonly RemoteHeader[] = remoteHeadersFromEnv(process.env),
+    private readonly knownUrl: string | null = null
   ) {}
 
-  private get<T>(path: string): Promise<T> {
-    return remoteJsonRequest<T>(path, {
-      baseUrl: this.baseUrl,
-      authToken: this.authToken,
-      headers: this.headers
+  /** Found before the first request and kept. A server that did not answer is
+   *  asked again by the next one: an assistant's session outlives an outage. */
+  address(): Promise<ServerAddress> {
+    this.server ??= this.findServer().catch((error: unknown) => {
+      this.server = null
+      throw error
     })
+    return this.server
   }
 
-  private post<T>(path: string, body?: unknown): Promise<T> {
+  /**
+   * An http server that sends requests on to https is asked at its https
+   * address, so the token, the extra headers and the notes never go out in the
+   * clear. Saved tokens are kept by address, and the app moves one along when
+   * it moves the server, so the https address is looked up too. Only after the
+   * move: a token saved for https must not go to a server that has only http.
+   */
+  private async findServer(): Promise<ServerAddress> {
+    const baseUrl = this.knownUrl ?? (await secureServerAddress(this.givenUrl))
+    const moved = baseUrl !== normalizeBaseUrl(this.givenUrl)
+    return {
+      baseUrl,
+      authToken: this.givenToken ?? (moved ? await readSavedServerToken(baseUrl) : null)
+    }
+  }
+
+  private async get<T>(path: string): Promise<T> {
+    return remoteJsonRequest<T>(path, { ...(await this.address()), headers: this.headers })
+  }
+
+  private async post<T>(path: string, body?: unknown): Promise<T> {
     return remoteJsonRequest<T>(path, {
-      baseUrl: this.baseUrl,
-      authToken: this.authToken,
+      ...(await this.address()),
       headers: this.headers,
       method: 'POST',
       body: body ?? {}
@@ -150,10 +186,9 @@ export class CliRemoteClient {
     return this.get<RemoteAssetMeta[]>('/api/assets')
   }
 
-  readAsset(relPath: string): Promise<Uint8Array> {
+  async readAsset(relPath: string): Promise<Uint8Array> {
     return remoteBytesRequest(`/api/assets/raw?path=${encodeURIComponent(relPath)}`, {
-      baseUrl: this.baseUrl,
-      authToken: this.authToken,
+      ...(await this.address()),
       headers: this.headers
     })
   }
@@ -180,13 +215,12 @@ export class CliRemoteClient {
 
   /** Multipart, not JSON: the server reads a `file` form part plus the owning
    *  note's path, which an upload from a tool does not have. */
-  uploadAsset(filename: string, bytes: Uint8Array): Promise<ImportedVaultAsset> {
+  async uploadAsset(filename: string, bytes: Uint8Array): Promise<ImportedVaultAsset> {
     const form = new FormData()
     form.append('notePath', '')
     form.append('file', new Blob([bytes as Uint8Array<ArrayBuffer>]), filename)
     return remoteFormRequest<ImportedVaultAsset>('/api/assets/upload', form, {
-      baseUrl: this.baseUrl,
-      authToken: this.authToken,
+      ...(await this.address()),
       headers: this.headers
     })
   }

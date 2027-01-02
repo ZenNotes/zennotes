@@ -26,7 +26,7 @@ import {
   sameVault,
   type VaultTarget
 } from '../cli/vault-target.js'
-import { RemoteRequestError } from '../main/remote/connection.js'
+import { RefusedRedirectError, RemoteRequestError } from '../main/remote/connection.js'
 import { plannedDayOfTaskText, treatRecordPagesAsNotes, type NoteFolder } from './vault-ops.js'
 import { addComment, listCommentThreads, replyToComment, resolveComment } from './comment-ops.js'
 import {
@@ -1016,6 +1016,8 @@ export function describeToolError(
 ): string {
   let message = err instanceof Error ? err.message : String(err)
   if (backend instanceof ScopedBackend) message = scrubVaultRoot(message, backend.root)
+  // A redirect that was not followed says nothing about the token.
+  if (err instanceof RefusedRedirectError) return message
   if (err instanceof RemoteRequestError && (err.status === 401 || err.status === 403)) {
     const server = target?.kind === 'remote' ? target : null
     // The environment outranks a saved token, so a stale one there keeps
@@ -1073,6 +1075,7 @@ function sameTarget(a: VaultTarget, b: VaultTarget): boolean {
   }
   return (
     a.baseUrl === b.baseUrl &&
+    a.givenUrl === b.givenUrl &&
     a.name === b.name &&
     a.authToken === b.authToken &&
     a.vaultPath === b.vaultPath &&
@@ -1149,7 +1152,10 @@ export class VaultSession {
     private readonly open: (target: VaultTarget) => VaultBackend = openVaultForAssistant,
     /** Keeps absolute paths out of what a switch reports. */
     private readonly scoped = false,
-    private readonly served: (target: VaultTarget) => Promise<VaultTarget> = servedTarget
+    private readonly served: (
+      target: VaultTarget,
+      current: VaultTarget | null
+    ) => Promise<VaultTarget> = servedTarget
   ) {}
 
   /** The decisions run one at a time, so a batch sees one consistent session.
@@ -1175,7 +1181,7 @@ export class VaultSession {
     // a local vault stops without contacting the new one.
     if (confirm || !pinned || sameServer(entered, target)) {
       try {
-        target = await this.served(target)
+        target = await this.served(target, entered)
       } catch (failure) {
         try {
           return { backend: this.open(target), target, move: null, failure }
