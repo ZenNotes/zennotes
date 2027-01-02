@@ -20,7 +20,7 @@ import type {
   VaultInfo
 } from '@zennotes/shared-domain/ipc'
 import type { RemoteHeader } from '@zennotes/shared-domain/remote-headers'
-import { RemoteClient, normalizeBaseUrl } from './remote-client'
+import { RemoteClient, normalizeBaseUrl, secureServerAddress } from './remote-client'
 import {
   loadRemoteHeaders,
   readRemoteHeaderEntry,
@@ -300,7 +300,7 @@ export async function connectRemote(
   } = {}
 ): Promise<{ vault: VaultInfo | null; capabilities: ServerCapabilities }> {
   const headers = readRemoteHeaderInput(options.headers)
-  const client = new RemoteClient({ baseUrl, authToken, headers })
+  const client = new RemoteClient({ baseUrl: await secureServerAddress(baseUrl), authToken, headers })
   const capabilities = await client.getCapabilities()
   let serverVault = await client.getCurrentVault()
   const preferred = options.vaultPath?.trim() || null
@@ -335,11 +335,30 @@ export async function connectRemoteProfile(
 ): Promise<{ vault: VaultInfo | null; capabilities: ServerCapabilities }> {
   const profile = (await readProfiles()).find((p) => p.id === id)
   if (!profile) throw new Error('Saved remote workspace not found.')
-  return connectRemote(profile.baseUrl, profile.authToken, {
+  const result = await connectRemote(profile.baseUrl, profile.authToken, {
     profileId: profile.id,
     vaultPath: profile.vaultPath,
     headers: profile.headerNames?.length ? await loadRemoteHeaders(profile.id, profile.name, profile.baseUrl) : null
   })
+  await keepServerAddress(profile)
+  return result
+}
+
+/**
+ * The server answered at its https address, so that is the one saved from now
+ * on, its extra headers with it. Only after that answer: a hotel's sign-in page
+ * can redirect to https too. Not worth failing the connection over, and an
+ * address edited in the meantime is the user's.
+ */
+async function keepServerAddress(connected: StoredRemoteProfile): Promise<void> {
+  const open = active
+  if (open?.profileId !== connected.id || open.client.baseUrl === normalizeBaseUrl(connected.baseUrl)) return
+  try {
+    const saved = (await readProfiles()).find((p) => p.id === connected.id)
+    if (saved?.baseUrl === connected.baseUrl) await saveProfile({ id: saved.id, baseUrl: open.client.baseUrl })
+  } catch (error) {
+    console.warn('could not save the https address of a remote', error)
+  }
 }
 
 export async function disconnectRemote(): Promise<void> {

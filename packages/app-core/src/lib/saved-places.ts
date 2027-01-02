@@ -37,7 +37,9 @@ export function readPlaces(): SavedPlace[] {
   const key = storageKey()
   if (!key) return []
   try {
-    const data: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
+    // A server that moved up to https keeps the places saved at its http address.
+    const saved = localStorage.getItem(key) ?? localStorage.getItem(key.replace('"https://', '"http://'))
+    const data: unknown = JSON.parse(saved ?? '[]')
     return Array.isArray(data) ? data.filter(valid) : []
   } catch {
     return []

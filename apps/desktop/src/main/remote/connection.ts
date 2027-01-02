@@ -12,6 +12,7 @@
 
 import { applyRemoteHeaders, type RemoteHeader } from '@shared/remote-headers'
 import { gatewayRedirectMessage, gatewayRefusedMessage } from '@shared/remote-gateway'
+import { normalizeServerAddress } from '@shared/server-address'
 import { trustSystemCertificates } from '../system-trust'
 
 // The phones' remote client says the same things (#1091).
@@ -28,11 +29,7 @@ export interface RemoteRequestOptions {
 }
 
 /** `localhost:7878` → `http://localhost:7878`, and no trailing slash. */
-export function normalizeBaseUrl(value: string): string {
-  const trimmed = value.trim()
-  const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`
-  return normalized.replace(/\/+$/, '')
-}
+export const normalizeBaseUrl = normalizeServerAddress
 
 /**
  * Message for a transport-level failure — the request never got a response.

@@ -154,3 +154,62 @@ describe('Connect to Remote Vault when the server says no (#1106)', () => {
     await second
   })
 })
+
+describe('the address Connect to Remote Vault uses', () => {
+  const connect = async (typed: string, overrides: Record<string, unknown> = {}, profiles: unknown[] = []) => {
+    installZen(overrides)
+    const loaded = await load()
+    loaded.useStore.setState({ remoteWorkspaceProfiles: profiles } as never)
+    const run = loaded.useStore.getState().connectRemoteWorkspace()
+    await loaded.answerUrl(typed)
+    await loaded.answerAuth()
+    const notice = await loaded.until(loaded.confirms.getConfirmRequest)
+    loaded.confirms.settleConfirmRequest(notice, true)
+    await run
+    return notice.options.description
+  }
+  const unreachable = { connectRemoteWorkspace: vi.fn() }
+  beforeEach(() => {
+    unreachable.connectRemoteWorkspace = vi.fn().mockRejectedValue(
+      new Error('Could not connect to the ZenNotes server at that address.')
+    )
+  })
+
+  it.each([
+    ['notes.example.com', 'https://notes.example.com'],
+    ['localhost:7878', 'http://localhost:7878'],
+    ['192.168.1.5:7878', 'http://192.168.1.5:7878'],
+    ['nas.local', 'http://nas.local'],
+    ['http://notes.example.com', 'http://notes.example.com']
+  ])('%s is tried at %s', async (typed, address) => {
+    await connect(typed, unreachable)
+    expect(unreachable.connectRemoteWorkspace.mock.calls[0]![0]).toBe(address)
+  })
+
+  it('says how to ask for plain http, only when https was assumed and nothing answered', async () => {
+    expect(await connect('notes.example.com', unreachable)).toContain('type http:// before the address')
+    expect(await connect('https://notes.example.com', unreachable)).not.toContain('type http://')
+    expect(await connect('notes.example.com')).not.toContain('type http://')
+  })
+
+  it.each(['http://notes.example.com', 'notes.example.com'])(
+    '%s updates the remote saved over http instead of adding a second one',
+    async (typed) => {
+      // Stops at the save: what follows opens the vault.
+      const save = vi.fn().mockRejectedValue(new Error('saved'))
+      await connect(
+        typed,
+        {
+          connectRemoteWorkspace: vi.fn().mockResolvedValue({
+            vault: { root: '/srv/notes', name: 'notes' },
+            capabilities: {}
+          }),
+          getRemoteWorkspaceInfo: vi.fn().mockResolvedValue({ mode: 'remote', baseUrl: 'https://notes.example.com' }),
+          saveRemoteWorkspaceProfile: save
+        },
+        [{ id: 'home', name: 'Home', baseUrl: 'http://notes.example.com', vaultPath: '/srv/notes', hasCredential: true, lastConnectedAt: null }]
+      )
+      expect(save.mock.calls[0]![0]).toMatchObject({ id: 'home', name: 'Home', baseUrl: 'https://notes.example.com' })
+    }
+  )
+})

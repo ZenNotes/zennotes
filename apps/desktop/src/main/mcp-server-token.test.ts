@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   followAppServerToken,
   getServerTokenState,
+  moveServerToken,
   removeServerToken,
   shareServerToken,
   type ServerTokenPaths
@@ -128,5 +129,34 @@ describe('a shared token follows the app', () => {
     await fsp.writeFile(credentialsPath(paths.configDir), '[tokens\n')
     await followAppServerToken(SERVER, 'same', 'next', paths)
     expect(await fsp.readFile(credentialsPath(paths.configDir), 'utf8')).toBe('[tokens\n')
+  })
+})
+
+describe('a server that moved up to https', () => {
+  const HTTP = 'http://notes.example.test'
+  const HTTPS = 'https://notes.example.test'
+  const at = (baseUrl: string) => readSavedServerToken(paths.configDir, baseUrl)
+
+  it('takes the token the app shared along, and still removes it with the server', async () => {
+    await shareServerToken({ baseUrl: HTTP, token: 'app-token' }, paths)
+    await moveServerToken(HTTP, HTTPS, paths)
+    expect([await at(HTTP), await at(HTTPS)]).toEqual([null, 'app-token'])
+    await followAppServerToken(HTTPS, 'app-token', null, paths)
+    expect(await at(HTTPS)).toBeNull()
+  })
+
+  it("leaves a token from zn connect where the user put it, and doesn't claim the copy", async () => {
+    await writeSavedServerToken(paths.configDir, HTTP, 'from-zn-connect')
+    await moveServerToken(HTTP, HTTPS, paths)
+    expect([await at(HTTP), await at(HTTPS)]).toEqual(['from-zn-connect', 'from-zn-connect'])
+    await followAppServerToken(HTTPS, 'from-zn-connect', null, paths)
+    expect(await at(HTTPS)).toBe('from-zn-connect')
+  })
+
+  it('never replaces a token already saved for the https address', async () => {
+    await writeSavedServerToken(paths.configDir, HTTP, 'old')
+    await writeSavedServerToken(paths.configDir, HTTPS, 'new')
+    await moveServerToken(HTTP, HTTPS, paths)
+    expect(await at(HTTPS)).toBe('new')
   })
 })

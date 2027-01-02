@@ -283,7 +283,8 @@ export class RemoteVault {
   // ---- workspace state (kept device-local, per connection) -------------
 
   async readWorkspaceState(): Promise<string | null> {
-    return localStorage.getItem(this.stateKey)
+    // A server that moved up to https keeps the tabs left at its http address.
+    return localStorage.getItem(this.stateKey) ?? localStorage.getItem(this.stateKey.replace(':https://', ':http://'))
   }
 
   async writeWorkspaceState(json: string): Promise<void> {

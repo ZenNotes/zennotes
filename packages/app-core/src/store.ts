@@ -17,6 +17,7 @@ import {
 } from './lib/editor-cursor-position'
 import { editorSelectionWords } from './lib/editor-selection-words'
 import { DEFAULT_VAULT_SETTINGS } from '@shared/ipc'
+import { hasScheme, httpsAddressFor, normalizeServerAddress } from '@shared/server-address'
 import { normalizeVaultDisplayName, resolveVaultName, vaultFolderName } from '@shared/vault-display-name'
 import {
   DEFAULT_HARPER_DIALECT,
@@ -5364,12 +5365,6 @@ function remirrorOpenRecordPages(
   }
 }
 
-function normalizeServerBaseUrl(value: string): string {
-  const trimmed = value.trim()
-  const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`
-  return normalized.replace(/\/+$/, '')
-}
-
 function deriveRemoteProfileName(
   baseUrl: string,
   vault: VaultInfo | null,
@@ -5377,9 +5372,9 @@ function deriveRemoteProfileName(
 ): string {
   let host = 'ZenNotes Server'
   try {
-    host = new URL(normalizeServerBaseUrl(baseUrl)).host || host
+    host = new URL(normalizeServerAddress(baseUrl)).host || host
   } catch {
-    host = normalizeServerBaseUrl(baseUrl)
+    host = normalizeServerAddress(baseUrl)
   }
   const base = vault?.name ? `${vault.name} (${host})` : host
   if (!existing.some((entry) => entry.name === base)) return base
@@ -5399,13 +5394,13 @@ function findMatchingRemoteProfile(
   baseUrl: string,
   vaultPath: string | null
 ): RemoteWorkspaceProfile | null {
-  const normalizedBaseUrl = normalizeServerBaseUrl(baseUrl)
+  const normalizedBaseUrl = normalizeServerAddress(baseUrl)
+  const sameVault = profiles.filter((entry) => (entry.vaultPath ?? null) === (vaultPath ?? null))
   return (
-    profiles.find(
-      (entry) =>
-        normalizeServerBaseUrl(entry.baseUrl) === normalizedBaseUrl &&
-        (entry.vaultPath ?? null) === (vaultPath ?? null)
-    ) ?? null
+    sameVault.find((entry) => normalizeServerAddress(entry.baseUrl) === normalizedBaseUrl) ??
+    // Saved over http before the server moved up to https: the same remote.
+    sameVault.find((entry) => httpsAddressFor(normalizeServerAddress(entry.baseUrl)) === normalizedBaseUrl) ??
+    null
   )
 }
 
@@ -13636,6 +13631,7 @@ export const useStore = create<Store>((set, get) => {
   },
 
   connectRemoteWorkspace: () => runWorkspaceTransition(async () => {
+    let assumedHttps = false
     try {
       await get().flushDirtyNotes()
       const capabilities = window.zen.getCapabilities()
@@ -13661,7 +13657,7 @@ export const useStore = create<Store>((set, get) => {
         validate: (value) => {
           try {
             // eslint-disable-next-line no-new
-            new URL(normalizeServerBaseUrl(value))
+            new URL(normalizeServerAddress(value))
             return null
           } catch {
             return 'Enter a valid server URL.'
@@ -13670,8 +13666,9 @@ export const useStore = create<Store>((set, get) => {
       })
       if (!baseUrl) return
 
-      const normalizedBaseUrl = normalizeServerBaseUrl(baseUrl)
+      const normalizedBaseUrl = normalizeServerAddress(baseUrl)
       lastTriedRemoteBaseUrl = normalizedBaseUrl
+      assumedHttps = !hasScheme(baseUrl) && normalizedBaseUrl.startsWith('https://')
 
       // A host that sends extra headers (#1091) asks for them on this same
       // step, for a server behind an access gateway; one that does not keeps
@@ -13699,6 +13696,9 @@ export const useStore = create<Store>((set, get) => {
       // The server took these details; from here on it is the current
       // remote that the next Connect opens on.
       lastTriedRemoteBaseUrl = null
+      // Where it answered: a server that sends http on to https is at its
+      // https address from now on, and is saved there.
+      const connectedBaseUrl = (await window.zen.getRemoteWorkspaceInfo())?.baseUrl ?? normalizedBaseUrl
 
       if (!vault && result.capabilities.supportsVaultSelection) {
         const enteredPath = await pickServerDirectoryApp(
@@ -13725,15 +13725,15 @@ export const useStore = create<Store>((set, get) => {
 
       const existingProfile = findMatchingRemoteProfile(
         get().remoteWorkspaceProfiles,
-        normalizedBaseUrl,
+        connectedBaseUrl,
         vault.root
       )
       const savedProfile = await window.zen.saveRemoteWorkspaceProfile({
         id: existingProfile?.id,
         name:
           existingProfile?.name ??
-          deriveRemoteProfileName(normalizedBaseUrl, vault, get().remoteWorkspaceProfiles),
-        baseUrl: normalizedBaseUrl,
+          deriveRemoteProfileName(connectedBaseUrl, vault, get().remoteWorkspaceProfiles),
+        baseUrl: connectedBaseUrl,
         authToken: authToken.trim() || null,
         // Like a blank token, no headers keeps what the profile has saved.
         ...(auth.headers.length > 0 ? { headers: auth.headers } : {}),
@@ -13778,7 +13778,7 @@ export const useStore = create<Store>((set, get) => {
         pinnedRefPath: null,
         workspaceRestored: false,
         remoteWorkspaceInfo:
-          remoteWorkspaceInfo && remoteWorkspaceInfo.baseUrl === normalizedBaseUrl
+          remoteWorkspaceInfo && remoteWorkspaceInfo.baseUrl === connectedBaseUrl
             ? { ...remoteWorkspaceInfo, profileId: savedProfile.id }
             : remoteWorkspaceInfo
       })
@@ -13787,9 +13787,14 @@ export const useStore = create<Store>((set, get) => {
     } catch (error) {
       // In the app's own dialog, not window.alert: on Windows a native alert
       // left every text field deaf to typing, this step's included (#1106).
+      const reason = humanIpcError(error, 'The connection failed.')
       await noticeApp({
         title: "Couldn't connect to the server",
-        description: humanIpcError(error, 'The connection failed.')
+        // Plain http is never tried on its own: the token would go out with it.
+        description:
+          assumedHttps && /could not connect/i.test(reason)
+            ? `${reason} The address had no http:// or https:// in front, so https was used. If this server only has http, type http:// before the address.`
+            : reason
       })
     }
   }),
@@ -13825,6 +13830,8 @@ export const useStore = create<Store>((set, get) => {
         const selectedVault: VaultInfo = vault
         await window.zen.saveRemoteWorkspaceProfile({
           ...profile,
+          // Connecting can have moved it to the server's https address.
+          baseUrl: (await window.zen.getRemoteWorkspaceInfo())?.baseUrl ?? profile.baseUrl,
           vaultPath: selectedVault.root
         })
       }
@@ -13917,6 +13924,7 @@ export const useStore = create<Store>((set, get) => {
       if (currentProfile) {
         await window.zen.saveRemoteWorkspaceProfile({
           ...currentProfile,
+          baseUrl: remoteInfo.baseUrl ?? currentProfile.baseUrl,
           vaultPath: selectedVault.root
         })
       }

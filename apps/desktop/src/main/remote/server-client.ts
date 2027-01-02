@@ -29,6 +29,7 @@ import {
   normalizeBaseUrl,
   requestErrorMessage
 } from './connection'
+import { httpsAddressFor, movedToHttps } from '@shared/server-address'
 import { trustSystemCertificates } from '../system-trust'
 import {
   applyRemoteHeaders,
@@ -82,6 +83,28 @@ export class RemoteRequestError extends Error {
   ) {
     super(message)
   }
+}
+
+/**
+ * The address to connect to for a saved or typed one. A server behind a proxy
+ * that sends http on to https would be asked over http every time, token and
+ * extra headers in the clear, so it is asked once without them, and answers
+ * with where it lives.
+ */
+export async function secureServerAddress(value: string): Promise<string> {
+  const baseUrl = normalizeBaseUrl(value)
+  if (!httpsAddressFor(baseUrl)) return baseUrl
+  trustSystemCertificates()
+  const asked = `${baseUrl}/api/capabilities`
+  let response: Response
+  try {
+    response = await fetch(asked, { redirect: 'manual' })
+  } catch (error) {
+    throw new RemoteConnectionError(connectionErrorMessage(baseUrl, error))
+  }
+  void response.body?.cancel().catch(() => {})
+  const location = response.status >= 300 && response.status < 400 && response.headers.get('location')
+  return (location && movedToHttps(baseUrl, asked, location)) || baseUrl
 }
 
 export class RemoteServerClient {

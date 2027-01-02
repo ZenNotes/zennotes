@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { isImeComposing } from '../lib/ime'
 import type { RemoteWorkspaceProfileInput } from '@shared/ipc'
+import { normalizeServerAddress } from '@shared/server-address'
 import { Modal } from './ui/Modal'
 import { Button } from './ui/Button'
 import {
@@ -59,11 +60,7 @@ export function RemoteWorkspaceProfileModal({
     setSubmitting(false)
   }, [options.initialValue, options.title])
 
-  const normalizedBaseUrl = useMemo(() => {
-    const trimmed = baseUrl.trim()
-    if (!trimmed) return ''
-    return /^https?:\/\//i.test(trimmed) ? trimmed.replace(/\/+$/, '') : `http://${trimmed.replace(/\/+$/, '')}`
-  }, [baseUrl])
+  const normalizedBaseUrl = useMemo(() => (baseUrl.trim() ? normalizeServerAddress(baseUrl) : ''), [baseUrl])
 
   const submit = useCallback(async (): Promise<void> => {
     if (submitting) return

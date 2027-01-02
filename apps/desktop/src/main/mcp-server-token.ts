@@ -116,6 +116,26 @@ export async function removeServerToken(
 }
 
 /**
+ * A server that moved up to https keeps the token zn and the MCP servers look
+ * up by its address. One the app shared moves along; one saved with
+ * `zn connect` is the user's, so it also stays where they put it.
+ */
+export async function moveServerToken(
+  from: string,
+  to: string,
+  paths: ServerTokenPaths
+): Promise<void> {
+  const saved = await inspectSavedServerToken(paths.configDir, from)
+  if (saved.kind !== 'saved') return
+  if ((await inspectSavedServerToken(paths.configDir, to)).kind !== 'none') return
+  await writeSavedServerToken(paths.configDir, to, saved.token)
+  if (!(await readReceipts(paths.receiptsPath)).has(serverTokenKey(from))) return
+  await recordShare(paths, serverTokenKey(to), true)
+  await writeSavedServerToken(paths.configDir, from, null)
+  await recordShare(paths, serverTokenKey(from), false)
+}
+
+/**
  * Keeps a shared token in step with the app's: `next` is the server's new
  * token in the app, or null once the app has none for it (the token was
  * cleared, or the server forgotten). Only a token the app shared, and that

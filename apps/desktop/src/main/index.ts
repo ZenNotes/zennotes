@@ -301,7 +301,11 @@ import type { ShareTarget } from "./share-inbox";
 import { BUILTIN_TEMPLATES } from "@shared/builtin-templates";
 import { findTemplate, mergeTemplates, parseCustomTemplate } from "@shared/template-files";
 import { renderTemplate } from "@renderer/lib/template-render";
-import { RemoteRequestError, RemoteServerClient } from "./remote/server-client";
+import {
+  RemoteRequestError,
+  RemoteServerClient,
+  secureServerAddress,
+} from "./remote/server-client";
 import {
   getMcpClientStatuses,
   getMcpServerRuntime,
@@ -311,6 +315,7 @@ import {
 import {
   followAppServerToken,
   getServerTokenState,
+  moveServerToken,
   removeServerToken,
   shareServerToken,
   type ServerTokenPaths,
@@ -2645,6 +2650,35 @@ function findRemoteProfileById(
   return profiles.find((entry) => entry.id === id) ?? null;
 }
 
+/**
+ * A server answered at its https address, so everything saved under the http
+ * one goes there from now on. Call it only after that answer: a hotel's sign-in
+ * page can redirect to https too. Tokens and extra headers are kept by profile
+ * id and stay as they are; the token zn and the MCP servers read goes by
+ * address and moves along. Never worth failing a connection over.
+ */
+async function keepServerAddress(saved: string, answered: string): Promise<void> {
+  const from = normalizeBaseUrl(saved);
+  if (from === answered) return;
+  const moved = <T extends { baseUrl: string }>(entry: T): T =>
+    normalizeBaseUrl(entry.baseUrl) === from
+      ? { ...entry, baseUrl: answered }
+      : entry;
+  try {
+    await updateConfig((cfg) => ({
+      ...cfg,
+      remoteWorkspace: cfg.remoteWorkspace && moved(cfg.remoteWorkspace),
+      remoteWorkspaceProfiles: cfg.remoteWorkspaceProfiles.map(moved),
+    }));
+    await moveServerToken(from, answered, serverTokenPaths());
+  } catch (err) {
+    console.warn(
+      "[remote] could not save the server's https address:",
+      (err as Error).message,
+    );
+  }
+}
+
 async function migrateLegacyRemoteWorkspaceSecrets(): Promise<void> {
   const cfg = await loadConfig();
   let changed = false;
@@ -2953,12 +2987,13 @@ async function setRemoteWorkspace(
   } = {},
 ): Promise<{ vault: VaultInfo | null; capabilities: ServerCapabilities }> {
   const client = new RemoteServerClient({
-    baseUrl,
+    baseUrl: await secureServerAddress(baseUrl),
     authToken,
     headers: options.headers,
     onStalePath: () => sendRemoteResync(),
   });
   let capabilities = await client.getCapabilities();
+  await keepServerAddress(baseUrl, client.baseUrl);
   remoteWorkspaceBootError = null;
   let vault = await client.getCurrentVault();
   const preferredVaultPath = options.vaultPath?.trim() || null;
@@ -3991,13 +4026,14 @@ function getRemoteMirrorService(): RemoteMirrorSyncService {
       findRemoteProfileById((await loadConfig()).remoteWorkspaceProfiles, id)
         ?.name ?? null,
     connection: async (id) => {
+      const capabilities =
+        mirrorCapabilities.get(id) ?? (await probeServerCapabilities(id));
+      // Read after the probe, which can move the server to its https address.
       const profile = findRemoteProfileById(
         (await loadConfig()).remoteWorkspaceProfiles,
         id,
       );
       if (!profile) return null;
-      const capabilities =
-        mirrorCapabilities.get(id) ?? (await probeServerCapabilities(id));
       return {
         baseUrl: normalizeBaseUrl(profile.baseUrl),
         authToken: await getRemoteWorkspaceSecret(profile.id),
@@ -4038,19 +4074,24 @@ function notifyMirrorWindows(
   }
 }
 
-async function mirrorProfileClient(
+/** A client for a saved remote, and what its server answered. Throws while the
+ *  server cannot be reached. */
+async function reachMirrorProfile(
   profileId: string,
-): Promise<RemoteServerClient | null> {
+): Promise<{ client: RemoteServerClient; capabilities: ServerCapabilities } | null> {
   const profile = findRemoteProfileById(
     (await loadConfig()).remoteWorkspaceProfiles,
     profileId,
   );
   if (!profile) return null;
-  return new RemoteServerClient({
-    baseUrl: profile.baseUrl,
+  const client = new RemoteServerClient({
+    baseUrl: await secureServerAddress(profile.baseUrl),
     authToken: await getRemoteWorkspaceSecret(profile.id),
     headers: await getRemoteWorkspaceHeaders(profile.id),
   });
+  const capabilities = await client.getCapabilities();
+  await keepServerAddress(profile.baseUrl, client.baseUrl);
+  return { client, capabilities };
 }
 
 /** What a saved remote's server can do, asked without changing anything on it. */
@@ -4058,11 +4099,10 @@ async function probeServerCapabilities(
   profileId: string,
 ): Promise<ServerCapabilities | null> {
   try {
-    const client = await mirrorProfileClient(profileId);
-    if (!client) return null;
-    const capabilities = await client.getCapabilities();
-    mirrorCapabilities.set(profileId, capabilities);
-    return capabilities;
+    const reached = await reachMirrorProfile(profileId);
+    if (!reached) return null;
+    mirrorCapabilities.set(profileId, reached.capabilities);
+    return reached.capabilities;
   } catch {
     return null;
   }
@@ -4086,10 +4126,11 @@ function connectMirrorClient(
       (await loadConfig()).remoteWorkspaceProfiles,
       profileId,
     );
-    const client = await mirrorProfileClient(profileId);
-    if (!profile || !client) return null;
     try {
-      let capabilities = await client.getCapabilities();
+      const reached = await reachMirrorProfile(profileId);
+      if (!profile || !reached) return null;
+      const { client } = reached;
+      let { capabilities } = reached;
       const vaultPath = profile.vaultPath?.trim() || null;
       if (capabilities.supportsVaultSelection && vaultPath) {
         const served = await client.getCurrentVault();

@@ -408,7 +408,7 @@ describe('a server saved without headers', () => {
 
 describe('the address of a server', () => {
   it('loses its trailing slashes, however many there are', () => {
-    assert.equal(normalizeBaseUrl(' notes.example.test/zen// '), 'http://notes.example.test/zen')
+    assert.equal(normalizeBaseUrl(' notes.example.test/zen// '), 'https://notes.example.test/zen')
     assert.equal(normalizeBaseUrl(BASE), BASE)
     const long = `${BASE}/${'/'.repeat(200_000)}x`
     const started = performance.now()

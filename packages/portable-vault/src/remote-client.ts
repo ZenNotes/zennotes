@@ -41,6 +41,7 @@ import {
   mayFollowWithHeaders
 } from '@zennotes/shared-domain/remote-gateway'
 import { sanitizeRemoteHeaders, type RemoteHeader } from '@zennotes/shared-domain/remote-headers'
+import { httpsAddressFor, movedToHttps, normalizeServerAddress } from '@zennotes/shared-domain/server-address'
 import { importedAssetFilename } from './imported-assets'
 import { localAssetTargetKind } from './vault-core'
 
@@ -175,13 +176,33 @@ function responseHeader(response: HttpResponse, name: string): string {
   return ''
 }
 
-export function normalizeBaseUrl(value: string): string {
-  const trimmed = value.trim()
-  const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`
-  // A loop and not /\/+$/, which is slow on a long run of slashes.
-  let end = normalized.length
-  while (normalized[end - 1] === '/') end -= 1
-  return normalized.slice(0, end)
+export const normalizeBaseUrl = normalizeServerAddress
+
+/**
+ * The address to connect to for a saved or typed one. A server behind a proxy
+ * that sends http on to https would be asked over http every time, token and
+ * extra headers in the clear, so it is asked once without them, and answers
+ * with where it lives. The desktop app does the same (server-client.ts).
+ */
+export async function secureServerAddress(value: string): Promise<string> {
+  const baseUrl = normalizeBaseUrl(value)
+  if (!httpsAddressFor(baseUrl)) return baseUrl
+  const asked = `${baseUrl}/api/capabilities`
+  let response: HttpResponse
+  try {
+    response = await portableHost().http.request({
+      url: asked,
+      method: 'GET',
+      headers: { 'Cache-Control': 'no-store' },
+      connectTimeout: TIMEOUT_MS,
+      readTimeout: TIMEOUT_MS,
+      disableRedirects: true
+    })
+  } catch (error) {
+    throw new Error(connectionErrorMessage(baseUrl, error))
+  }
+  const location = response.status >= 300 && response.status < 400 && responseHeader(response, 'location')
+  return (location && movedToHttps(baseUrl, asked, location)) || baseUrl
 }
 
 export class RemoteClient {
