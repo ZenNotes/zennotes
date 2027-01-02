@@ -229,16 +229,21 @@ function itemText(field: DbField, item: unknown): string {
   return scalarText(item)
 }
 
-/** A note target from `[[Target]]` or a bare title or path. What a link
- *  cannot hold would break the cell it is written into. */
-function noteTarget(field: DbField, raw: string, shownAs: string = raw): string {
-  let target = raw.trim()
-  const wrapped = /^\[\[([\s\S]*)\]\]$/.exec(target)
-  if (wrapped) target = wrapped[1].trim()
-  if (/[[\]|\r\n]/.test(target)) {
+/** What a note link holds, from `[[Target]]` or a bare title or path, either with
+ *  the text to show after a bar (`Target|text`, which a Markdown table writes as
+ *  `Target\|text`). What a link cannot hold would break the cell it is written
+ *  into. */
+function noteLinkText(field: DbField, raw: string, shownAs: string = raw): string {
+  let text = raw.trim()
+  const wrapped = /^\[\[([\s\S]*)\]\]$/.exec(text)
+  if (wrapped) text = wrapped[1].trim()
+  const bar = text.indexOf('|')
+  const target = (bar < 0 ? text : text.slice(0, bar).replace(/\\$/, '')).trim()
+  const label = bar < 0 ? '' : text.slice(bar + 1).trim()
+  if (/[[\]\r\n]/.test(text) || (!target && bar >= 0)) {
     throw new Error(`${field.name} takes note titles or paths, not "${shownAs}".`)
   }
-  return target
+  return label ? `${target}|${label}` : target
 }
 
 /** A select option as the grid makes one: trimmed, no commas. */
@@ -302,33 +307,33 @@ export function cellFor(field: DbField, value: unknown): { cell: string; options
         throw new Error(`${name} takes one note link, not ${value.length}.`)
       }
       const raw = value === null ? '' : Array.isArray(value) ? itemText(field, value[0] ?? null) : scalarText(value)
-      const target = noteTarget(field, raw)
-      return { cell: target ? joinNoteLinks([target]) : '' }
+      const link = noteLinkText(field, raw)
+      return { cell: link ? joinNoteLinks([link]) : '' }
     }
     case 'noteMulti': {
-      let targets: string[]
-      if (value === null) targets = []
+      let links: string[]
+      if (value === null) links = []
       else if (Array.isArray(value)) {
-        targets = value.map((item) => {
+        links = value.map((item) => {
           const raw = itemText(field, item)
-          return noteTarget(field, raw)
+          return noteLinkText(field, raw)
         })
       } else {
         const text = scalarText(value)
         if (text.includes('[[')) {
           // A cell's own spelling: links, and nothing else between them.
           const inner: string[] = []
-          const rest = text.replace(/\[\[([\s\S]*?)\]\]/g, (_, target: string) => {
-            inner.push(target)
+          const rest = text.replace(/\[\[([\s\S]*?)\]\]/g, (_, link: string) => {
+            inner.push(link)
             return ' '
           })
           if (rest.trim()) throw new Error(`${name} takes note titles or paths, not "${text}".`)
-          targets = inner.map((target) => noteTarget(field, target, text))
+          links = inner.map((link) => noteLinkText(field, link, text))
         } else {
-          targets = [noteTarget(field, text)]
+          links = [noteLinkText(field, text)]
         }
       }
-      return { cell: joinNoteLinks(targets.filter(Boolean)) }
+      return { cell: joinNoteLinks(links.filter(Boolean)) }
     }
     default:
       return { cell: value === null ? '' : scalarText(value) }
@@ -573,7 +578,7 @@ export const DATABASE_TOOLS: ToolDef[] = [
     schema: {
       name: 'create_record',
       description:
-        "Add a record to a database, as the app's + Row does, and return it. `values` is keyed by field name or id; each value must fit its field's type (see describe_database): text as a string, number as a number, checkbox as true or false, date as YYYY-MM-DD, select as one value (a new one becomes an option), multiSelect as a list, note as one note title or path, noteMulti as a list of them. `page: true`, or a `body`, also creates the record's page note.",
+        "Add a record to a database, as the app's + Row does, and return it. `values` is keyed by field name or id; each value must fit its field's type (see describe_database): text as a string, number as a number, checkbox as true or false, date as YYYY-MM-DD, select as one value (a new one becomes an option), multiSelect as a list, note as one note title or path (`Title|text` shows other text), noteMulti as a list of them. `page: true`, or a `body`, also creates the record's page note.",
       inputSchema: {
         type: 'object',
         properties: {

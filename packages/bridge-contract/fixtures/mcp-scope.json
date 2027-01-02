@@ -2312,12 +2312,64 @@
             "id": "r1",
             "values": {
               "Related": [
-                "a|b"
+                "a]b"
               ]
             }
           },
           "expect": {
-            "error": "Related takes note titles or paths, not \"a|b\"."
+            "error": "Related takes note titles or paths, not \"a]b\"."
+          }
+        },
+        {
+          "tool": "update_record",
+          "args": {
+            "database": "Tracker",
+            "id": "r1",
+            "values": {
+              "Related": [
+                "|b"
+              ]
+            }
+          },
+          "expect": {
+            "error": "Related takes note titles or paths, not \"|b\"."
+          }
+        },
+        {
+          "tool": "update_record",
+          "args": {
+            "database": "Tracker",
+            "id": "r1",
+            "values": {
+              "Owner": "[[Plan|the plan]]",
+              "Related": [
+                "Plan|the plan",
+                "Notes"
+              ]
+            }
+          },
+          "expect": {
+            "match": {
+              "id": "r1",
+              "values": {
+                "Owner": "Plan",
+                "Related": [
+                  "Plan",
+                  "Notes"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "tool": "read_note",
+          "args": {
+            "path": "Projects/Tracker.base/Ship it.md"
+          },
+          "expect": {
+            "contains": [
+              "[[Plan|the plan]] [[Notes]]"
+            ]
           }
         },
         {

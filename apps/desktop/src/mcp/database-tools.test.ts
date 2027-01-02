@@ -239,10 +239,24 @@ describe('values as the grid stores them', () => {
       cell: '[[Plain title]]',
       value: ['Plain title']
     })
-    for (const bad of ['see [[A]]', '[[A|alias]]', 'two\nlines']) {
+    for (const bad of ['see [[A]]', '[[|alias]]', 'a|b]', 'two\nlines']) {
       expect(
         await refused(client, 'update_record', { database: 'Tracker', id: 'r1', values: { Related: bad } })
       ).toBe(`Related takes note titles or paths, not "${bad}".`)
+    }
+  })
+
+  it('stores the text a link shows, and reads the note it goes to (#1219)', async () => {
+    const client = await connect()
+    for (const given of ['Plan|the plan', '[[Plan|the plan]]', ' [[ Plan | the plan ]] ', 'Plan\\|the plan', ['Plan|the plan']]) {
+      expect(await roundTrip(client, 'Owner', given)).toEqual({ cell: '[[Plan|the plan]]', value: 'Plan' })
+    }
+    expect(await roundTrip(client, 'Owner', 'Plan|')).toEqual({ cell: '[[Plan]]', value: 'Plan' })
+    for (const given of [['Plan|the plan', 'Notes'], '[[Plan|the plan]] [[Notes]]']) {
+      expect(await roundTrip(client, 'Related', given)).toEqual({
+        cell: '[[Plan|the plan]] [[Notes]]',
+        value: ['Plan', 'Notes']
+      })
     }
   })
 
