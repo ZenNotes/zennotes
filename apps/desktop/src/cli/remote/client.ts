@@ -70,11 +70,15 @@ export class CliRemoteClient {
    * gets them from the environment. The standalone Go `zn` (ZenNotes/tui)
    * reads the same variable under the same rules. A value that does not parse throws here, before
    * any request, with the reason.
+   *
+   * `knownUrl` is where this server answered a moment ago. It is not looked
+   * for again then.
    */
   constructor(
     private readonly givenUrl: string,
     private readonly givenToken: string | null,
-    private readonly headers: readonly RemoteHeader[] = remoteHeadersFromEnv(process.env)
+    private readonly headers: readonly RemoteHeader[] = remoteHeadersFromEnv(process.env),
+    private readonly knownUrl: string | null = null
   ) {}
 
   /** Found before the first request and kept. A server that did not answer is
@@ -95,7 +99,7 @@ export class CliRemoteClient {
    * move: a token saved for https must not go to a server that has only http.
    */
   private async findServer(): Promise<ServerAddress> {
-    const baseUrl = await secureServerAddress(this.givenUrl)
+    const baseUrl = this.knownUrl ?? (await secureServerAddress(this.givenUrl))
     const moved = baseUrl !== normalizeBaseUrl(this.givenUrl)
     return {
       baseUrl,

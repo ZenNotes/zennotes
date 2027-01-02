@@ -2,7 +2,7 @@ import { promises as fsp } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createBackend, servedTarget } from '../backend'
+import { createBackend } from '../backend'
 import { VaultSession } from '../../mcp/server'
 import type { VaultTarget } from '../vault-target'
 
@@ -24,7 +24,10 @@ let sent: Sent[]
 let configDir: string
 
 /** `http` answers the http side; the https side is a server that needs TOKEN. */
-function answering(http: (url: string) => Response | Promise<Response>): void {
+function answering(
+  http: (url: string) => Response | Promise<Response>,
+  https?: () => Response
+): void {
   sent = []
   vi.stubGlobal(
     'fetch',
@@ -33,6 +36,7 @@ function answering(http: (url: string) => Response | Promise<Response>): void {
       const token = headers.get('authorization')?.replace('Bearer ', '') ?? null
       sent.push({ method: init.method ?? 'GET', url, token, gateway: headers.has('x-gateway'), body: init.body != null })
       if (url.startsWith('http:')) return await http(url)
+      if (https) return https()
       if (token !== TOKEN) return new Response('unauthorized', { status: 401 })
       if (url.endsWith('/api/vault')) return Response.json({ root: '/srv/notes', name: 'notes' })
       return Response.json(url.endsWith('/settings') ? { primaryNotesLocation: 'inbox' } : [])
@@ -111,17 +115,106 @@ describe('a server given by an http address that sends requests on to https', ()
     expect(overHttp()).toEqual([PROBE])
   })
 
-  it("an assistant's session asks for the address once a call and never switches vaults over it", async () => {
+  it("an assistant's session asks for the address once and never switches vaults over it", async () => {
     await saveToken(HTTPS)
     answering(toHttps)
-    const session = new VaultSession(async () => server(null), createBackend, false, servedTarget)
+    const session = new VaultSession(async () => server(null), createBackend)
     const first = await session.backendFor(false)
     await first.backend.listNotes()
     const second = await session.backendFor(false)
     await second.backend.writeNote('inbox/A.md', 'private')
     expect(second.backend).toBe(first.backend)
     expect(second.target).toMatchObject({ baseUrl: HTTPS, authToken: TOKEN, vaultPath: '/srv/notes' })
-    expect(overHttp()).toEqual([PROBE, PROBE])
+    expect(overHttp()).toEqual([PROBE])
+  })
+
+  it('a session that reached it over https stays there, whatever answers over http later', async () => {
+    answering(toHttps)
+    const session = new VaultSession(async () => server(), createBackend)
+    await session.backendFor(false)
+    // The laptop is on a hotel's network now, which answers for every http host.
+    for (const portal of [
+      () => new Response('<html>Sign in</html>', { headers: { 'content-type': 'text/html' } }),
+      () => new Response(null, { status: 302, headers: { location: 'http://portal.test/' } })
+    ]) {
+      answering(portal)
+      const { backend, failure } = await session.backendFor(false)
+      expect(failure).toBeUndefined()
+      await backend.writeNote('inbox/A.md', 'private')
+      expect(overHttp()).toEqual([])
+    }
+  })
+
+  it('says how to go on when a server it reached over https stops answering there', async () => {
+    answering(toHttps)
+    const session = new VaultSession(async () => server(), createBackend)
+    await session.backendFor(false)
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('fetch failed'))))
+    const { failure } = await session.backendFor(true)
+    expect(String(failure)).toMatch(/Could not connect .*does not go back to http.*restart the MCP server/)
+  })
+
+  it('a server set back to http is looked for again, whichever way the session got to https', async () => {
+    for (const before of [[HTTPS], [HTTP, HTTPS]]) {
+      answering(toHttps)
+      let given = HTTP
+      const session = new VaultSession(async () => server(TOKEN, given), createBackend)
+      for (given of before) await session.backendFor(false)
+      // Another server answers there, so the session may not go on in the old vault.
+      answering(() => Response.json({ root: '/srv/other', name: 'other' }))
+      given = HTTP
+      await expect(session.backendFor(false)).rejects.toThrow('The ZenNotes vault changed')
+      expect(sent.map((request) => request.url)).toEqual([PROBE.url, `${HTTP}/api/vault`])
+    }
+  })
+
+  it('a token for one server never goes to the one the session was on before', async () => {
+    let target = server('token-a', 'http://a.example.test')
+    const session = new VaultSession(async () => target, createBackend)
+    answering(toHttps, () => Response.json({ root: '/srv/notes', name: 'notes' }))
+    await session.backendFor(false)
+    target = server('token-b', 'http://b.example.test')
+    await session.backendFor(true)
+    const secret = sent.filter((request) => request.token)
+    expect(secret.length).toBeGreaterThan(1)
+    for (const { url, token } of secret) {
+      expect(url).toContain(token === 'token-a' ? 'https://a.example.test/' : 'https://b.example.test/')
+    }
+  })
+
+  it('finds a token saved for the https address while the session is there', async () => {
+    await saveToken(HTTPS)
+    answering(toHttps)
+    const session = new VaultSession(async () => server(null), createBackend)
+    await session.backendFor(false)
+    expect((await session.backendFor(false)).target).toMatchObject({ baseUrl: HTTPS, authToken: TOKEN })
+  })
+})
+
+describe('an assistant on a server that has only http', () => {
+  const plain = (url: string): Response =>
+    Response.json(url.endsWith('/api/vault') ? { root: '/srv/notes', name: 'notes' } : [])
+
+  it('looks for the https address once a call, not once more for the vault it opens', async () => {
+    answering(plain)
+    const session = new VaultSession(async () => server(), createBackend)
+    await (await session.backendFor(false)).backend.listNotes()
+    expect(sent.map((request) => request.url.slice(HTTP.length))).toEqual(['/api/capabilities', '/api/vault', '/api/notes'])
+  })
+
+  it('a lookup the server never answers holds up its own call and no other', async () => {
+    let asked = 0
+    // The second lookup gets no answer.
+    answering((url) => (url.endsWith('/api/capabilities') && ++asked === 2 ? new Promise(() => {}) : plain(url)))
+    const session = new VaultSession(async () => server(), createBackend)
+    const call = async (): Promise<unknown> => await (await session.backendFor(false)).backend.listNotes()
+    expect(await call()).toEqual([])
+    let stuck = true
+    void call().finally(() => (stuck = false))
+    // Waiting on the stuck one would run into the test's time limit.
+    expect(await call()).toEqual([])
+    expect(asked).toBe(3)
+    expect(stuck).toBe(true)
   })
 })
 
