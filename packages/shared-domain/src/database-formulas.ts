@@ -416,6 +416,17 @@ export function formulaProblem(stored: string, fields: DbField[]): string | null
   return problem
 }
 
+/** The ids of the columns a stored formula names. */
+export function formulaReferences(stored: string, fields: DbField[]): string[] {
+  const out: string[] = []
+  mapReferences(stored, (ref, source) => {
+    const id = ref.id ?? fieldByName(fields, ref.name!)?.id
+    if (id !== undefined) out.push(id)
+    return source
+  })
+  return out
+}
+
 /** True when a formula reads its own row, so it fits every row of a column. */
 export function usesThisRow(stored: string): boolean {
   let found = false

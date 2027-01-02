@@ -9,6 +9,13 @@
  */
 
 import {
+  groupField,
+  isSelectType,
+  VALUELESS_FILTERS,
+  viewFields,
+  withWholeViews
+} from '@shared/database-design'
+import {
   addRowInView,
   composePageBody,
   ensureSelectOption,
@@ -29,7 +36,8 @@ import {
   formDirFromCsvPath,
   type DatabaseDoc,
   type DbField,
-  type DbRow
+  type DbRow,
+  type DbView
 } from '@shared/databases'
 import { compareMcpScopePaths, foldMcpScopePath } from '@shared/mcp-scope'
 import { resolveFolderPath } from '@shared/system-folder-paths'
@@ -48,7 +56,7 @@ import { isValidIsoDate } from './work-tools.js'
 
 /* ---------- Finding a database ------------------------------------------ */
 
-interface Database {
+export interface Database {
   title: string
   path: string
 }
@@ -74,7 +82,7 @@ async function reachableDatabases(access: DatabaseAccess): Promise<Database[]> {
 
 /** A client's `database`: a listed path, its `.base` folder, or a title. A
  *  hidden database answers as a missing one. */
-async function findDatabase(access: DatabaseAccess, ref: string): Promise<Database> {
+export async function findDatabase(access: DatabaseAccess, ref: string): Promise<Database> {
   const all = await reachableDatabases(access)
   const norm = ref.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
   const hit =
@@ -92,7 +100,7 @@ async function findDatabase(access: DatabaseAccess, ref: string): Promise<Databa
 
 /** Opens a database the app has opened before. One it has not would get a
  *  schema inferred and written by openDatabase, a write no call asked for. */
-async function openDatabase(access: DatabaseAccess, db: Database): Promise<DatabaseDoc> {
+export async function openDatabase(access: DatabaseAccess, db: Database): Promise<DatabaseDoc> {
   if (!(await access.ops.readDatabaseSchema(db.path))) {
     throw new Error(`${db.title} has no schema yet. Open it in ZenNotes once, then try again.`)
   }
@@ -107,7 +115,7 @@ function findRecord(doc: DatabaseDoc, db: Database, id: string): DbRow {
 
 /* ---------- Reading values ---------------------------------------------- */
 
-const NUMBER_RE = /^-?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/
+export const NUMBER_RE = /^-?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/
 
 /** A cell as JSON, by its field's type. */
 function readValue(field: DbField, cell: string): unknown {
@@ -146,12 +154,65 @@ function recordOf(doc: DatabaseDoc, row: DbRow, access: DatabaseAccess): Record<
   }
 }
 
+function viewOf(doc: DatabaseDoc, view: DbView): Record<string, unknown> {
+  const name = (id: string): string => doc.fields.find((f) => f.id === id)?.name ?? id
+  const group = view.type === 'board' ? groupField(doc, view) : undefined
+  return {
+    id: view.id,
+    name: view.name,
+    type: view.type,
+    fields: viewFields(doc, view).map((f) => f.name),
+    filters: view.filters.map((f) => ({
+      field: name(f.fieldId),
+      op: f.op,
+      ...(VALUELESS_FILTERS.has(f.op) ? {} : { value: f.value ?? '' })
+    })),
+    match: view.filterConjunction === 'or' ? 'any' : 'all',
+    sorts: view.sorts.map((s) => ({ field: name(s.fieldId), direction: s.direction })),
+    ...(group ? { groupBy: group.name } : {})
+  }
+}
+
+/** A database as describe_database answers it, in the words update_database takes. */
+export function describeDatabase(opened: DatabaseDoc): Record<string, unknown> {
+  const doc = withWholeViews(opened)
+  const fields = doc.fields.filter((f) => f.id !== doc.idFieldId)
+  return {
+    title: doc.title,
+    path: doc.path,
+    rowCount: doc.rows.length,
+    titleField: fields[0]?.name ?? null,
+    fields: fields.map((f) => {
+      const options = f.options ?? []
+      const colors = options.filter((o) => o.color).map((o) => [o.value, o.color])
+      return {
+        id: f.id,
+        name: f.name,
+        type: f.type,
+        // Its cells work themselves out; setting one replaces the formula there.
+        ...(f.formula && takesFormulas(doc, f) ? { formula: showFormula(f.formula, doc.fields) } : {}),
+        // Options drawn from notes are not listed: the folder or tag they
+        // come from may be one this client cannot see.
+        ...(!isSelectType(f.type)
+          ? {}
+          : f.optionsSource
+            ? { optionsFrom: f.optionsSource.kind }
+            : {
+                options: options.map((o) => o.value),
+                ...(colors.length > 0 ? { optionColors: Object.fromEntries(colors) } : {})
+              })
+      }
+    }),
+    views: doc.views.map((v) => viewOf(doc, v))
+  }
+}
+
 /* ---------- Writing values ---------------------------------------------- */
 
-const CHECKBOX_FALSE = new Set(['false', '0', 'no', 'unchecked', ''])
+export const CHECKBOX_FALSE = new Set(['false', '0', 'no', 'unchecked', ''])
 
 /** A value as an error names it: a string as written, anything else as JSON. */
-function shown(value: unknown): string {
+export function shown(value: unknown): string {
   return typeof value === 'string' ? value : JSON.stringify(value)
 }
 
@@ -181,13 +242,13 @@ function noteTarget(field: DbField, raw: string, shownAs: string = raw): string 
 }
 
 /** A select option as the grid makes one: trimmed, no commas. */
-function optionValue(raw: string): string {
+export function optionValue(raw: string): string {
   return raw.trim().replace(/,/g, ' ')
 }
 
 /** The cell a value is stored as, and the options it needs. Mirrors the
  *  write rules of the shared contract, type by type. */
-function cellFor(field: DbField, value: unknown): { cell: string; options?: string[] } {
+export function cellFor(field: DbField, value: unknown): { cell: string; options?: string[] } {
   const name = field.name
   if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
     throw new Error(`${name} takes one value, not an object.`)
@@ -277,14 +338,20 @@ function cellFor(field: DbField, value: unknown): { cell: string; options?: stri
 /** A field by name (case ignored) or id. The id field names the row, which
  *  pages and views point at, so it stays as it is. */
 function fieldFor(doc: DatabaseDoc, db: Database, key: string): DbField {
+  const field = findField(doc, db.title, key)
+  if (field.id === doc.idFieldId) throw new Error('The id field cannot be set.')
+  return field
+}
+
+/** The field a client's key names: its name in any case, else its id. */
+export function findField(doc: DatabaseDoc, title: string, key: string): DbField {
   const lower = key.toLowerCase()
   const field =
     doc.fields.find((f) => f.name.toLowerCase() === lower) ?? doc.fields.find((f) => f.id === key)
   if (!field) {
     const names = doc.fields.filter((f) => f.id !== doc.idFieldId).map((f) => f.name)
-    throw new Error(`No field named "${key}" in ${db.title}. Fields: ${names.join(', ')}`)
+    throw new Error(`No field named "${key}" in ${title}. Fields: ${names.join(', ')}`)
   }
-  if (field.id === doc.idFieldId) throw new Error('The id field cannot be set.')
   return field
 }
 
@@ -332,7 +399,7 @@ async function persist(
 
 /** One database's writes take turns, as one note's do: each reads the rows and
  *  writes them back whole. */
-function databaseTurn<T>(backend: VaultBackend, db: Database, run: () => Promise<T>): Promise<T> {
+export function databaseTurn<T>(backend: VaultBackend, db: Database, run: () => Promise<T>): Promise<T> {
   const dir = formDirFromCsvPath(db.path) ?? db.path
   if (backend.kind === 'local') return noteTurn(backend.root, dir, run)
   return oneAtATime(`${backend.label}\u0000${foldMcpScopePath(dir)}`, run)
@@ -344,13 +411,15 @@ function pageTurn<T>(backend: VaultBackend, page: string, run: () => Promise<T>)
 }
 
 /** A page's frontmatter mirrors its row, and its body stays. False when the
- *  page is gone or out of reach. */
-async function mirrorPage(
+ *  page is gone or out of reach, or when `compose` leaves it as it is. */
+export async function mirrorPage(
   access: DatabaseAccess,
   backend: VaultBackend,
   doc: DatabaseDoc,
   row: DbRow,
-  page: string
+  page: string,
+  compose: (text: string) => string | null = (text) =>
+    composePageBody(doc, row, parseFrontmatter(text).body)
 ): Promise<boolean> {
   if (!access.writablePage(page)) return false
   return await pageTurn(backend, page, async () => {
@@ -360,7 +429,9 @@ async function mirrorPage(
     } catch {
       return false
     }
-    await access.vault.writeNote(page, composePageBody(doc, row, parseFrontmatter(text).body))
+    const next = compose(text)
+    if (next === null) return false
+    if (next !== text) await access.vault.writeNote(page, next)
     return true
   })
 }
@@ -391,7 +462,7 @@ function valuesArg(args: Record<string, unknown>, required: boolean): Record<str
   return values as Record<string, unknown>
 }
 
-const DATABASE_ARG = {
+export const DATABASE_ARG = {
   type: 'string',
   description:
     'The database: its `path` from list_databases, its `.base` folder, or its title.'
@@ -413,7 +484,7 @@ export const DATABASE_TOOLS: ToolDef[] = [
     schema: {
       name: 'describe_database',
       description:
-        "Describe a database: its row count, its title field (the first field, which names each record), every field with its id, name and type (text, number, checkbox, date, select, multiSelect, note, noteMulti), a select field's options or where it draws them from, and its views. Call this before create_record or update_record so each value fits its field's type.",
+        "Describe a database: its row count, its title field (the first field, which names each record), every field with its id, name and type (text, number, checkbox, date, select, multiSelect, note, noteMulti), a select field's options or where it draws them from, and its views with the fields they show, their filters and their sorts. Call this before create_record or update_record so each value fits its field's type, and before update_database, which takes the same names.",
       inputSchema: {
         type: 'object',
         properties: { database: DATABASE_ARG },
@@ -425,31 +496,7 @@ export const DATABASE_TOOLS: ToolDef[] = [
       const access = await databaseAccess(backend, 'read')
       const db = await findDatabase(access, ref)
       const doc = await openDatabase(access, db)
-      const fields = doc.fields.filter((f) => f.id !== doc.idFieldId)
-      return {
-        title: db.title,
-        path: db.path,
-        rowCount: doc.rows.length,
-        titleField: fields[0]?.name ?? null,
-        fields: fields.map((f) => {
-          const choices = f.type === 'select' || f.type === 'multiSelect'
-          return {
-            id: f.id,
-            name: f.name,
-            type: f.type,
-            // Its cells work themselves out; setting one replaces the formula there.
-            ...(f.formula && takesFormulas(doc, f) ? { formula: showFormula(f.formula, doc.fields) } : {}),
-            // Options drawn from notes are not listed: the folder or tag they
-            // come from may be one this client cannot see.
-            ...(choices && f.optionsSource
-              ? { optionsFrom: f.optionsSource.kind }
-              : choices
-                ? { options: (f.options ?? []).map((o) => o.value) }
-                : {})
-          }
-        }),
-        views: doc.views.map((v) => ({ name: v.name, type: v.type }))
-      }
+      return describeDatabase(doc)
     }
   },
   {

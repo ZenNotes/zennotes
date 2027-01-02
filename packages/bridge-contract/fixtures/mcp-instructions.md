@@ -242,10 +242,18 @@ list_assets; read_asset shows you one, up to 5 MiB.
 A `.base` folder is a ZenNotes database: rows in `data.csv`, field
 types and views in `schema.json`. Never edit those files with the note or
 asset tools: use list_databases and describe_database, then list_records,
-read_record, create_record, update_record or delete_record.
+read_record, create_record, update_record or delete_record. To make a
+database or change its fields and views, use create_database,
+update_database, delete_field or delete_view.
 
 - Address a record by its `id`, which never changes.
 - Call describe_database before writing, so each value fits its field's type.
+- Give create_database its fields, options and views in the same call. The
+  first field names each record.
+- update_database changes only what you give it. Read the `notes` in its
+  answer: they say which values do not fit a changed type.
+- delete_field deletes its value in every record for good. Ask the user first
+  when there are any.
 
 ## Comments: reviewing a note together
 

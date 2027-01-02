@@ -451,6 +451,11 @@ class ScopeView {
     throw this.createRefusal()
   }
 
+  /** Whether something is at a path, listed or not. */
+  taken(rel: string): Promise<boolean> {
+    return this.occupied(rel)
+  }
+
   /** Whether a system folder is one of those, however it is spelled. */
   isLinkedFolder(dir: string): boolean {
     return this.linkedFolders.some((entry) => isInsideMcpScopeEntryFolded(dir, entry))
@@ -1223,7 +1228,20 @@ export class ScopedBackend implements VaultBackend {
       // A link is out of a path scope's view, and a write would land wherever
       // it leads.
       writablePage: (rel) => v.visible(rel) && (!restricted || v.byPath.has(rel)),
-      refuseHiddenPage: (dir, title) => v.refuseHiddenLanding(dir, title)
+      refuseHiddenPage: (dir, title) => v.refuseHiddenLanding(dir, title),
+      destination: (folder, subpath) => this.databaseDestination(folder, subpath)
+    }
+  }
+
+  /** Where a new database would go: a folder create_note could use, and the last
+   *  word on the database's own, whose name a counter may change. */
+  async databaseDestination(folder: NoteFolder, subpath: string): Promise<DatabaseDestination> {
+    const v = await this.load()
+    return {
+      subpath: await v.destination(folder, subpath),
+      allow: async (formDir) => {
+        if (!v.visible(formDir) || (await v.taken(formDir))) throw v.createRefusal()
+      }
     }
   }
 
@@ -1255,6 +1273,15 @@ export interface DatabaseAccess {
   writablePage: (rel: string) => boolean
   /** Refuses a new record page whose free name is a hidden path. */
   refuseHiddenPage: (dir: string, title: string) => Promise<void>
+  /** Where a new database would go, or a refusal. */
+  destination: (folder: NoteFolder, subpath: string) => Promise<DatabaseDestination>
+}
+
+export interface DatabaseDestination {
+  /** The subpath in the vault's spelling. */
+  subpath: string
+  /** Refuses the folder the database is about to get when it may not have it. */
+  allow: (formDir: string) => Promise<void>
 }
 
 /** The database tools' view of a backend, scoped or not. */
@@ -1268,7 +1295,14 @@ export async function databaseAccess(
     vault: backend,
     visible: () => true,
     writablePage: () => true,
-    refuseHiddenPage: async () => undefined
+    refuseHiddenPage: async () => undefined,
+    // With no scope the same rules hold: never inside another database, a hidden
+    // folder or a link, where no listing would find the new one.
+    destination: (folder, subpath) =>
+      new ScopedBackend(backend, { access: 'write', allow: [], deny: [] }).databaseDestination(
+        folder,
+        subpath
+      )
   }
 }
 

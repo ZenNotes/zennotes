@@ -42,6 +42,7 @@ import { outsideTemplateFolder } from '@shared/template-folder'
 import { ScopedBackend, scopeBackend, scrubVaultRoot } from './scoped-backend.js'
 import { ASSET_TOOLS, LIST_ASSETS_TOOL } from './asset-tools.js'
 import { DATABASE_TOOLS } from './database-tools.js'
+import { DATABASE_DESIGN_TOOLS } from './database-design-tools.js'
 import { WORK_TOOLS } from './work-tools.js'
 import {
   optionalBoolean,
@@ -972,7 +973,8 @@ const TOOLS: ToolDef[] = [
   },
   ...ASSET_TOOLS,
   ...WORK_TOOLS,
-  ...DATABASE_TOOLS
+  ...DATABASE_TOOLS,
+  ...DATABASE_DESIGN_TOOLS
 ]
 
 /* ---------- Server plumbing ------------------------------------------ */

@@ -155,7 +155,11 @@ describe('tools run through the backend', () => {
       'read_record',
       'create_record',
       'update_record',
-      'delete_record'
+      'delete_record',
+      'create_database',
+      'update_database',
+      'delete_field',
+      'delete_view'
     ])
   })
 })

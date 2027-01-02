@@ -1,7 +1,13 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { DatabaseDoc } from './databases'
-import { FORMULA_FUNCTIONS, recalcDatabase, showFormula } from './database-formulas'
+import {
+  FORMULA_FUNCTIONS,
+  formulaProblem,
+  recalcDatabase,
+  showFormula,
+  storeFormula
+} from './database-formulas'
 import { setCell } from './database-records'
 
 // The terminal app, its command line and its MCP server work formulas out from
@@ -31,6 +37,11 @@ describe('the database formulas contract', () => {
   })
   it.each(contract.shown)('shows $stored as $shown', ({ stored, shown }) => {
     expect(showFormula(stored, contract.table.fields)).toBe(shown)
+  })
+  it.each(contract.entered)('takes $typed as it is typed', ({ typed, stored, problem }) => {
+    const { fields } = contract.table
+    expect(storeFormula(typed, fields)).toBe(stored)
+    expect(formulaProblem(stored, fields)).toBe(problem)
   })
   it.each(contract.typedOver)('takes a value typed $name', ({ field, row, after, cells }) => {
     const rows = ['r1', 'r2'].map((id) => ({ id, cells: { id, x: 'old' } }))

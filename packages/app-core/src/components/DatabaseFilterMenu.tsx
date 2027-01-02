@@ -31,7 +31,7 @@ const OP_LABELS: Record<FilterOp, string> = {
 }
 
 /** Which operators make sense for each field type. */
-const OPS_FOR_TYPE: Record<FieldType, FilterOp[]> = {
+export const OPS_FOR_TYPE: Record<FieldType, FilterOp[]> = {
   text: ['is', 'isNot', 'contains', 'notContains', 'isEmpty', 'isNotEmpty'],
   number: ['is', 'isNot', 'gt', 'lt', 'isEmpty', 'isNotEmpty'],
   date: ['is', 'before', 'after', 'isEmpty', 'isNotEmpty'],

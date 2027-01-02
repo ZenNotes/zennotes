@@ -109,6 +109,24 @@
         "Data/loose.csv": "id,Name\nl1,Loose row\n",
         "Data/loose.csv.base.json": "{\n  \"version\": 1,\n  \"idFieldId\": \"f-id\",\n  \"fields\": [\n    {\n      \"id\": \"f-id\",\n      \"name\": \"id\",\n      \"type\": \"text\",\n      \"hidden\": true\n    },\n    {\n      \"id\": \"f-name\",\n      \"name\": \"Name\",\n      \"type\": \"text\"\n    }\n  ],\n  \"views\": [\n    {\n      \"id\": \"v1\",\n      \"name\": \"Table\",\n      \"type\": \"table\"\n    }\n  ],\n  \"activeViewId\": \"v1\"\n}\n"
       }
+    },
+    "design": {
+      "files": {
+        ".zennotes/vault.json": "{\"primaryNotesLocation\":\"root\"}",
+        "Projects/Plan.md": "# Plan\n",
+        "Projects/Shop.base/data.csv": "id,Name,Stage,Tags,Price,Quantity,Total,Code,Links\nr1,Lamp,Doing,\"web, api\",10,2,20,12,x1\nr2,Desk,Idea,,100,1,100,abc,\nr3,Chair,,api,40,,7,,\n",
+        "Projects/Shop.base/schema.json": "{\n  \"version\": 1,\n  \"idFieldId\": \"f-id\",\n  \"fields\": [\n    {\n      \"id\": \"f-id\",\n      \"name\": \"id\",\n      \"type\": \"text\",\n      \"hidden\": true\n    },\n    {\n      \"id\": \"f-name\",\n      \"name\": \"Name\",\n      \"type\": \"text\",\n      \"width\": 240\n    },\n    {\n      \"id\": \"f-stage\",\n      \"name\": \"Stage\",\n      \"type\": \"select\",\n      \"options\": [\n        {\n          \"id\": \"o1\",\n          \"value\": \"Idea\",\n          \"color\": \"blue\"\n        },\n        {\n          \"id\": \"o2\",\n          \"value\": \"Doing\",\n          \"label\": \"In progress\"\n        },\n        {\n          \"id\": \"o3\",\n          \"value\": \"Done\"\n        }\n      ]\n    },\n    {\n      \"id\": \"f-tags\",\n      \"name\": \"Tags\",\n      \"type\": \"multiSelect\",\n      \"options\": [\n        {\n          \"id\": \"o4\",\n          \"value\": \"web\"\n        },\n        {\n          \"id\": \"o5\",\n          \"value\": \"api\"\n        }\n      ]\n    },\n    {\n      \"id\": \"f-price\",\n      \"name\": \"Price\",\n      \"type\": \"number\",\n      \"format\": {\n        \"number\": \"currency\",\n        \"currency\": \"EUR\"\n      }\n    },\n    {\n      \"id\": \"f-qty\",\n      \"name\": \"Quantity\",\n      \"type\": \"number\"\n    },\n    {\n      \"id\": \"f-total\",\n      \"name\": \"Total\",\n      \"type\": \"number\",\n      \"formula\": \"={@f-price}*{@f-qty}\",\n      \"cellFormulas\": {\n        \"r3\": null\n      }\n    },\n    {\n      \"id\": \"f-note\",\n      \"name\": \"Code\",\n      \"type\": \"text\",\n      \"fromTheFuture\": {\n        \"kept\": true\n      }\n    },\n    {\n      \"id\": \"f-links\",\n      \"name\": \"Links\",\n      \"type\": \"hologram\",\n      \"target\": \"Elsewhere\"\n    }\n  ],\n  \"views\": [\n    {\n      \"id\": \"v1\",\n      \"name\": \"Everything\",\n      \"type\": \"table\",\n      \"filters\": [],\n      \"sorts\": [],\n      \"columnOrder\": [\n        \"f-id\",\n        \"f-name\",\n        \"f-stage\",\n        \"f-price\",\n        \"f-qty\",\n        \"f-total\",\n        \"f-note\",\n        \"f-tags\",\n        \"f-links\"\n      ],\n      \"hiddenFieldIds\": [\n        \"f-id\",\n        \"f-tags\"\n      ],\n      \"columnWidths\": {\n        \"f-price\": 90\n      }\n    },\n    {\n      \"id\": \"v2\",\n      \"name\": \"Board\",\n      \"type\": \"board\",\n      \"filters\": [\n        {\n          \"fieldId\": \"f-stage\",\n          \"op\": \"isNot\",\n          \"value\": \"Idea\"\n        },\n        {\n          \"fieldId\": \"f-price\",\n          \"op\": \"gt\",\n          \"value\": \"5\"\n        }\n      ],\n      \"filterConjunction\": \"or\",\n      \"sorts\": [\n        {\n          \"fieldId\": \"f-qty\",\n          \"direction\": \"desc\"\n        }\n      ],\n      \"groupByFieldId\": \"f-stage\",\n      \"boardColumnOrder\": [\n        \"Done\",\n        \"Doing\",\n        \"Idea\"\n      ],\n      \"cardFieldIds\": [\n        \"f-name\",\n        \"f-price\"\n      ],\n      \"fromTheFuture\": 1\n    }\n  ],\n  \"activeViewId\": \"v1\",\n  \"pages\": {\n    \"r1\": \"Lamp.md\"\n  },\n  \"fromTheFuture\": {\n    \"a\": [\n      1,\n      2\n    ]\n  }\n}\n",
+        "Projects/Shop.base/Lamp.md": "---\nStage: Doing\nTags: web, api\nPrice: 10\nQuantity: 2\nTotal: 20\nCode: 12\nLinks: x1\naliases:\n  - Bedside\n# mine\ncssclass: wide\n---\n# Lamp\n\nWarm light.\n",
+        "Projects/Fresh.base/data.csv": "Name\nalpha\n",
+        "Projects/Secret.base/data.csv": "id,Name\ns1,x\n",
+        "Projects/Bare.base/data.csv": "id,Name\nb1,x\n",
+        "Projects/Bare.base/schema.json": "{\"version\":1,\"idFieldId\":\"i\",\"fields\":[{\"id\":\"i\",\"name\":\"id\",\"type\":\"text\"},{\"id\":\"n\",\"name\":\"Name\",\"type\":\"text\"}],\"views\":[{\"id\":\"v\",\"name\":\"Mine\",\"type\":\"table\"}],\"activeViewId\":\"v\"}",
+        "Journal/Diary.md": "# Diary\n"
+      },
+      "symlinks": {
+        "Projects/inner": "../Journal",
+        "Projects/Linked.base": "../Journal"
+      }
     }
   },
   "flagCases": [
@@ -173,7 +191,7 @@
       "id": "listings-show-only-what-is-shared",
       "vault": "root",
       "flags": { "access": "write", "allow": ["/projects", "Areas/Health"], "deny": ["Projects/Clients"] },
-      "tools": { "count": 51, "absent": ["empty_trash"] },
+      "tools": { "count": 55, "absent": ["empty_trash"] },
       "calls": [
         {
           "tool": "list_notes",
@@ -536,7 +554,7 @@
       "vault": "root",
       "flags": { "access": "write" },
       "tools": {
-        "count": 52,
+        "count": 56,
         "include": ["empty_trash", "delete_folder", "upload_asset", "update_task"],
         "annotations": {
           "list_notes": { "readOnlyHint": true, "idempotentHint": false, "openWorldHint": false },
@@ -565,7 +583,7 @@
       "id": "deny-only-keeps-the-rest-of-the-vault",
       "vault": "root",
       "flags": { "deny": ["Journal"] },
-      "tools": { "count": 51, "absent": ["empty_trash"] },
+      "tools": { "count": 55, "absent": ["empty_trash"] },
       "calls": [
         {
           "tool": "list_notes",
@@ -2619,6 +2637,2780 @@
           "Projects/Tracker.base/data.csv": "id,Name,Status,Done,Due,Points,Tags,Owner,Related,Area\nr1,Ship it,Doing,false,2026-12-01,3,\"web, api\",[[Plan]],[[Plan]] [[Notes]],\nr2,Write docs,Todo,true,,,docs,,,\n"
         }
       }
+    },
+    {
+      "id": "a-database-is-described-with-its-views-and-colors",
+      "vault": "design",
+      "flags": {
+        "access": "read",
+        "allow": [
+          "Projects"
+        ]
+      },
+      "tools": {
+        "absent": [
+          "create_database",
+          "update_database",
+          "delete_field",
+          "delete_view"
+        ]
+      },
+      "disk": {
+        "equals": {
+          "Projects/Shop.base/schema.json": "{\n  \"version\": 1,\n  \"idFieldId\": \"f-id\",\n  \"fields\": [\n    {\n      \"id\": \"f-id\",\n      \"name\": \"id\",\n      \"type\": \"text\",\n      \"hidden\": true\n    },\n    {\n      \"id\": \"f-name\",\n      \"name\": \"Name\",\n      \"type\": \"text\",\n      \"width\": 240\n    },\n    {\n      \"id\": \"f-stage\",\n      \"name\": \"Stage\",\n      \"type\": \"select\",\n      \"options\": [\n        {\n          \"id\": \"o1\",\n          \"value\": \"Idea\",\n          \"color\": \"blue\"\n        },\n        {\n          \"id\": \"o2\",\n          \"value\": \"Doing\",\n          \"label\": \"In progress\"\n        },\n        {\n          \"id\": \"o3\",\n          \"value\": \"Done\"\n        }\n      ]\n    },\n    {\n      \"id\": \"f-tags\",\n      \"name\": \"Tags\",\n      \"type\": \"multiSelect\",\n      \"options\": [\n        {\n          \"id\": \"o4\",\n          \"value\": \"web\"\n        },\n        {\n          \"id\": \"o5\",\n          \"value\": \"api\"\n        }\n      ]\n    },\n    {\n      \"id\": \"f-price\",\n      \"name\": \"Price\",\n      \"type\": \"number\",\n      \"format\": {\n        \"number\": \"currency\",\n        \"currency\": \"EUR\"\n      }\n    },\n    {\n      \"id\": \"f-qty\",\n      \"name\": \"Quantity\",\n      \"type\": \"number\"\n    },\n    {\n      \"id\": \"f-total\",\n      \"name\": \"Total\",\n      \"type\": \"number\",\n      \"formula\": \"={@f-price}*{@f-qty}\",\n      \"cellFormulas\": {\n        \"r3\": null\n      }\n    },\n    {\n      \"id\": \"f-note\",\n      \"name\": \"Code\",\n      \"type\": \"text\",\n      \"fromTheFuture\": {\n        \"kept\": true\n      }\n    },\n    {\n      \"id\": \"f-links\",\n      \"name\": \"Links\",\n      \"type\": \"hologram\",\n      \"target\": \"Elsewhere\"\n    }\n  ],\n  \"views\": [\n    {\n      \"id\": \"v1\",\n      \"name\": \"Everything\",\n      \"type\": \"table\",\n      \"filters\": [],\n      \"sorts\": [],\n      \"columnOrder\": [\n        \"f-id\",\n        \"f-name\",\n        \"f-stage\",\n        \"f-price\",\n        \"f-qty\",\n        \"f-total\",\n        \"f-note\",\n        \"f-tags\",\n        \"f-links\"\n      ],\n      \"hiddenFieldIds\": [\n        \"f-id\",\n        \"f-tags\"\n      ],\n      \"columnWidths\": {\n        \"f-price\": 90\n      }\n    },\n    {\n      \"id\": \"v2\",\n      \"name\": \"Board\",\n      \"type\": \"board\",\n      \"filters\": [\n        {\n          \"fieldId\": \"f-stage\",\n          \"op\": \"isNot\",\n          \"value\": \"Idea\"\n        },\n        {\n          \"fieldId\": \"f-price\",\n          \"op\": \"gt\",\n          \"value\": \"5\"\n        }\n      ],\n      \"filterConjunction\": \"or\",\n      \"sorts\": [\n        {\n          \"fieldId\": \"f-qty\",\n          \"direction\": \"desc\"\n        }\n      ],\n      \"groupByFieldId\": \"f-stage\",\n      \"boardColumnOrder\": [\n        \"Done\",\n        \"Doing\",\n        \"Idea\"\n      ],\n      \"cardFieldIds\": [\n        \"f-name\",\n        \"f-price\"\n      ],\n      \"fromTheFuture\": 1\n    }\n  ],\n  \"activeViewId\": \"v1\",\n  \"pages\": {\n    \"r1\": \"Lamp.md\"\n  },\n  \"fromTheFuture\": {\n    \"a\": [\n      1,\n      2\n    ]\n  }\n}\n",
+          "Projects/Shop.base/data.csv": "id,Name,Stage,Tags,Price,Quantity,Total,Code,Links\nr1,Lamp,Doing,\"web, api\",10,2,20,12,x1\nr2,Desk,Idea,,100,1,100,abc,\nr3,Chair,,api,40,,7,,\n"
+        }
+      },
+      "calls": [
+        {
+          "tool": "describe_database",
+          "args": {
+            "database": "Shop"
+          },
+          "expect": {
+            "match": {
+              "rowCount": 3,
+              "titleField": "Name",
+              "fields": [
+                {
+                  "id": "f-name",
+                  "name": "Name",
+                  "type": "text"
+                },
+                {
+                  "name": "Stage",
+                  "options": [
+                    "Idea",
+                    "Doing",
+                    "Done"
+                  ],
+                  "optionColors": {
+                    "Idea": "blue"
+                  }
+                },
+                {
+                  "name": "Tags",
+                  "options": [
+                    "web",
+                    "api"
+                  ]
+                },
+                {
+                  "name": "Price"
+                },
+                {
+                  "name": "Quantity"
+                },
+                {
+                  "name": "Total",
+                  "formula": "=[@Price]*[@Quantity]"
+                },
+                {
+                  "name": "Code"
+                },
+                {
+                  "name": "Links",
+                  "type": "hologram"
+                }
+              ],
+              "views": [
+                {
+                  "id": "v1",
+                  "name": "Everything",
+                  "type": "table",
+                  "fields": [
+                    "Name",
+                    "Stage",
+                    "Price",
+                    "Quantity",
+                    "Total",
+                    "Code",
+                    "Links"
+                  ],
+                  "filters": [],
+                  "match": "all",
+                  "sorts": []
+                },
+                {
+                  "id": "v2",
+                  "name": "Board",
+                  "type": "board",
+                  "fields": [
+                    "Name",
+                    "Price"
+                  ],
+                  "filters": [
+                    {
+                      "field": "Stage",
+                      "op": "isNot",
+                      "value": "Idea"
+                    },
+                    {
+                      "field": "Price",
+                      "op": "gt",
+                      "value": "5"
+                    }
+                  ],
+                  "match": "any",
+                  "sorts": [
+                    {
+                      "field": "Quantity",
+                      "direction": "desc"
+                    }
+                  ],
+                  "groupBy": "Stage"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "tool": "create_database",
+          "args": {
+            "title": "X"
+          },
+          "expect": {
+            "notOffered": true
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "name": "X"
+              }
+            ]
+          },
+          "expect": {
+            "notOffered": true
+          }
+        },
+        {
+          "tool": "delete_field",
+          "args": {
+            "database": "Shop",
+            "field": "Code"
+          },
+          "expect": {
+            "notOffered": true
+          }
+        },
+        {
+          "tool": "delete_view",
+          "args": {
+            "database": "Shop",
+            "view": "Board"
+          },
+          "expect": {
+            "notOffered": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "comment-access-cannot-shape-a-database",
+      "vault": "design",
+      "flags": {
+        "access": "comment"
+      },
+      "tools": {
+        "absent": [
+          "create_database",
+          "update_database",
+          "delete_field",
+          "delete_view"
+        ]
+      },
+      "disk": {
+        "absent": [
+          "X.base"
+        ]
+      },
+      "calls": [
+        {
+          "tool": "create_database",
+          "args": {
+            "title": "X"
+          },
+          "expect": {
+            "notOffered": true
+          }
+        },
+        {
+          "tool": "delete_field",
+          "args": {
+            "database": "Shop",
+            "field": "Code"
+          },
+          "expect": {
+            "notOffered": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-database-is-made-whole",
+      "vault": "design",
+      "flags": {
+        "access": "write",
+        "allow": [
+          "Projects"
+        ]
+      },
+      "tools": {
+        "include": [
+          "create_database",
+          "update_database",
+          "delete_field",
+          "delete_view"
+        ],
+        "annotations": {
+          "create_database": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": false
+          },
+          "update_database": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "idempotentHint": false,
+            "openWorldHint": false
+          },
+          "delete_field": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "idempotentHint": false,
+            "openWorldHint": false
+          },
+          "delete_view": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "idempotentHint": false,
+            "openWorldHint": false
+          }
+        }
+      },
+      "disk": {
+        "absent": [
+          "Projects/Broken.base"
+        ]
+      },
+      "calls": [
+        {
+          "tool": "create_database",
+          "args": {
+            "title": "Invoices: 2027",
+            "subpath": "projects/Money",
+            "fields": [
+              {
+                "name": "Client"
+              },
+              {
+                "name": "Net",
+                "type": "number"
+              },
+              {
+                "name": "Gross",
+                "type": "number",
+                "formula": "=[@Net]*(1+[@VAT]"
+              },
+              {
+                "name": "VAT",
+                "type": "number"
+              },
+              {
+                "name": "State",
+                "type": "select",
+                "options": [
+                  "Open",
+                  " Paid "
+                ],
+                "optionColors": {
+                  "Paid": "green"
+                }
+              },
+              {
+                "name": "Sent",
+                "type": "date"
+              }
+            ],
+            "views": [
+              {
+                "name": "Open first",
+                "fields": [
+                  "Client",
+                  "Gross"
+                ],
+                "sorts": [
+                  {
+                    "field": "state"
+                  },
+                  {
+                    "field": "Sent",
+                    "direction": "desc"
+                  }
+                ]
+              },
+              {
+                "type": "board",
+                "filters": [
+                  {
+                    "field": "Sent",
+                    "op": "after",
+                    "value": "2027-01-01"
+                  },
+                  {
+                    "field": "State",
+                    "op": "is",
+                    "value": "Open"
+                  }
+                ],
+                "match": "any"
+              }
+            ]
+          },
+          "expect": {
+            "match": {
+              "title": "Invoices- 2027",
+              "path": "Projects/Money/Invoices- 2027.base/data.csv",
+              "rowCount": 0,
+              "titleField": "Client",
+              "fields": [
+                {
+                  "name": "Client",
+                  "type": "text"
+                },
+                {
+                  "name": "Net",
+                  "type": "number"
+                },
+                {
+                  "name": "Gross",
+                  "formula": "=[@Net]*(1+[@VAT])"
+                },
+                {
+                  "name": "VAT"
+                },
+                {
+                  "name": "State",
+                  "options": [
+                    "Open",
+                    "Paid"
+                  ],
+                  "optionColors": {
+                    "Paid": "green"
+                  }
+                },
+                {
+                  "name": "Sent",
+                  "type": "date"
+                }
+              ],
+              "views": [
+                {
+                  "name": "Open first",
+                  "type": "table",
+                  "fields": [
+                    "Client",
+                    "Gross"
+                  ],
+                  "sorts": [
+                    {
+                      "field": "State",
+                      "direction": "asc"
+                    },
+                    {
+                      "field": "Sent",
+                      "direction": "desc"
+                    }
+                  ]
+                },
+                {
+                  "name": "Board",
+                  "type": "board",
+                  "groupBy": "State",
+                  "match": "any",
+                  "filters": [
+                    {
+                      "field": "Sent",
+                      "op": "after",
+                      "value": "2027-01-01"
+                    },
+                    {
+                      "field": "State",
+                      "op": "is",
+                      "value": "Open"
+                    }
+                  ],
+                  "fields": [
+                    "Client",
+                    "Net",
+                    "Gross",
+                    "VAT",
+                    "State",
+                    "Sent"
+                  ]
+                }
+              ]
+            },
+            "absentKeys": [
+              "notes"
+            ]
+          }
+        },
+        {
+          "tool": "create_record",
+          "args": {
+            "database": "Invoices- 2027",
+            "values": {
+              "Client": "Acme",
+              "Net": 100,
+              "VAT": 0.19,
+              "State": "Paid"
+            }
+          },
+          "expect": {
+            "match": {
+              "values": {
+                "Gross": 119
+              }
+            }
+          }
+        },
+        {
+          "tool": "create_database",
+          "args": {
+            "title": "Plain",
+            "subpath": "Projects"
+          },
+          "expect": {
+            "match": {
+              "path": "Projects/Plain.base/data.csv",
+              "titleField": "Name",
+              "fields": [
+                {
+                  "name": "Name",
+                  "type": "text"
+                }
+              ],
+              "views": [
+                {
+                  "name": "Table",
+                  "type": "table",
+                  "fields": [
+                    "Name"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "tool": "create_database",
+          "args": {
+            "title": "plain",
+            "subpath": "Projects"
+          },
+          "expect": {
+            "match": {
+              "path": "Projects/plain 2.base/data.csv"
+            }
+          }
+        },
+        {
+          "tool": "create_database",
+          "args": {
+            "title": "Secret",
+            "subpath": "Projects",
+            "fields": [
+              {
+                "name": "A"
+              },
+              {
+                "name": "a"
+              }
+            ]
+          },
+          "expect": {
+            "error": "Secret already has a field named \"A\"."
+          }
+        },
+        {
+          "tool": "create_database",
+          "args": {
+            "title": "Broken",
+            "subpath": "Projects",
+            "fields": [
+              {
+                "name": "A"
+              }
+            ],
+            "views": [
+              {
+                "type": "board"
+              }
+            ]
+          },
+          "expect": {
+            "error": "A board groups by a select field, and Broken has none."
+          }
+        },
+        {
+          "tool": "create_database",
+          "args": {
+            "title": "Broken",
+            "subpath": "Projects",
+            "fields": [
+              {
+                "name": "A"
+              }
+            ],
+            "views": [
+              {
+                "filters": [
+                  {
+                    "field": "B",
+                    "op": "is",
+                    "value": "x"
+                  }
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "error": "No field named \"B\" in Broken. Fields: A"
+          }
+        },
+        {
+          "tool": "create_database",
+          "args": {
+            "title": "Broken",
+            "subpath": "Projects",
+            "fields": [
+              {
+                "name": "A",
+                "formula": "=[@B]"
+              },
+              {
+                "name": "B",
+                "formula": "=[@A]"
+              }
+            ]
+          },
+          "expect": {
+            "error": "The formula for A depends on its own result."
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-database-is-made-only-where-a-note-could-be",
+      "vault": "design",
+      "flags": {
+        "access": "write",
+        "allow": [
+          "Projects"
+        ]
+      },
+      "disk": {
+        "exists": [
+          "Projects/Up.base/schema.json"
+        ],
+        "absent": [
+          "X.base",
+          "Journal/X.base",
+          "Journal/schema.json",
+          "Journal/data.csv",
+          "archive/X.base",
+          "quick/Projects",
+          "Projects/Shop.base/X.base"
+        ]
+      },
+      "calls": [
+        {
+          "tool": "create_database",
+          "args": {
+            "title": "X"
+          },
+          "expect": {
+            "error": "This assistant can create and move notes only inside: Projects."
+          }
+        },
+        {
+          "tool": "create_database",
+          "args": {
+            "title": "X",
+            "subpath": "Journal"
+          },
+          "expect": {
+            "error": "This assistant can create and move notes only inside: Projects."
+          }
+        },
+        {
+          "tool": "create_database",
+          "args": {
+            "title": "X",
+            "subpath": "Projects/../Journal"
+          },
+          "expect": {
+            "error": "This assistant can create and move notes only inside: Projects."
+          }
+        },
+        {
+          "tool": "create_database",
+          "args": {
+            "title": "X",
+            "subpath": "Projects/inner"
+          },
+          "expect": {
+            "error": "This assistant can create and move notes only inside: Projects."
+          }
+        },
+        {
+          "tool": "create_database",
+          "args": {
+            "title": "X",
+            "subpath": "Projects/Shop.base"
+          },
+          "expect": {
+            "error": "This assistant can create and move notes only inside: Projects."
+          }
+        },
+        {
+          "tool": "create_database",
+          "args": {
+            "title": "X",
+            "subpath": "Projects/.hidden"
+          },
+          "expect": {
+            "error": "This assistant can create and move notes only inside: Projects."
+          }
+        },
+        {
+          "tool": "create_database",
+          "args": {
+            "title": "X",
+            "folder": "archive"
+          },
+          "expect": {
+            "error": "This assistant can create and move notes only inside: Projects."
+          }
+        },
+        {
+          "tool": "create_database",
+          "args": {
+            "title": "X",
+            "folder": "quick",
+            "subpath": "Projects"
+          },
+          "expect": {
+            "error": "This assistant can create and move notes only inside: Projects."
+          }
+        },
+        {
+          "tool": "create_database",
+          "args": {
+            "title": "Linked",
+            "subpath": "Projects"
+          },
+          "expect": {
+            "error": "This assistant can create and move notes only inside: Projects."
+          }
+        },
+        {
+          "tool": "create_database",
+          "args": {
+            "title": "X",
+            "folder": "trash"
+          },
+          "expect": {
+            "error": "Refusing to create a database in trash/"
+          }
+        },
+        {
+          "tool": "create_database",
+          "args": {
+            "title": ".X",
+            "subpath": "Projects"
+          },
+          "expect": {
+            "error": "A database name cannot start with a dot."
+          }
+        },
+        {
+          "tool": "create_database",
+          "args": {
+            "title": "a\nb",
+            "subpath": "Projects"
+          },
+          "expect": {
+            "error": "A database name takes one line."
+          }
+        },
+        {
+          "tool": "create_database",
+          "args": {},
+          "expect": {
+            "error": "Missing required string argument: title"
+          }
+        },
+        {
+          "tool": "create_database",
+          "args": {
+            "title": "Up",
+            "subpath": "PROJECTS"
+          },
+          "expect": {
+            "match": {
+              "path": "Projects/Up.base/data.csv"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "without-a-scope-a-database-still-stays-out-of-hidden-places",
+      "vault": "design",
+      "disk": {
+        "absent": [
+          "Journal/X.base",
+          ".zennotes/X.base",
+          "trash/X.base"
+        ]
+      },
+      "calls": [
+        {
+          "tool": "create_database",
+          "args": {
+            "title": "X",
+            "subpath": "../out"
+          },
+          "expect": {
+            "error": "This assistant cannot put notes there."
+          }
+        },
+        {
+          "tool": "create_database",
+          "args": {
+            "title": "X",
+            "subpath": ".zennotes"
+          },
+          "expect": {
+            "error": "This assistant cannot put notes there."
+          }
+        },
+        {
+          "tool": "create_database",
+          "args": {
+            "title": "X",
+            "subpath": "Projects/Shop.base"
+          },
+          "expect": {
+            "error": "This assistant cannot put notes there."
+          }
+        },
+        {
+          "tool": "create_database",
+          "args": {
+            "title": "X",
+            "subpath": "Projects/inner"
+          },
+          "expect": {
+            "error": "This assistant cannot put notes there."
+          }
+        },
+        {
+          "tool": "create_database",
+          "args": {
+            "title": "X",
+            "subpath": "trash"
+          },
+          "expect": {
+            "error": "This assistant cannot put notes there."
+          }
+        },
+        {
+          "tool": "create_database",
+          "args": {
+            "title": "Top"
+          },
+          "expect": {
+            "match": {
+              "path": "Top.base/data.csv"
+            }
+          }
+        },
+        {
+          "tool": "list_databases",
+          "args": {},
+          "expect": {
+            "contains": [
+              "Top.base/data.csv"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-denied-name-takes-no-database",
+      "vault": "design",
+      "flags": {
+        "access": "write",
+        "deny": [
+          "Projects/Secret.base"
+        ]
+      },
+      "disk": {
+        "equals": {
+          "Projects/Secret.base/data.csv": "id,Name\ns1,x\n"
+        }
+      },
+      "calls": [
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Secret",
+            "fields": [
+              {
+                "name": "X"
+              }
+            ]
+          },
+          "expect": {
+            "error": "No database matches \"Secret\". Call list_databases to see the databases you can reach."
+          }
+        },
+        {
+          "tool": "delete_field",
+          "args": {
+            "database": "Projects/Secret.base",
+            "field": "Name"
+          },
+          "expect": {
+            "error": "No database matches \"Projects/Secret.base\". Call list_databases to see the databases you can reach."
+          }
+        },
+        {
+          "tool": "delete_view",
+          "args": {
+            "database": "projects/secret.base",
+            "view": "Table"
+          },
+          "expect": {
+            "error": "No database matches \"projects/secret.base\". Call list_databases to see the databases you can reach."
+          }
+        }
+      ]
+    },
+    {
+      "id": "one-call-changes-fields-and-views-and-nothing-else",
+      "vault": "design",
+      "flags": {
+        "access": "write",
+        "allow": [
+          "Projects"
+        ]
+      },
+      "disk": {
+        "equals": {
+          "Projects/Shop.base/schema.json": "{\n  \"version\": 1,\n  \"idFieldId\": \"f-id\",\n  \"fields\": [\n    {\n      \"id\": \"f-id\",\n      \"name\": \"id\",\n      \"type\": \"text\",\n      \"hidden\": true\n    },\n    {\n      \"id\": \"f-name\",\n      \"name\": \"Name\",\n      \"type\": \"text\",\n      \"width\": 240\n    },\n    {\n      \"id\": \"f-stage\",\n      \"name\": \"Stage\",\n      \"type\": \"select\",\n      \"options\": [\n        {\n          \"id\": \"o3\",\n          \"value\": \"Shipped\"\n        },\n        {\n          \"id\": \"o1\",\n          \"value\": \"Idea\"\n        },\n        {\n          \"id\": \"o2\",\n          \"value\": \"Doing\",\n          \"label\": \"In progress\",\n          \"color\": \"amber\"\n        }\n      ]\n    },\n    {\n      \"id\": \"f-tags\",\n      \"name\": \"Tags\",\n      \"type\": \"multiSelect\",\n      \"options\": [\n        {\n          \"id\": \"o4\",\n          \"value\": \"web\"\n        },\n        {\n          \"id\": \"o5\",\n          \"value\": \"api\"\n        }\n      ]\n    },\n    {\n      \"id\": \"f-price\",\n      \"name\": \"Unit price\",\n      \"type\": \"number\",\n      \"format\": {\n        \"number\": \"currency\",\n        \"currency\": \"EUR\"\n      }\n    },\n    {\n      \"id\": \"f-qty\",\n      \"name\": \"Quantity\",\n      \"type\": \"number\"\n    },\n    {\n      \"id\": \"f-total\",\n      \"name\": \"Total\",\n      \"type\": \"number\",\n      \"formula\": \"={@f-price}*{@f-qty}*2\",\n      \"cellFormulas\": {\n        \"r3\": null\n      }\n    },\n    {\n      \"id\": \"f-note\",\n      \"name\": \"Code\",\n      \"type\": \"text\",\n      \"fromTheFuture\": {\n        \"kept\": true\n      }\n    },\n    {\n      \"id\": \"f-links\",\n      \"name\": \"Links\",\n      \"type\": \"hologram\",\n      \"target\": \"Elsewhere\"\n    }\n  ],\n  \"views\": [\n    {\n      \"id\": \"v1\",\n      \"name\": \"Everything\",\n      \"type\": \"table\",\n      \"filters\": [\n        {\n          \"fieldId\": \"f-stage\",\n          \"op\": \"is\",\n          \"value\": \"Shipped\"\n        },\n        {\n          \"fieldId\": \"f-tags\",\n          \"op\": \"isNotEmpty\"\n        }\n      ],\n      \"sorts\": [\n        {\n          \"fieldId\": \"f-price\",\n          \"direction\": \"asc\"\n        }\n      ],\n      \"columnOrder\": [\n        \"f-id\",\n        \"f-total\",\n        \"f-name\",\n        \"f-stage\",\n        \"f-price\",\n        \"f-qty\",\n        \"f-note\",\n        \"f-tags\",\n        \"f-links\"\n      ],\n      \"hiddenFieldIds\": [\n        \"f-id\",\n        \"f-stage\",\n        \"f-price\",\n        \"f-qty\",\n        \"f-note\",\n        \"f-tags\",\n        \"f-links\"\n      ],\n      \"columnWidths\": {\n        \"f-price\": 90\n      }\n    },\n    {\n      \"id\": \"v2\",\n      \"name\": \"Flow\",\n      \"type\": \"board\",\n      \"filters\": [\n        {\n          \"fieldId\": \"f-stage\",\n          \"op\": \"isNot\",\n          \"value\": \"Idea\"\n        },\n        {\n          \"fieldId\": \"f-price\",\n          \"op\": \"gt\",\n          \"value\": \"5\"\n        }\n      ],\n      \"sorts\": [\n        {\n          \"fieldId\": \"f-qty\",\n          \"direction\": \"desc\"\n        }\n      ],\n      \"groupByFieldId\": \"f-stage\",\n      \"boardColumnOrder\": [\n        \"Shipped\",\n        \"Doing\",\n        \"Idea\"\n      ],\n      \"cardFieldIds\": [\n        \"f-name\",\n        \"f-price\"\n      ],\n      \"fromTheFuture\": 1\n    }\n  ],\n  \"activeViewId\": \"v1\",\n  \"pages\": {\n    \"r1\": \"Lamp.md\"\n  },\n  \"fromTheFuture\": {\n    \"a\": [\n      1,\n      2\n    ]\n  }\n}\n",
+          "Projects/Shop.base/data.csv": "id,Name,Stage,Tags,Unit price,Quantity,Total,Code,Links\nr1,Lamp,Doing,\"web, api\",10,2,40,12,x1\nr2,Desk,Idea,,100,1,200,abc,\nr3,Chair,,api,40,,7,,\n",
+          "Projects/Shop.base/Lamp.md": "---\nStage: Doing\nTags: web, api\nUnit price: 10\nQuantity: 2\nTotal: 40\nCode: 12\nLinks: x1\naliases:\n  - Bedside\n# mine\ncssclass: wide\n---\n# Lamp\n\nWarm light.\n"
+        }
+      },
+      "calls": [
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "field": "price",
+                "name": " Unit price "
+              },
+              {
+                "field": "f-stage",
+                "renameOptions": {
+                  "Done": "Shipped"
+                },
+                "options": [
+                  "Shipped",
+                  "Idea",
+                  "Doing"
+                ],
+                "optionColors": {
+                  "Doing": "amber",
+                  "Idea": null
+                }
+              },
+              {
+                "field": "Total",
+                "formula": "=[@Unit price]*[@quantity]*2"
+              }
+            ],
+            "views": [
+              {
+                "view": "everything",
+                "fields": [
+                  "Total",
+                  "Name"
+                ],
+                "filters": [
+                  {
+                    "field": "Stage",
+                    "op": "is",
+                    "value": "Shipped"
+                  },
+                  {
+                    "field": "Tags",
+                    "op": "isNotEmpty"
+                  }
+                ],
+                "sorts": [
+                  {
+                    "field": "Unit price"
+                  }
+                ]
+              },
+              {
+                "view": "v2",
+                "name": "Flow",
+                "match": "all"
+              }
+            ]
+          },
+          "expect": {
+            "match": {
+              "fields": [
+                {
+                  "name": "Name"
+                },
+                {
+                  "name": "Stage",
+                  "options": [
+                    "Shipped",
+                    "Idea",
+                    "Doing"
+                  ],
+                  "optionColors": {
+                    "Doing": "amber"
+                  }
+                },
+                {
+                  "name": "Tags"
+                },
+                {
+                  "name": "Unit price"
+                },
+                {
+                  "name": "Quantity"
+                },
+                {
+                  "formula": "=[@Unit price]*[@Quantity]*2"
+                },
+                {
+                  "name": "Code"
+                },
+                {
+                  "name": "Links"
+                }
+              ]
+            },
+            "absentKeys": [
+              "notes"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-refused-change-writes-nothing",
+      "vault": "design",
+      "flags": {
+        "access": "write",
+        "allow": [
+          "Projects"
+        ]
+      },
+      "disk": {
+        "equals": {
+          "Projects/Shop.base/schema.json": "{\n  \"version\": 1,\n  \"idFieldId\": \"f-id\",\n  \"fields\": [\n    {\n      \"id\": \"f-id\",\n      \"name\": \"id\",\n      \"type\": \"text\",\n      \"hidden\": true\n    },\n    {\n      \"id\": \"f-name\",\n      \"name\": \"Name\",\n      \"type\": \"text\",\n      \"width\": 240\n    },\n    {\n      \"id\": \"f-stage\",\n      \"name\": \"Stage\",\n      \"type\": \"select\",\n      \"options\": [\n        {\n          \"id\": \"o1\",\n          \"value\": \"Idea\",\n          \"color\": \"blue\"\n        },\n        {\n          \"id\": \"o2\",\n          \"value\": \"Doing\",\n          \"label\": \"In progress\"\n        },\n        {\n          \"id\": \"o3\",\n          \"value\": \"Done\"\n        }\n      ]\n    },\n    {\n      \"id\": \"f-tags\",\n      \"name\": \"Tags\",\n      \"type\": \"multiSelect\",\n      \"options\": [\n        {\n          \"id\": \"o4\",\n          \"value\": \"web\"\n        },\n        {\n          \"id\": \"o5\",\n          \"value\": \"api\"\n        }\n      ]\n    },\n    {\n      \"id\": \"f-price\",\n      \"name\": \"Price\",\n      \"type\": \"number\",\n      \"format\": {\n        \"number\": \"currency\",\n        \"currency\": \"EUR\"\n      }\n    },\n    {\n      \"id\": \"f-qty\",\n      \"name\": \"Quantity\",\n      \"type\": \"number\"\n    },\n    {\n      \"id\": \"f-total\",\n      \"name\": \"Total\",\n      \"type\": \"number\",\n      \"formula\": \"={@f-price}*{@f-qty}\",\n      \"cellFormulas\": {\n        \"r3\": null\n      }\n    },\n    {\n      \"id\": \"f-note\",\n      \"name\": \"Code\",\n      \"type\": \"text\",\n      \"fromTheFuture\": {\n        \"kept\": true\n      }\n    },\n    {\n      \"id\": \"f-links\",\n      \"name\": \"Links\",\n      \"type\": \"hologram\",\n      \"target\": \"Elsewhere\"\n    }\n  ],\n  \"views\": [\n    {\n      \"id\": \"v1\",\n      \"name\": \"Everything\",\n      \"type\": \"table\",\n      \"filters\": [],\n      \"sorts\": [],\n      \"columnOrder\": [\n        \"f-id\",\n        \"f-name\",\n        \"f-stage\",\n        \"f-price\",\n        \"f-qty\",\n        \"f-total\",\n        \"f-note\",\n        \"f-tags\",\n        \"f-links\"\n      ],\n      \"hiddenFieldIds\": [\n        \"f-id\",\n        \"f-tags\"\n      ],\n      \"columnWidths\": {\n        \"f-price\": 90\n      }\n    },\n    {\n      \"id\": \"v2\",\n      \"name\": \"Board\",\n      \"type\": \"board\",\n      \"filters\": [\n        {\n          \"fieldId\": \"f-stage\",\n          \"op\": \"isNot\",\n          \"value\": \"Idea\"\n        },\n        {\n          \"fieldId\": \"f-price\",\n          \"op\": \"gt\",\n          \"value\": \"5\"\n        }\n      ],\n      \"filterConjunction\": \"or\",\n      \"sorts\": [\n        {\n          \"fieldId\": \"f-qty\",\n          \"direction\": \"desc\"\n        }\n      ],\n      \"groupByFieldId\": \"f-stage\",\n      \"boardColumnOrder\": [\n        \"Done\",\n        \"Doing\",\n        \"Idea\"\n      ],\n      \"cardFieldIds\": [\n        \"f-name\",\n        \"f-price\"\n      ],\n      \"fromTheFuture\": 1\n    }\n  ],\n  \"activeViewId\": \"v1\",\n  \"pages\": {\n    \"r1\": \"Lamp.md\"\n  },\n  \"fromTheFuture\": {\n    \"a\": [\n      1,\n      2\n    ]\n  }\n}\n",
+          "Projects/Shop.base/data.csv": "id,Name,Stage,Tags,Price,Quantity,Total,Code,Links\nr1,Lamp,Doing,\"web, api\",10,2,20,12,x1\nr2,Desk,Idea,,100,1,100,abc,\nr3,Chair,,api,40,,7,,\n",
+          "Projects/Shop.base/Lamp.md": "---\nStage: Doing\nTags: web, api\nPrice: 10\nQuantity: 2\nTotal: 20\nCode: 12\nLinks: x1\naliases:\n  - Bedside\n# mine\ncssclass: wide\n---\n# Lamp\n\nWarm light.\n",
+          "Projects/Fresh.base/data.csv": "Name\nalpha\n"
+        },
+        "absent": [
+          "Projects/Fresh.base/schema.json"
+        ]
+      },
+      "calls": [
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop"
+          },
+          "expect": {
+            "error": "Give fields or views to change."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": {
+              "name": "X"
+            }
+          },
+          "expect": {
+            "error": "fields must be a list of objects"
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              "X"
+            ]
+          },
+          "expect": {
+            "error": "fields must be a list of objects"
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "nmae": "X"
+              }
+            ]
+          },
+          "expect": {
+            "error": "fields[0] has an unknown setting \"nmae\". It takes: field, name, type, options, optionColors, renameOptions, formula"
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "name": "Fine"
+              },
+              {
+                "name": 3
+              }
+            ]
+          },
+          "expect": {
+            "error": "fields[1].name must be a string"
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "type": "text"
+              }
+            ]
+          },
+          "expect": {
+            "error": "A field needs a name."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "field": "Code",
+                "name": "  "
+              }
+            ]
+          },
+          "expect": {
+            "error": "A field needs a name."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "name": "a\nb"
+              }
+            ]
+          },
+          "expect": {
+            "error": "A field name takes one line."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "name": "Fine"
+              },
+              {
+                "name": "stage"
+              }
+            ]
+          },
+          "expect": {
+            "error": "Shop already has a field named \"Stage\"."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "field": "Code",
+                "name": "ID"
+              }
+            ]
+          },
+          "expect": {
+            "error": "Shop already has a field named \"id\"."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "name": "X",
+                "type": "money"
+              }
+            ]
+          },
+          "expect": {
+            "error": "Unknown field type \"money\". Types: text, number, checkbox, date, select, multiSelect, note, noteMulti"
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "field": "Nope",
+                "name": "X"
+              }
+            ]
+          },
+          "expect": {
+            "error": "No field named \"Nope\" in Shop. Fields: Name, Stage, Tags, Price, Quantity, Total, Code, Links"
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "field": "id",
+                "name": "X"
+              }
+            ]
+          },
+          "expect": {
+            "error": "The id field cannot be changed."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "field": "Code"
+              }
+            ]
+          },
+          "expect": {
+            "error": "fields[0] changes nothing. Give what to change for Code."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "field": "Links",
+                "name": "X"
+              }
+            ]
+          },
+          "expect": {
+            "error": "Links is a \"hologram\" field, a type this version of ZenNotes does not have, so it is left as it is."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "field": "Links",
+                "type": "text"
+              }
+            ]
+          },
+          "expect": {
+            "error": "Links is a \"hologram\" field, a type this version of ZenNotes does not have, so it is left as it is."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "field": "Code",
+                "options": [
+                  "a"
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "error": "Code is a text field, which has no options."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "field": "Stage",
+                "options": [
+                  "a",
+                  1
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "error": "fields[0].options must be a list of strings"
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "field": "Stage",
+                "options": [
+                  "Idea",
+                  "Doing",
+                  "Done",
+                  " "
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "error": "An option needs a name."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "field": "Stage",
+                "options": [
+                  "Idea",
+                  "Doing",
+                  " Idea"
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "error": "Stage is given the option \"Idea\" twice."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "field": "Stage",
+                "options": [
+                  "Idea",
+                  "Done"
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "error": "The option \"Doing\" of Stage is still used, by records: 1. Keep it in options, or change those records first."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "field": "Tags",
+                "options": [
+                  "web"
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "error": "The option \"api\" of Tags is still used, by records: 2. Keep it in options, or change those records first."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "field": "Stage",
+                "renameOptions": {
+                  "Nope": "X"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "error": "Stage has no option \"Nope\". Options: Idea, Doing, Done"
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "field": "Stage",
+                "renameOptions": {
+                  "Doing": "Done"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "error": "Stage already has an option \"Done\"."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "field": "Tags",
+                "renameOptions": {
+                  "web": "site"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "error": "Options are renamed in a select field, and Tags is a multiSelect field."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "field": "Stage",
+                "optionColors": {
+                  "Done": "crimson"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "error": "Unknown option color \"crimson\". Colors: red, orange, amber, green, teal, sky, blue, indigo, violet, pink"
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "field": "Stage",
+                "optionColors": {
+                  "Nope": "red"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "error": "Stage has no option \"Nope\". Options: Idea, Doing, Done"
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "field": "Stage",
+                "formula": "=1"
+              }
+            ]
+          },
+          "expect": {
+            "error": "Stage is a select field, which takes no formula. Formulas go in text, number, date and checkbox fields."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "name": "X",
+                "formula": "[@Price]"
+              }
+            ]
+          },
+          "expect": {
+            "error": "A formula starts with =, not \"[@Price]\"."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "field": "Code",
+                "formula": "=1"
+              }
+            ]
+          },
+          "expect": {
+            "error": "Code has values a formula would replace, in records: 2. Put the formula in a new field, or empty those first."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "name": "X",
+                "formula": "=[@Cost]*2"
+              }
+            ]
+          },
+          "expect": {
+            "error": "The formula for X does not work: No column named \"Cost\"."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "name": "X",
+                "formula": "=SUMM([Price])"
+              }
+            ]
+          },
+          "expect": {
+            "error": "The formula for X does not work: No function named SUMM."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "name": "X",
+                "formula": "=ROUND()"
+              }
+            ]
+          },
+          "expect": {
+            "error": "The formula for X does not work: ROUND takes number, digits."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "name": "X",
+                "formula": "=1+"
+              }
+            ]
+          },
+          "expect": {
+            "error": "The formula for X does not work: The formula ends too soon."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "field": "Total",
+                "formula": "=[@Total]+1"
+              }
+            ]
+          },
+          "expect": {
+            "error": "The formula for Total depends on its own result."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "name": "Share",
+                "type": "number",
+                "formula": "=[@Total]/SUM([Total])"
+              },
+              {
+                "field": "Total",
+                "formula": "=[@Share]"
+              }
+            ]
+          },
+          "expect": {
+            "error": "The formula for Total depends on its own result."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "views": [
+              {
+                "view": "Nope",
+                "name": "X"
+              }
+            ]
+          },
+          "expect": {
+            "error": "No view named \"Nope\" in Shop. Views: Everything, Board"
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "views": [
+              {
+                "view": "Board"
+              }
+            ]
+          },
+          "expect": {
+            "error": "views[0] changes nothing. Give what to change for Board."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "views": [
+              {
+                "name": "board"
+              }
+            ]
+          },
+          "expect": {
+            "error": "Shop already has a view named \"Board\"."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "views": [
+              {
+                "name": " "
+              }
+            ]
+          },
+          "expect": {
+            "error": "A view needs a name."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "views": [
+              {
+                "type": "gallery"
+              }
+            ]
+          },
+          "expect": {
+            "error": "Unknown view type \"gallery\". Types: table, board"
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "views": [
+              {
+                "view": "Board",
+                "type": "table"
+              }
+            ]
+          },
+          "expect": {
+            "error": "Board is a board view and stays one. Add a new table view instead."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "views": [
+              {
+                "view": "Board",
+                "sorts": [
+                  {
+                    "field": "Nope"
+                  }
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "error": "No field named \"Nope\" in Shop. Fields: Name, Stage, Tags, Price, Quantity, Total, Code, Links"
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "views": [
+              {
+                "view": "Board",
+                "sorts": [
+                  {
+                    "field": "id"
+                  }
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "error": "A view cannot use the id field."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "views": [
+              {
+                "view": "Board",
+                "sorts": [
+                  {
+                    "field": "Name",
+                    "direction": "up"
+                  }
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "error": "views[0].sorts[0].direction must be asc or desc"
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "views": [
+              {
+                "view": "Board",
+                "sorts": [
+                  {}
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "error": "views[0].sorts[0] needs a field"
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "views": [
+              {
+                "view": "Board",
+                "sorts": "Name"
+              }
+            ]
+          },
+          "expect": {
+            "error": "views[0].sorts must be a list of objects"
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "views": [
+              {
+                "view": "Board",
+                "filters": [
+                  {
+                    "field": "Price",
+                    "op": "contains",
+                    "value": "1"
+                  }
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "error": "A number field such as Price has no filter \"contains\". Filters: is, isNot, gt, lt, isEmpty, isNotEmpty"
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "views": [
+              {
+                "view": "Board",
+                "filters": [
+                  {
+                    "field": "Price",
+                    "op": "gt",
+                    "value": "lots"
+                  }
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "error": "Price takes a number, not \"lots\"."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "views": [
+              {
+                "view": "Board",
+                "filters": [
+                  {
+                    "field": "Price",
+                    "op": "gt"
+                  }
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "error": "The filter \"gt\" on Price needs a value."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "views": [
+              {
+                "view": "Board",
+                "filters": [
+                  {
+                    "field": "Price",
+                    "op": "isEmpty",
+                    "value": 1
+                  }
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "error": "The filter \"isEmpty\" on Price takes no value."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "views": [
+              {
+                "view": "Board",
+                "filters": [
+                  {
+                    "field": "Stage",
+                    "op": "is",
+                    "value": "Nope"
+                  }
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "error": "Stage has no option \"Nope\". Options: Idea, Doing, Done"
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "views": [
+              {
+                "view": "Board",
+                "filters": [
+                  {
+                    "field": "Stage",
+                    "operator": "is"
+                  }
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "error": "views[0].filters[0] has an unknown setting \"operator\". It takes: field, op, value"
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "views": [
+              {
+                "view": "Board",
+                "match": "or"
+              }
+            ]
+          },
+          "expect": {
+            "error": "views[0].match must be all or any"
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "views": [
+              {
+                "view": "Everything",
+                "fields": []
+              }
+            ]
+          },
+          "expect": {
+            "error": "Everything needs at least one field to show."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "views": [
+              {
+                "view": "Everything",
+                "groupBy": "Stage"
+              }
+            ]
+          },
+          "expect": {
+            "error": "Only a board groups its records, and Everything is a table."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "views": [
+              {
+                "view": "Board",
+                "groupBy": "Tags"
+              }
+            ]
+          },
+          "expect": {
+            "error": "A board groups by a select field, and Tags is a multiSelect field."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "name": "Fine"
+              }
+            ],
+            "views": [
+              {
+                "view": "Board",
+                "fields": [
+                  "Nope"
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "error": "No field named \"Nope\" in Shop. Fields: Name, Stage, Tags, Price, Quantity, Total, Code, Links, Fine"
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Fresh",
+            "fields": [
+              {
+                "name": "X"
+              }
+            ]
+          },
+          "expect": {
+            "error": "Fresh has no schema yet. Open it in ZenNotes once, then try again."
+          }
+        },
+        {
+          "tool": "delete_field",
+          "args": {
+            "database": "Shop",
+            "field": "id"
+          },
+          "expect": {
+            "error": "The id field cannot be deleted."
+          }
+        },
+        {
+          "tool": "delete_field",
+          "args": {
+            "database": "Shop",
+            "field": "Price"
+          },
+          "expect": {
+            "error": "Price is read by the formula of: Total. Change that first."
+          }
+        },
+        {
+          "tool": "delete_field",
+          "args": {
+            "database": "Shop",
+            "field": "Links"
+          },
+          "expect": {
+            "error": "Links is a \"hologram\" field, a type this version of ZenNotes does not have, so it is left as it is."
+          }
+        },
+        {
+          "tool": "delete_field",
+          "args": {
+            "database": "Shop",
+            "field": "Nope"
+          },
+          "expect": {
+            "error": "No field named \"Nope\" in Shop. Fields: Name, Stage, Tags, Price, Quantity, Total, Code, Links"
+          }
+        },
+        {
+          "tool": "delete_field",
+          "args": {
+            "database": "Shop"
+          },
+          "expect": {
+            "error": "Missing required string argument: field"
+          }
+        },
+        {
+          "tool": "delete_view",
+          "args": {
+            "database": "Shop",
+            "view": "Nope"
+          },
+          "expect": {
+            "error": "No view named \"Nope\" in Shop. Views: Everything, Board"
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-type-change-keeps-every-value",
+      "vault": "design",
+      "flags": {
+        "access": "write",
+        "allow": [
+          "Projects"
+        ]
+      },
+      "disk": {
+        "equals": {
+          "Projects/Shop.base/data.csv": "id,Name,Stage,Tags,Price,Quantity,Total,Code,Links\nr1,Lamp,Doing,\"web, api\",10,2,20,12,x1\nr2,Desk,Idea,,100,1,100,abc,\nr3,Chair,,api,40,,7,,\n"
+        }
+      },
+      "calls": [
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "field": "Code",
+                "type": "number"
+              }
+            ]
+          },
+          "expect": {
+            "match": {
+              "notes": [
+                "1 of 2 values in Code do not fit a number field. They are kept as they are."
+              ]
+            }
+          }
+        },
+        {
+          "tool": "read_record",
+          "args": {
+            "database": "Shop",
+            "id": "r2"
+          },
+          "expect": {
+            "match": {
+              "values": {
+                "Code": "abc"
+              }
+            }
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "field": "Code",
+                "type": "select"
+              }
+            ]
+          },
+          "expect": {
+            "match": {
+              "fields": [
+                {},
+                {},
+                {},
+                {},
+                {},
+                {},
+                {
+                  "name": "Code",
+                  "type": "select",
+                  "options": [
+                    "12",
+                    "abc"
+                  ]
+                },
+                {}
+              ]
+            },
+            "absentKeys": [
+              "notes"
+            ]
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "field": "Tags",
+                "type": "select"
+              }
+            ]
+          },
+          "expect": {
+            "match": {
+              "fields": [
+                {},
+                {},
+                {
+                  "name": "Tags",
+                  "options": [
+                    "web",
+                    "api"
+                  ]
+                },
+                {},
+                {},
+                {},
+                {},
+                {}
+              ],
+              "notes": [
+                "1 of 2 values in Tags do not fit a select field. They are kept as they are."
+              ]
+            }
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "field": "Price",
+                "type": "text"
+              }
+            ]
+          },
+          "expect": {
+            "match": {
+              "notes": [
+                "Check the view \"Board\": it filters or groups by Price in a way a text field does not offer."
+              ]
+            }
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "field": "Total",
+                "type": "select"
+              }
+            ]
+          },
+          "expect": {
+            "match": {
+              "notes": [
+                "Total keeps its formula, which a select field does not use."
+              ]
+            }
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "field": "Total",
+                "type": "number"
+              }
+            ]
+          },
+          "expect": {
+            "error": "Total still has a formula from before it was a select field, which would replace its values. Add \"formula\": null to keep the values."
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "field": "Total",
+                "type": "number",
+                "formula": null
+              }
+            ]
+          },
+          "expect": {
+            "match": {
+              "fields": [
+                {},
+                {},
+                {},
+                {},
+                {},
+                {
+                  "name": "Total",
+                  "type": "number"
+                },
+                {},
+                {}
+              ]
+            },
+            "absentKeys": [
+              "notes"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-formula-takes-hold-and-lets-go",
+      "vault": "design",
+      "flags": {
+        "access": "write",
+        "allow": [
+          "Projects"
+        ]
+      },
+      "calls": [
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "name": "Net",
+                "type": "number",
+                "formula": "=[@Total]-[@Fee]"
+              },
+              {
+                "name": "Fee",
+                "type": "number",
+                "formula": "=ROUND([@Total]*0.1,0)"
+              }
+            ]
+          },
+          "expect": {
+            "ok": true
+          }
+        },
+        {
+          "tool": "list_records",
+          "args": {
+            "database": "Shop"
+          },
+          "expect": {
+            "match": {
+              "records": [
+                {
+                  "id": "r1",
+                  "values": {
+                    "Net": 18,
+                    "Fee": 2
+                  }
+                },
+                {
+                  "id": "r2",
+                  "values": {
+                    "Net": 90
+                  }
+                },
+                {
+                  "id": "r3",
+                  "values": {
+                    "Total": 7,
+                    "Fee": 1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "tool": "read_note",
+          "args": {
+            "path": "Projects/Shop.base/Lamp.md"
+          },
+          "expect": {
+            "contains": [
+              "Net: 18",
+              "Fee: 2",
+              "Warm light."
+            ]
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "field": "Fee",
+                "formula": null
+              }
+            ]
+          },
+          "expect": {
+            "match": {
+              "fields": [
+                {},
+                {},
+                {},
+                {},
+                {},
+                {},
+                {},
+                {},
+                {
+                  "name": "Net",
+                  "formula": "=[@Total]-[@Fee]"
+                },
+                {
+                  "name": "Fee"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "tool": "update_record",
+          "args": {
+            "database": "Shop",
+            "id": "r1",
+            "values": {
+              "Fee": 5
+            }
+          },
+          "expect": {
+            "match": {
+              "values": {
+                "Fee": 5,
+                "Net": 15
+              }
+            }
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "field": "Fee",
+                "name": "Charge"
+              }
+            ]
+          },
+          "expect": {
+            "match": {
+              "fields": [
+                {},
+                {},
+                {},
+                {},
+                {},
+                {},
+                {},
+                {},
+                {
+                  "formula": "=[@Total]-[@Charge]"
+                },
+                {
+                  "name": "Charge"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "deleting-says-what-went",
+      "vault": "design",
+      "flags": {
+        "access": "write",
+        "allow": [
+          "Projects"
+        ]
+      },
+      "disk": {
+        "equals": {
+          "Projects/Shop.base/data.csv": "id,Name,Tags,Price,Quantity,Total,Links\nr1,Lamp,\"web, api\",10,2,20,x1\nr2,Desk,,100,1,100,\nr3,Chair,api,40,,7,\n"
+        }
+      },
+      "calls": [
+        {
+          "tool": "delete_field",
+          "args": {
+            "database": "Shop",
+            "field": "stage"
+          },
+          "expect": {
+            "match": {
+              "deleted": "Stage",
+              "valuesDeleted": 2,
+              "viewsChanged": [
+                "Board"
+              ]
+            }
+          }
+        },
+        {
+          "tool": "delete_field",
+          "args": {
+            "database": "Shop",
+            "field": "Code"
+          },
+          "expect": {
+            "match": {
+              "deleted": "Code",
+              "valuesDeleted": 2,
+              "viewsChanged": []
+            }
+          }
+        },
+        {
+          "tool": "read_note",
+          "args": {
+            "path": "Projects/Shop.base/Lamp.md"
+          },
+          "expect": {
+            "contains": [
+              "Price: 10",
+              "Warm light."
+            ],
+            "excludes": [
+              "Stage",
+              "Code"
+            ]
+          }
+        },
+        {
+          "tool": "read_note",
+          "args": {
+            "path": "Projects/Shop.base/Lamp.md"
+          },
+          "expect": {
+            "contains": [
+              "aliases:",
+              "- Bedside",
+              "# mine",
+              "cssclass: wide"
+            ]
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "fields": [
+              {
+                "name": "cssclass"
+              }
+            ]
+          },
+          "expect": {
+            "match": {
+              "notes": [
+                "Record pages not updated: 1. Each one catches up when it is opened in ZenNotes."
+              ]
+            }
+          }
+        },
+        {
+          "tool": "read_note",
+          "args": {
+            "path": "Projects/Shop.base/Lamp.md"
+          },
+          "expect": {
+            "contains": [
+              "cssclass: wide"
+            ]
+          }
+        },
+        {
+          "tool": "delete_field",
+          "args": {
+            "database": "Shop",
+            "field": "cssclass"
+          },
+          "expect": {
+            "match": {
+              "deleted": "cssclass",
+              "valuesDeleted": 0,
+              "viewsChanged": []
+            }
+          }
+        },
+        {
+          "tool": "delete_view",
+          "args": {
+            "database": "Shop",
+            "view": "v1"
+          },
+          "expect": {
+            "match": {
+              "deleted": "Everything"
+            }
+          }
+        },
+        {
+          "tool": "describe_database",
+          "args": {
+            "database": "Shop"
+          },
+          "expect": {
+            "match": {
+              "views": [
+                {
+                  "id": "v2",
+                  "name": "Board",
+                  "filters": [
+                    {
+                      "field": "Price",
+                      "op": "gt",
+                      "value": "5"
+                    }
+                  ],
+                  "fields": [
+                    "Name",
+                    "Price"
+                  ]
+                }
+              ]
+            },
+            "excludes": [
+              "groupBy"
+            ]
+          }
+        },
+        {
+          "tool": "delete_view",
+          "args": {
+            "database": "Shop",
+            "view": "Board"
+          },
+          "expect": {
+            "error": "A database keeps at least one view."
+          }
+        },
+        {
+          "tool": "list_records",
+          "args": {
+            "database": "Shop"
+          },
+          "expect": {
+            "match": {
+              "total": 3,
+              "records": [
+                {
+                  "id": "r1",
+                  "page": "Projects/Shop.base/Lamp.md"
+                },
+                {
+                  "id": "r2"
+                },
+                {
+                  "id": "r3"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-new-view-leaves-the-one-on-screen",
+      "vault": "design",
+      "flags": {
+        "access": "write"
+      },
+      "disk": {
+        "exists": [
+          "Projects/Shop.base/schema.json"
+        ]
+      },
+      "calls": [
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Shop",
+            "views": [
+              {
+                "type": "board",
+                "groupBy": "stage"
+              },
+              {
+                "name": "Cheap",
+                "filters": [
+                  {
+                    "field": "Price",
+                    "op": "lt",
+                    "value": 50
+                  }
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "match": {
+              "views": [
+                {
+                  "id": "v1"
+                },
+                {
+                  "id": "v2"
+                },
+                {
+                  "name": "Board 2",
+                  "type": "board",
+                  "groupBy": "Stage"
+                },
+                {
+                  "name": "Cheap",
+                  "type": "table",
+                  "fields": [
+                    "Name",
+                    "Stage",
+                    "Tags",
+                    "Price",
+                    "Quantity",
+                    "Total",
+                    "Code",
+                    "Links"
+                  ],
+                  "filters": [
+                    {
+                      "field": "Price",
+                      "op": "lt",
+                      "value": "50"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "tool": "create_record",
+          "args": {
+            "database": "Shop",
+            "values": {
+              "Name": "New"
+            }
+          },
+          "expect": {
+            "ok": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-hand-written-schema-takes-changes",
+      "vault": "design",
+      "flags": {
+        "access": "write"
+      },
+      "calls": [
+        {
+          "tool": "describe_database",
+          "args": {
+            "database": "Bare"
+          },
+          "expect": {
+            "match": {
+              "views": [
+                {
+                  "name": "Mine",
+                  "fields": [
+                    "Name"
+                  ],
+                  "filters": [],
+                  "sorts": [],
+                  "match": "all"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "tool": "update_database",
+          "args": {
+            "database": "Bare",
+            "fields": [
+              {
+                "name": "Size",
+                "type": "number"
+              }
+            ],
+            "views": [
+              {
+                "view": "Mine",
+                "sorts": [
+                  {
+                    "field": "Size"
+                  }
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "match": {
+              "views": [
+                {
+                  "fields": [
+                    "Name",
+                    "Size"
+                  ],
+                  "filters": [],
+                  "sorts": [
+                    {
+                      "field": "Size",
+                      "direction": "asc"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "tool": "delete_field",
+          "args": {
+            "database": "Bare",
+            "field": "Size"
+          },
+          "expect": {
+            "match": {
+              "deleted": "Size",
+              "valuesDeleted": 0,
+              "viewsChanged": [
+                "Mine"
+              ]
+            }
+          }
+        },
+        {
+          "tool": "delete_field",
+          "args": {
+            "database": "Bare",
+            "field": "Name"
+          },
+          "expect": {
+            "error": "A database keeps at least one field."
+          }
+        }
+      ]
     }
   ]
 }

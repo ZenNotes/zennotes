@@ -98,13 +98,25 @@ describe('MCP tools under a scope', () => {
       expect(isMcpToolOffered(name, read)).toBe(true)
       expect(mcpToolAnnotations(name)).toMatchObject({ readOnlyHint: true })
     }
-    for (const name of ['create_record', 'update_record', 'delete_record']) {
+    for (const name of [
+      'create_record',
+      'update_record',
+      'delete_record',
+      'create_database',
+      'update_database',
+      'delete_field',
+      'delete_view'
+    ]) {
       expect(isMcpToolOffered(name, comment)).toBe(false)
       expect(isMcpToolOffered(name, write)).toBe(true)
     }
     expect(mcpToolAnnotations('create_record')).toMatchObject({ destructiveHint: false })
     expect(mcpToolAnnotations('update_record')).toMatchObject({ destructiveHint: true })
     expect(mcpToolAnnotations('delete_record')).toMatchObject({ destructiveHint: true })
+    expect(mcpToolAnnotations('create_database')).toMatchObject({ destructiveHint: false })
+    for (const name of ['update_database', 'delete_field', 'delete_view']) {
+      expect(mcpToolAnnotations(name)).toMatchObject({ destructiveHint: true })
+    }
   })
 
   it('refuses a tool above the access level without naming a path', () => {

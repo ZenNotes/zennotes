@@ -238,6 +238,10 @@ export const MCP_TOOL_ACCESS: Readonly<Record<string, McpToolClass>> = {
   create_record: 'write',
   update_record: 'write',
   delete_record: 'write',
+  create_database: 'write',
+  update_database: 'write',
+  delete_field: 'write',
+  delete_view: 'write',
   empty_trash: 'unscopedWrite'
 }
 
@@ -250,6 +254,9 @@ export const MCP_DESTRUCTIVE_TOOLS: ReadonlySet<string> = new Set([
   'delete_folder',
   'update_record',
   'delete_record',
+  'update_database',
+  'delete_field',
+  'delete_view',
   'empty_trash'
 ])
 

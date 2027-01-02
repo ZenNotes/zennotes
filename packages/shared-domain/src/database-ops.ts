@@ -37,6 +37,7 @@ import {
   buildDefaultViews,
   inferFields,
   initialDatabaseContents,
+  type InitialDatabaseContents,
   parseCsv,
   parseRows,
   serializeRows
@@ -76,6 +77,13 @@ export interface DatabaseFileOps {
   vaultLayout(): Promise<DatabaseVaultLayout>
 }
 
+/** What a caller has made ready for a new database, in place of a seed. */
+export interface MadeDatabase extends InitialDatabaseContents {
+  /** Asked about the folder the database is about to get, whose name a counter may
+   *  have changed. It throws to refuse, before anything is written. */
+  allow?: (formDir: string) => void | Promise<void>
+}
+
 export interface DatabaseOps {
   openDatabase(csvPath: string): Promise<DatabaseDoc>
   /** The schema as stored, or null when there is none:
@@ -88,7 +96,8 @@ export interface DatabaseOps {
     folder: NoteFolder,
     subpath: string,
     title?: string,
-    seed?: DatabaseSeed
+    seed?: DatabaseSeed,
+    made?: MadeDatabase
   ): Promise<DatabaseDoc>
   createRecordPage(csvPath: string, title: string, body: string): Promise<string>
   renameDatabase(csvPath: string, newTitle: string): Promise<string>
@@ -155,7 +164,9 @@ export function dbNormalizeSidecar(raw: unknown): DatabaseSidecar | null {
           )
         ) as Record<string, string>)
       : undefined
-  return { version: 1, idFieldId, fields, views, activeViewId, ...(pages ? { pages } : {}) }
+  // What a newer version, or someone by hand, keeps here stays as it is.
+  const { version: _v, idFieldId: _i, fields: _f, views: _w, activeViewId: _a, pages: _p, ...rest } = obj
+  return { version: 1, idFieldId, fields, views, activeViewId, ...(pages ? { pages } : {}), ...rest }
 }
 
 /**
@@ -323,7 +334,8 @@ export function createDatabaseOps(io: DatabaseFileOps): DatabaseOps {
     folder: NoteFolder,
     subpath: string,
     title?: string,
-    seed?: DatabaseSeed
+    seed?: DatabaseSeed,
+    made?: MadeDatabase
   ): Promise<DatabaseDoc> {
     const layout = await io.vaultLayout()
     const baseTitle = (title ?? 'Untitled Database').trim() || 'Untitled Database'
@@ -339,7 +351,8 @@ export function createDatabaseOps(io: DatabaseFileOps): DatabaseOps {
     const csvPath = csvFor(name)
     const folderSub = joinSub(subpath, `${name}${FORM_DIR_SUFFIX}`)
 
-    const { sidecar, rows } = initialDatabaseContents(seed, dbGenId)
+    await made?.allow?.(formDirFromCsvPath(csvPath)!)
+    const { sidecar, rows } = made ?? initialDatabaseContents(seed, dbGenId)
     await io.createFolder(folder, folderSub)
     await dbPersistSidecar(csvPath, sidecar)
     await io.writeFile(csvPath, serializeRows(rows, sidecar.fields))
