@@ -699,11 +699,11 @@ export const HELP_CORE_CONCEPTS: HelpCard<HelpText>[] = [
     body: [
       'Run **Export Note as Markdown…** from the command palette, or `:note_export_markdown`, to save a copy of the open note as a `.md` file ',
       { only: 'desktop', text: 'anywhere on your disk', elsewhere: 'through your browser’s downloads' },
-      '. The copy has everything you typed, saved or not, and the note stays where it is. Only the text is copied: images, drawings and other files the note embeds stay in the vault, so export to PDF',
-      { only: 'desktop', text: ' or Word' },
-      ' when the copy has to show them.',
+      '. The copy has everything you typed, saved or not, and the note stays where it is. Only the text is copied: images, drawings and other files the note embeds stay in the vault. When the copy has to show images and drawings, export to PDF',
+      { only: 'desktop', text: ', or to Word from a local vault' },
+      '.',
       { only: 'desktop', text: ' An export never replaces a file already in your vault.' },
-      ' Give it a key of its own under Settings → Keymaps.'
+      ' Give it a key of its own under Settings → Keymap.'
     ]
   },
   {

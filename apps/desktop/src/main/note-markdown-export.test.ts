@@ -60,6 +60,29 @@ describe('writeMarkdownExport', () => {
     expect(await read(other)).toBe('the other note')
   })
 
+  it.skipIf(process.platform === 'win32')(
+    'refuses a vault file that is, or sits behind, a symlink out of the vault',
+    async () => {
+      const shared = path.join(dir, 'Dropbox', 'Shared.md')
+      await fs.mkdir(path.dirname(shared))
+      await fs.writeFile(shared, 'the team note')
+      await fs.symlink(path.dirname(shared), path.join(vault, 'Team'))
+      await fs.symlink(shared, path.join(vault, 'Linked.md'))
+      // The same vault under another name, as /tmp is of /private/tmp.
+      const alias = path.join(dir, 'vault-alias')
+      await fs.symlink(vault, alias)
+      for (const target of [
+        path.join(vault, 'Team', 'Shared.md'),
+        path.join(vault, 'Linked.md'),
+        path.join(alias, 'Team', 'Shared.md'),
+        path.join(alias, 'Linked.md')
+      ]) {
+        await expect(writeMarkdownExport(target, 'copy', vault)).rejects.toThrow(/in your vault/)
+      }
+      expect(await read(shared)).toBe('the team note')
+    }
+  )
+
   it('may add a new note to the vault', async () => {
     const target = path.join(vault, 'Work', 'Plan copy.md')
     await writeMarkdownExport(target, 'copy', vault)

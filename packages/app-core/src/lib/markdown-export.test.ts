@@ -7,6 +7,7 @@ describe('embedsVaultFiles', () => {
     ['![chart](<my files/chart 1.png> "Chart")'],
     ['![[chart.png|300]]'],
     ['![[sketch.excalidraw]]'],
+    ['<img alt="a chart" src="attachements/chart.png" width="300">'],
     ['text\n\n![[Another note]]']
   ])('sees a file the exported copy cannot show: %s', (markdown) => {
     expect(embedsVaultFiles(markdown)).toBe(true)
@@ -16,6 +17,8 @@ describe('embedsVaultFiles', () => {
     ['# Plain\n\nA [[wikilink]] and a [link](other.md).'],
     ['![badge](https://example.com/badge.svg)'],
     ['![dot](data:image/gif;base64,R0lGODlhAQABAAAAACw=)'],
+    ['<img src="https://example.com/badge.svg">'],
+    ['<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">'],
     ['`![[chart.png]]`'],
     ['```\n![chart](chart.png)\n```'],
     ['']

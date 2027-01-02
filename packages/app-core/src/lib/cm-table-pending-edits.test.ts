@@ -10,7 +10,7 @@ import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { tablePlugin } from './cm-table'
-import { commitPendingEdits, holdPendingEdits } from './pending-edits'
+import { commitPendingEdits, commitPendingEditsInPlace, holdPendingEdits } from './pending-edits'
 
 const DOC = `Intro text.
 
@@ -58,6 +58,24 @@ describe('commitPendingEdits', () => {
     commitPendingEdits()
     expect(view.state.doc.toString()).toContain('| Alicia | 30  |')
     expect(view.state.doc.toString()).toContain('Outro text.')
+  })
+
+  it('can write it in place: the cell stays as it is, keyboard included', () => {
+    const view = mount()
+    typeInto(view, 'Alicia')
+    const cell = document.activeElement
+    commitPendingEditsInPlace()
+    expect(view.state.doc.toString()).toContain('| Alicia | 30  |')
+    expect(cell?.isConnected).toBe(true)
+    expect(document.activeElement).toBe(cell)
+  })
+
+  it('writes text an input method is still composing, in place or not', () => {
+    const view = mount()
+    typeInto(view, 'Alicia')
+    document.activeElement?.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+    commitPendingEditsInPlace()
+    expect(view.state.doc.toString()).toContain('| Alicia | 30  |')
   })
 
   it('leaves a note alone when nothing was typed', () => {

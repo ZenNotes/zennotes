@@ -964,7 +964,12 @@ class TableWidget extends WidgetType {
     this.dom = root
     liveTables.set(root, this)
     this.releasePendingEdits?.()
-    this.releasePendingEdits = holdPendingEdits(() => this.commitIfDirty(this.tapCommitAnchor))
+    this.releasePendingEdits = holdPendingEdits((staying) => {
+      // Composing text, or a tap still to land, cannot be written in place.
+      if (staying && root.isConnected && !this.composing && !this.cancelTapCommit) {
+        this.commitWhileEditing()
+      } else this.commitIfDirty(this.tapCommitAnchor)
+    })
 
     const wrapper = document.createElement('div')
     wrapper.className = 'cm-table-wrapper'

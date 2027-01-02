@@ -352,7 +352,7 @@ import { whatsNewAtLaunch, whatsNewOnDemand, type WhatsNewView } from './lib/wha
 
 import type { NoteSortOrder } from './lib/note-order'
 export type { NoteSortOrder } from './lib/note-order'
-import { commitPendingEdits } from './lib/pending-edits'
+import { commitPendingEdits, commitPendingEditsInPlace } from './lib/pending-edits'
 
 /** Which column the Assets view sorts by, and in which direction. Stored as one
  *  `<column>-<dir>` string so it maps onto a single portable pref, the same
@@ -10730,10 +10730,14 @@ export const useStore = create<Store>((set, get) => {
     const path = get().selectedPath
     if (!path) return
     try {
-      // The export reads the saved note, so unsaved edits must land first:
-      // same rule as the PDF path.
+      // The export reads the saved note, so unsaved edits must land first, a
+      // table cell still being typed in included.
+      commitPendingEditsInPlace()
+      const onDisk = savedBodies.get(path)
       await get().persistNote(path)
-      if (get().noteDirty[path]) {
+      // Typing that went on during the save leaves the note unsaved again. Only
+      // a save that wrote nothing stops the export.
+      if (get().noteDirty[path] && savedBodies.get(path) === onDisk) {
         throw new Error('Could not save the note before exporting it.')
       }
       const body = get().noteContents[path]?.body ?? ''

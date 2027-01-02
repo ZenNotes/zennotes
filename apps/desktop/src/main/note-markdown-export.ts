@@ -1,8 +1,10 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
+import { fileIdentity, isSameFile } from './same-file'
 
-/** Whether an existing file, with its symlinks followed, lives in the vault.
- *  A path that names nothing yet is not one. */
+/** Whether an existing file belongs to the vault: by the path that was chosen,
+ *  which may lead through a symlink out of the vault to a note the app lists,
+ *  or by where its symlinks end. A path that names nothing yet does not. */
 async function isExistingVaultFile(target: string, vaultRoot: string): Promise<boolean> {
   let real: string
   try {
@@ -11,8 +13,15 @@ async function isExistingVaultFile(target: string, vaultRoot: string): Promise<b
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return false
     throw err
   }
-  const rel = path.relative(await fs.realpath(vaultRoot), real)
-  return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)
+  // By identity, not by name: the vault may be spelled another way here.
+  const root = await fileIdentity(vaultRoot)
+  for (let at of [path.resolve(target), real]) {
+    while (at !== path.dirname(at)) {
+      at = path.dirname(at)
+      if (isSameFile(await fileIdentity(at), root)) return true
+    }
+  }
+  return false
 }
 
 /**
