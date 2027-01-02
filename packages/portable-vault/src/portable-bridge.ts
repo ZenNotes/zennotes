@@ -148,6 +148,9 @@ const PORTABLE_CAPABILITIES: ZenCapabilities = {
   // points stay hidden (they also gate on runtime === 'desktop'); the mobile
   // shell owns the connect flow via the store's actions, which gate on this
   // flag alone.
+  // The client below also sends extra headers for an access gateway (#1091).
+  // A host offers them by setting supportsRemoteHeaders in its capabilities,
+  // once its shell can edit them on a saved server too.
   supportsRemoteWorkspace: true,
   supportsCloudSync: true,
   supportsCliInstall: false,
@@ -651,7 +654,7 @@ const portableBridge: ZenBridge = {
     supportsSessionLogin: false
   }),
   getRemoteWorkspaceInfo: async () => remoteWorkspaceInfo(),
-  connectRemoteWorkspace: (baseUrl, authToken) => connectRemote(baseUrl, authToken),
+  connectRemoteWorkspace: (baseUrl, authToken, headers) => connectRemote(baseUrl, authToken, { headers }),
   disconnectRemoteWorkspace: async () => {
     await disconnectRemote()
     // Reopen the remembered local tier so the app lands somewhere real.

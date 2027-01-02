@@ -9,7 +9,11 @@
  * needs no ZENNOTES_ALLOWED_ORIGINS entry for the app, and the Bearer header
  * works for binary asset fetches too (an <img> tag could never send it).
  */
-import { portableHost, type HttpTransportResponse as HttpResponse } from './host'
+import {
+  portableHost,
+  type HttpTransportRequest as HttpRequest,
+  type HttpTransportResponse as HttpResponse
+} from './host'
 import type {
   AssetMeta,
   DeletedAsset,
@@ -29,14 +33,26 @@ import type {
 } from '@zennotes/shared-domain/ipc'
 import type { VaultTask } from '@zennotes/shared-domain/tasks'
 import { sayOneLine } from '@zennotes/shared-domain/one-line'
+import {
+  gatewayPageMessage,
+  gatewayRedirectMessage,
+  gatewayRefusedMessage,
+  isHtmlContentType,
+  mayFollowWithHeaders
+} from '@zennotes/shared-domain/remote-gateway'
+import { sanitizeRemoteHeaders, type RemoteHeader } from '@zennotes/shared-domain/remote-headers'
 import { importedAssetFilename } from './imported-assets'
 
 export interface RemoteClientOptions {
   baseUrl: string
   authToken?: string | null
+  /** Extra headers for an access gateway in front of the server (#1091). */
+  headers?: readonly RemoteHeader[] | null
 }
 
 const TIMEOUT_MS = 15000
+// What fetch allows is 20; a server that needs more than a few is looping.
+const MAX_REDIRECTS = 5
 
 export interface AssetUploadRequest {
   url: string
@@ -149,6 +165,15 @@ export function userCertificateConnectionHint(baseUrl: string): string {
     : ''
 }
 
+/** The phones' native layers spell header names differently (iOS lowercases
+ *  them, Android keeps the server's case). */
+function responseHeader(response: HttpResponse, name: string): string {
+  for (const [key, value] of Object.entries(response.headers ?? {})) {
+    if (key.toLowerCase() === name) return String(value)
+  }
+  return ''
+}
+
 export function normalizeBaseUrl(value: string): string {
   const trimmed = value.trim()
   const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`
@@ -157,11 +182,27 @@ export function normalizeBaseUrl(value: string): string {
 
 export class RemoteClient {
   readonly baseUrl: string
-  readonly authToken: string | null
+  private token: string | null = null
+  private extraHeaders: readonly RemoteHeader[] = []
 
   constructor(options: RemoteClientOptions) {
     this.baseUrl = normalizeBaseUrl(options.baseUrl)
-    this.authToken = options.authToken?.trim() || null
+    this.setCredentials(options.authToken, options.headers)
+  }
+
+  get authToken(): string | null {
+    return this.token
+  }
+
+  /** What this server is asked with from now on. A saved remote edited while
+   *  it is connected changes here, so a note waiting to be saved goes out with
+   *  the new credentials and not the ones the gateway stopped taking. */
+  setCredentials(
+    authToken: string | null | undefined,
+    headers: readonly RemoteHeader[] | null | undefined
+  ): void {
+    this.token = authToken?.trim() || null
+    this.extraHeaders = sanitizeRemoteHeaders(headers ?? [])
   }
 
   async getCapabilities(): Promise<ServerCapabilities> {
@@ -394,26 +435,23 @@ export class RemoteClient {
 
   /** Raw asset bytes as base64 (native request, the Bearer header works). */
   async fetchAssetBase64(assetPath: string): Promise<{ base64: string; mimeType: string }> {
-    let response: HttpResponse
-    try {
-      response = await portableHost().http.request({
+    const response = await this.send(
+      {
         method: 'GET',
         url: `${this.baseUrl}/api/assets/raw?path=${encodeURIComponent(assetPath)}`,
         headers: this.headers(),
         responseType: 'blob',
         connectTimeout: TIMEOUT_MS,
         readTimeout: TIMEOUT_MS
-      })
-    } catch (error) {
-      throw new Error(connectionErrorMessage(this.baseUrl, error))
-    }
+      },
+      // An attachment can be a web page itself.
+      { mayBeHtml: /\.x?html?$/i.test(assetPath) }
+    )
     if (response.status < 200 || response.status >= 300 || typeof response.data !== 'string') {
       throw new Error(`Remote asset request failed (${response.status}) for ${assetPath}`)
     }
     const contentType =
-      (response.headers?.['Content-Type'] ?? response.headers?.['content-type'] ?? '')
-        .split(';')[0]
-        .trim() || 'application/octet-stream'
+      responseHeader(response, 'content-type').split(';')[0].trim() || 'application/octet-stream'
     return { base64: response.data, mimeType: contentType }
   }
 
@@ -424,16 +462,11 @@ export class RemoteClient {
       base64Data,
       targetDir
     })
-    let response: HttpResponse
-    try {
-      response = await portableHost().http.request({
-        method: 'POST',
-        ...options,
-        headers: { ...this.headers(), ...options.headers }
-      })
-    } catch (error) {
-      throw new Error(connectionErrorMessage(this.baseUrl, error))
-    }
+    const response = await this.send({
+      method: 'POST',
+      ...options,
+      headers: { ...this.headers(), ...options.headers }
+    })
     if (response.status < 200 || response.status >= 300) {
       throw new Error(`Asset upload failed (${response.status}) for ${fileName}`)
     }
@@ -442,27 +475,103 @@ export class RemoteClient {
     ) as AssetMeta
   }
 
+  /** The extra headers, then the token. The header rules keep Authorization
+   *  and Content-Type out of the extra ones, so nothing here is replaced. */
   private headers(): Record<string, string> {
-    return this.authToken ? { Authorization: `Bearer ${this.authToken}` } : {}
+    const headers: Record<string, string> = {}
+    for (const { name, value } of this.extraHeaders) headers[name] = value
+    if (this.token) headers.Authorization = `Bearer ${this.token}`
+    return headers
   }
 
-  private async jsonRequest<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
-    let response: HttpResponse
+  /**
+   * Every request to the server goes through here: the extra headers never
+   * leave for another host, and a gateway answering in the server's place is
+   * named instead of read as data.
+   *
+   * Both native layers follow a redirect with the request's own headers on it,
+   * whatever host it points at, so with extra headers set the redirects are
+   * followed here, where the next address is checked first. Without them the
+   * native layer follows as it always did.
+   */
+  private async send(
+    request: HttpRequest,
+    options: { mayBeHtml?: boolean } = {}
+  ): Promise<HttpResponse> {
+    const response =
+      this.extraHeaders.length > 0
+        ? await this.requestFollowingHere(request)
+        : await this.request(request)
+    if (options.mayBeHtml && response.status >= 200 && response.status < 300) return response
+    if (!isHtmlContentType(responseHeader(response, 'content-type'))) return response
+    const redirected =
+      this.extraHeaders.length === 0 &&
+      gatewayRedirectMessage(this.baseUrl, { redirected: true, url: response.url ?? '' })
+    if (redirected) throw new RemoteRequestError(redirected, 403)
+    if (response.status === 401 || response.status === 403) {
+      throw new RemoteRequestError(gatewayRefusedMessage(this.baseUrl), response.status)
+    }
+    // 403, not the page's own 2xx: what reads a status (the absence-aware
+    // database reader) must take this as a refusal, never as an answer.
+    if (response.status >= 200 && response.status < 300) {
+      throw new RemoteRequestError(gatewayPageMessage(this.baseUrl), 403)
+    }
+    // A proxy's error page (a 502) keeps its status; its markup is only noise.
+    return { ...response, data: '' }
+  }
+
+  private async request(request: HttpRequest): Promise<HttpResponse> {
     try {
-      response = await portableHost().http.request({
-        url: `${this.baseUrl}${path}`,
-        method,
-        headers: {
-          ...this.headers(),
-          ...(body !== undefined ? { 'Content-Type': 'application/json' } : {})
-        },
-        data: body,
-        connectTimeout: TIMEOUT_MS,
-        readTimeout: TIMEOUT_MS
-      })
+      return await portableHost().http.request(request)
     } catch (error) {
       throw new Error(connectionErrorMessage(this.baseUrl, error))
     }
+  }
+
+  private async requestFollowingHere(request: HttpRequest): Promise<HttpResponse> {
+    let next = request
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+      const response = await this.request({ ...next, disableRedirects: true })
+      const location = responseHeader(response, 'location')
+      if (![301, 302, 303, 307, 308].includes(response.status) || !location) return response
+      let target: string
+      try {
+        target = new URL(location, next.url).toString()
+      } catch {
+        return response
+      }
+      if (!mayFollowWithHeaders(next.url, target)) {
+        throw new RemoteRequestError(
+          gatewayRedirectMessage(this.baseUrl, { redirected: true, url: target }) ??
+            `The ZenNotes server at ${this.baseUrl} sent the request on to ${new URL(target).origin}. The extra headers only go to the server they were saved for, so nothing was sent there. If the server moved, change the server URL of this remote.`,
+          403
+        )
+      }
+      // 303 means "read the answer over there". The others keep the request
+      // whole: a server moving http to https still has to get the saved note.
+      next =
+        response.status === 303
+          ? { ...next, url: target, method: 'GET', data: undefined, dataType: undefined }
+          : { ...next, url: target }
+    }
+    throw new RemoteRequestError(
+      `The ZenNotes server at ${this.baseUrl} keeps redirecting the request.`,
+      403
+    )
+  }
+
+  private async jsonRequest<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+    const response = await this.send({
+      url: `${this.baseUrl}${path}`,
+      method,
+      headers: {
+        ...this.headers(),
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {})
+      },
+      data: body,
+      connectTimeout: TIMEOUT_MS,
+      readTimeout: TIMEOUT_MS
+    })
     if (response.status === 401) {
       throw new RemoteRequestError(
         `The ZenNotes server rejected the connection. Check the auth token for ${this.baseUrl} and try again.`,

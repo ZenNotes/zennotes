@@ -23,6 +23,7 @@ import {
 import { createCloudSyncClient, firstValidationMessage, stopMobileCloudRequests, resumeMobileCloudRequests, mobileCloudRequestSignal } from './cloud-sync-client'
 import { publishWithStagedUploads, type CloudPublishAssetPlatform } from '@zennotes/shared-domain/cloud-publish-uploads'
 import { portableHost } from './host'
+import { secureStorageReady } from './secure-storage'
 
 const PRODUCTION_CLOUD_BASE_URL = 'https://zennotes.org'
 const LEGACY_CLOUD_BASE_URL = 'https://zennotes.laravel.cloud'
@@ -61,24 +62,6 @@ let appActive = true
 
 function secrets() {
   return portableHost().secrets
-}
-
-// Lazy and retryable so a transient native storage failure does not poison
-// every later account read for the session. The host's prepare step is where
-// a phone configures its secure store (the iPhone sets its Keychain access
-// and moves records an older build kept under the plugin's default prefix);
-// every storage call below awaits it, so none sees a half-configured store.
-let secureStorageSetup: Promise<void> | null = null
-function secureStorageReady(): Promise<void> {
-  const store = secrets()
-  if (!store.available()) return Promise.resolve()
-  if (!secureStorageSetup) {
-    secureStorageSetup = (async () => { await store.prepare?.() })()
-    secureStorageSetup.catch(() => {
-      secureStorageSetup = null
-    })
-  }
-  return secureStorageSetup
 }
 
 const storage: CloudAuthStorage = {

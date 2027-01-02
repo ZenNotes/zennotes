@@ -11,8 +11,8 @@ export function readRemoteHeadersDraft(text: string): RemoteHeadersDraft {
   return parseRemoteHeaders(text)
 }
 
-/** Whether this host sends extra headers at all (#1091). The phones share
- *  this UI and do not yet, so the field is hidden there. */
+/** Whether this host offers extra headers at all (#1091). The phone apps share
+ *  this UI, and the field stays hidden on one that does not say so. */
 export function supportsRemoteHeaders(): boolean {
   return Boolean(window.zen.getCapabilities().supportsRemoteHeaders)
 }

@@ -3,9 +3,9 @@
  * it, an entry shows on every host. `desktop`: the desktop app only. `computer`:
  * also the web client, which sits at a keyboard with a terminal nearby, but not a
  * phone or tablet. `workflows`: wherever the host runs workflows, which on the web
- * depends on its server.
+ * depends on its server. `remote-headers`: wherever a remote can take extra headers.
  */
-export type HelpAvailability = 'desktop' | 'computer' | 'workflows'
+export type HelpAvailability = 'desktop' | 'computer' | 'workflows' | 'remote-headers'
 
 /**
  * An entry's text, when part of it is not true everywhere the entry is. A part
@@ -58,12 +58,14 @@ export interface HelpHost {
   runtime: 'desktop' | 'web'
   hostKind?: 'desktop' | 'browser' | 'ios' | 'android'
   supportsWorkflows?: boolean
+  supportsRemoteHeaders?: boolean
 }
 
 /** Whether an entry applies here. On the desktop app every entry does. */
 export function helpAppliesTo(only: HelpAvailability | undefined, host: HelpHost): boolean {
   if (!only || host.runtime === 'desktop') return true
   if (only === 'workflows') return host.supportsWorkflows === true
+  if (only === 'remote-headers') return host.supportsRemoteHeaders === true
   if (only === 'computer') return host.hostKind !== 'ios' && host.hostKind !== 'android'
   return false
 }
@@ -392,9 +394,24 @@ export const HELP_HOW_TO_GUIDES: HelpCard<HelpText>[] = [
   },
   {
     title: 'Reach a server behind Cloudflare Access or another gateway',
-    only: 'desktop',
-    body:
-      'An access gateway in front of your server turns away every request that does not carry its credentials, so nobody can reach ZenNotes at all without them. ZenNotes can send those credentials as **extra headers** with every request, live updates included. In Connect to Remote Vault, after the server URL, the Auth Token step has **Add extra headers**: write one `Name: value` per line. A saved remote takes them under Settings → Vault → Saved Remote Workspaces → Edit. They are stored in the system keychain with the auth token, never in config.toml, and Settings shows only their names afterwards. Leave the box blank to keep the saved ones, enter new lines to replace them, or tick **Remove the saved headers**.\n\n**Cloudflare Access** with a service token: in Cloudflare Zero Trust, create a token under Access controls → Service credentials → Service Tokens and copy the Client ID and Client Secret (the secret is shown once). Give the server\'s Access application a policy with the action **Service Auth** that includes that token. Then add these two headers in ZenNotes:\n`CF-Access-Client-Id: <client id>.access\nCF-Access-Client-Secret: <client secret>`\nKeep your ZenNotes auth token in its own field: the gateway checks the headers, then the server checks the token. Any other header gateway works the same way, for example a proxy that wants `X-Api-Key: <key>`. Authorization and the headers the connection sets itself (Host, Content-Type, Upgrade and the like) cannot be added. If the gateway still refuses, ZenNotes says that something in front of the server refused the request, or that it was sent to a sign-in page, instead of a ZenNotes error.\n\nThe `zn` command and the MCP server cannot read the keychain, so give them the same lines in `ZENNOTES_REMOTE_HEADERS`. That covers the `zn` installed from Settings → CLI (`zn`, `zn tui` and `zn mcp`) and the copies bundled with the app. In a shell:\n`export ZENNOTES_REMOTE_HEADERS=$\'CF-Access-Client-Id: <client id>.access\\nCF-Access-Client-Secret: <client secret>\'`\nIn an MCP client\'s JSON config, write the line break as `\\n`:\n`"ZENNOTES_REMOTE_HEADERS": "CF-Access-Client-Id: <client id>.access\\nCF-Access-Client-Secret: <client secret>"`\nA value that does not parse stops the command before anything is sent. The phone apps do not send extra headers yet.'
+    only: 'remote-headers',
+    body: [
+      'An access gateway in front of your server turns away every request that does not carry its credentials, so nobody can reach ZenNotes at all without them. ZenNotes can send those credentials as **extra headers** with every request',
+      { only: 'desktop', text: ', live updates included' },
+      '. ',
+      { only: 'desktop', text: 'In Connect to Remote Vault, ', elsewhere: 'In Vaults (on a tablet: Settings → Vault → Manage), tap Add Remote Vault: ' },
+      'after the server URL, the Auth Token step has **Add extra headers**: write one `Name: value` per line. ',
+      {
+        only: 'desktop',
+        text: 'A saved remote takes them under Settings → Vault → Saved Remote Workspaces → Edit. They are stored in the system keychain with the auth token, never in config.toml, and Settings shows only their names afterwards. ',
+        elsewhere: 'For a saved server, tap ⋯ beside it in Vaults, then Edit Connection. They are kept in this device\'s secure storage, never sync, and only their names are shown afterwards. '
+      },
+      'Leave the box blank to keep the saved ones, enter new lines to replace them, or tick **Remove the saved headers**.\n\n**Cloudflare Access** with a service token: in Cloudflare Zero Trust, create a token under Access controls → Service credentials → Service Tokens and copy the Client ID and Client Secret (the secret is shown once). Give the server\'s Access application a policy with the action **Service Auth** that includes that token. Then add these two headers in ZenNotes:\n`CF-Access-Client-Id: <client id>.access\nCF-Access-Client-Secret: <client secret>`\nKeep your ZenNotes auth token in its own field: the gateway checks the headers, then the server checks the token. Any other header gateway works the same way, for example a proxy that wants `X-Api-Key: <key>`. Authorization and the headers the connection sets itself (Host, Content-Type, Upgrade and the like) cannot be added. If the gateway still refuses, ZenNotes says that something in front of the server refused the request, or that it was sent to a sign-in page, instead of a ZenNotes error.',
+      {
+        only: 'desktop',
+        text: '\n\nThe `zn` command and the MCP server cannot read the keychain, so give them the same lines in `ZENNOTES_REMOTE_HEADERS`. That covers the `zn` installed from Settings → CLI (`zn`, `zn tui` and `zn mcp`) and the copies bundled with the app. In a shell:\n`export ZENNOTES_REMOTE_HEADERS=$\'CF-Access-Client-Id: <client id>.access\\nCF-Access-Client-Secret: <client secret>\'`\nIn an MCP client\'s JSON config, write the line break as `\\n`:\n`"ZENNOTES_REMOTE_HEADERS": "CF-Access-Client-Id: <client id>.access\\nCF-Access-Client-Secret: <client secret>"`\nA value that does not parse stops the command before anything is sent. The iPhone and iPad app sends extra headers as well: enter them there too, since they never leave this computer. The Android app does not yet.'
+      }
+    ]
   },
   {
     title: 'Encrypt a Cloud vault end to end',

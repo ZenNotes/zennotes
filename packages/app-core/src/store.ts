@@ -13493,8 +13493,8 @@ export const useStore = create<Store>((set, get) => {
       lastTriedRemoteBaseUrl = normalizedBaseUrl
 
       // A host that sends extra headers (#1091) asks for them on this same
-      // step, for a server behind an access gateway; the phones keep the
-      // one-field prompt until their remote client sends them too.
+      // step, for a server behind an access gateway; one that does not keeps
+      // the one-field prompt.
       const auth = capabilities.supportsRemoteHeaders
         ? await promptRemoteAuthApp()
         : await promptApp({

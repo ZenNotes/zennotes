@@ -11,7 +11,11 @@
  */
 
 import { applyRemoteHeaders, type RemoteHeader } from '@shared/remote-headers'
+import { gatewayRedirectMessage, gatewayRefusedMessage } from '@shared/remote-gateway'
 import { trustSystemCertificates } from '../system-trust'
+
+// The phones' remote client says the same things (#1091).
+export { gatewayRedirectMessage, gatewayRefusedMessage }
 
 export interface RemoteRequestOptions {
   baseUrl: string
@@ -81,34 +85,6 @@ export function requestErrorMessage(
     return gatewayRefusedMessage(baseUrl)
   }
   return `Remote server request failed (${response.status} ${response.statusText}) for ${path}${text ? `: ${text}` : ''}`
-}
-
-/** An access gateway in front of the server turned the request away. */
-export function gatewayRefusedMessage(baseUrl: string): string {
-  return `Something in front of the ZenNotes server at ${baseUrl} refused the request. If it sits behind an access gateway such as Cloudflare Access, check the extra headers for this remote.`
-}
-
-/**
- * A gateway such as Cloudflare Access answers a request without its headers by
- * redirecting it to a sign-in page on another host. fetch follows that, lands
- * on HTML, and the caller would report a JSON parse error, so name the gateway
- * instead. A redirect that stays on the server's host (http to https) is fine.
- */
-export function gatewayRedirectMessage(
-  baseUrl: string,
-  response: { redirected: boolean; url: string }
-): string | null {
-  if (!response.redirected || !response.url) return null
-  let from: string
-  let to: string
-  try {
-    from = new URL(baseUrl).hostname.toLowerCase()
-    to = new URL(response.url).hostname.toLowerCase()
-  } catch {
-    return null
-  }
-  if (from === to) return null
-  return `The ZenNotes server at ${baseUrl} sent the request to a sign-in page at ${to}. If the server sits behind an access gateway such as Cloudflare Access, add the gateway's headers to this remote.`
 }
 
 /** A non-2xx server answer, with the HTTP status attached so callers can

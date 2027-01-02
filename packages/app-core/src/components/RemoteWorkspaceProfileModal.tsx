@@ -163,6 +163,9 @@ export function RemoteWorkspaceProfileModal({
           <div className="form-label mb-1">Server URL</div>
           <input
             value={baseUrl}
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             onChange={(e) => {
               setBaseUrl(e.target.value)
               setError(null)
@@ -175,6 +178,9 @@ export function RemoteWorkspaceProfileModal({
           <div className="form-label mb-1">Auth token</div>
           <input
             value={authToken}
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             onChange={(e) => {
               setAuthToken(e.target.value)
               setError(null)
@@ -236,6 +242,9 @@ export function RemoteWorkspaceProfileModal({
           <div className="form-label mb-1">Vault folder</div>
           <input
             value={vaultPath}
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             onChange={(e) => {
               setVaultPath(e.target.value)
               setError(null)

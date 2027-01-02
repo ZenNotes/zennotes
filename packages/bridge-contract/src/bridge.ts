@@ -157,9 +157,9 @@ export interface ZenCapabilities {
   supportsLocalFilesystemPickers: boolean
   supportsRemoteWorkspace: boolean
   /** Extra request headers on a remote workspace (#1091), for an access
-   *  gateway such as Cloudflare Access in front of the server. Desktop only:
-   *  the phones' remote client does not send them yet, so the field stays
-   *  hidden there. */
+   *  gateway such as Cloudflare Access in front of the server. The desktop app
+   *  and the iPhone say so (zennotesios#131). The field stays hidden on a host
+   *  that does not: Android, whose shell has no way to edit them yet. */
   supportsRemoteHeaders?: boolean
   supportsCloudSync?: boolean
   /** Importing Notion or Obsidian into a local vault. Desktop only: a run

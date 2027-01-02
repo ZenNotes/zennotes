@@ -295,10 +295,10 @@ export function HelpView(): JSX.Element {
   const allCommands = buildCommands({ includeUnavailable: true }).filter(
     (command) => appInfo.runtime === 'desktop' || !command.host || command.host()
   )
-  const supportsWorkflows = window.zen.getCapabilities().supportsWorkflows
+  const { supportsWorkflows, supportsRemoteHeaders } = window.zen.getCapabilities()
   const manual = useMemo(
-    () => helpForHost({ runtime: appInfo.runtime, hostKind: appInfo.hostKind, supportsWorkflows }),
-    [appInfo.runtime, appInfo.hostKind, supportsWorkflows]
+    () => helpForHost({ runtime: appInfo.runtime, hostKind: appInfo.hostKind, supportsWorkflows, supportsRemoteHeaders }),
+    [appInfo.runtime, appInfo.hostKind, supportsWorkflows, supportsRemoteHeaders]
   )
 
   const quickStart = useMemo(

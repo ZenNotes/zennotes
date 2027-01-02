@@ -5,6 +5,7 @@ import { useSyncExternalStore } from 'react'
 import type { RemoteWorkspaceProfile, RemoteWorkspaceProfileInput, WorkspaceMode } from '@bridge-contract/ipc'
 import { useStore } from './store'
 import { findLeaf } from './lib/pane-layout'
+import { promptRemoteProfileApp } from './lib/remote-profile-requests'
 
 export interface WorkspaceSnapshot {
   readonly mode: WorkspaceMode
@@ -65,6 +66,30 @@ export function connectRemoteProfile(id: string): Promise<void> { return useStor
 export function changeRemoteVaultPath(): Promise<void> { return useStore.getState().changeRemoteWorkspaceVaultPath() }
 export function disconnectRemoteWorkspace(): Promise<void> { return useStore.getState().disconnectRemoteWorkspace() }
 export function deleteRemoteProfile(id: string): Promise<void> { return useStore.getState().deleteRemoteWorkspaceProfile(id) }
+/**
+ * Opens a saved remote for editing: its name, address, token, extra headers
+ * and vault folder, in the dialog the desktop's Settings uses. Editing the
+ * remote that is open connects to it again when anything but its name was
+ * entered, so a wrong header says so at once instead of on the next save.
+ */
+export async function editRemoteProfile(id: string): Promise<void> {
+  const profile = (await useStore.getState().refreshRemoteWorkspaceProfiles()).find(entry => entry.id === id)
+  if (!profile) throw new Error('That saved remote workspace could not be found.')
+  const { workspaceMode, remoteWorkspaceInfo } = useStore.getState()
+  const wasOpen = workspaceMode === 'remote' && remoteWorkspaceInfo?.profileId === id
+  const saved = await promptRemoteProfileApp({
+    title: 'Edit Remote Vault',
+    description: 'Update this saved server and vault connection.',
+    initialValue: { id, name: profile.name, baseUrl: profile.baseUrl, vaultPath: profile.vaultPath },
+    hasStoredCredential: profile.hasCredential,
+    storedHeaderNames: profile.headerNames ?? [],
+    submitLabel: 'Save Changes'
+  }, async input => { await useStore.getState().saveRemoteWorkspaceProfile(input) })
+  if (!saved || !wasOpen) return
+  const reconnect = saved.headers !== undefined || !!saved.authToken || !!saved.clearAuthToken ||
+    saved.baseUrl !== profile.baseUrl || (saved.vaultPath ?? null) !== profile.vaultPath
+  if (reconnect) await useStore.getState().connectRemoteWorkspaceProfile(id)
+}
 export async function refreshRemoteProfiles(): Promise<void> { await useStore.getState().refreshRemoteWorkspaceProfiles() }
 export async function saveRemoteProfile(input: RemoteWorkspaceProfileInput): Promise<Readonly<RemoteWorkspaceProfile>> {
   const profile = await useStore.getState().saveRemoteWorkspaceProfile({ ...input })

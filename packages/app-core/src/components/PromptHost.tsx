@@ -11,6 +11,12 @@ import {
   subscribeRemoteAuthRequests,
   type RemoteAuthRequest
 } from '../lib/remote-auth-requests'
+import {
+  getRemoteProfileRequest,
+  settleRemoteProfileRequest,
+  subscribeRemoteProfileRequests,
+  type RemoteProfileRequest
+} from '../lib/remote-profile-requests'
 
 const PromptModal = lazy(async () => {
   const module = await import('./PromptModal')
@@ -22,9 +28,15 @@ const RemoteAuthModal = lazy(async () => {
   return { default: module.RemoteAuthModal }
 })
 
+const RemoteWorkspaceProfileModal = lazy(async () => {
+  const module = await import('./RemoteWorkspaceProfileModal')
+  return { default: module.RemoteWorkspaceProfileModal }
+})
+
 export function PromptHost(): JSX.Element | null {
   const [request, setRequest] = useState<PromptRequest | null>(getPromptRequest)
   const [remoteAuth, setRemoteAuth] = useState<RemoteAuthRequest | null>(getRemoteAuthRequest)
+  const [remoteProfile, setRemoteProfile] = useState<RemoteProfileRequest | null>(getRemoteProfileRequest)
 
   useEffect(() => {
     return subscribePromptRequests(setRequest)
@@ -34,12 +46,31 @@ export function PromptHost(): JSX.Element | null {
     return subscribeRemoteAuthRequests(setRemoteAuth)
   }, [])
 
+  useEffect(() => {
+    return subscribeRemoteProfileRequests(setRemoteProfile)
+  }, [])
+
   if (remoteAuth) {
     return (
       <Suspense fallback={null}>
         <RemoteAuthModal
           onSubmit={(value) => settleRemoteAuthRequest(remoteAuth, value)}
           onCancel={() => settleRemoteAuthRequest(remoteAuth, null)}
+        />
+      </Suspense>
+    )
+  }
+
+  if (remoteProfile) {
+    return (
+      <Suspense fallback={null}>
+        <RemoteWorkspaceProfileModal
+          options={remoteProfile.options}
+          onSubmit={async (value) => {
+            await remoteProfile.save(value)
+            settleRemoteProfileRequest(remoteProfile, value)
+          }}
+          onCancel={() => settleRemoteProfileRequest(remoteProfile, null)}
         />
       </Suspense>
     )
